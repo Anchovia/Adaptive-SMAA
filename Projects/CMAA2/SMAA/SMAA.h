@@ -93,10 +93,15 @@ public:
 
 // Adaptive tier research parameters (experiment/adaptive-tier-validation). The defaults are the
 // shipped Adaptive SMAA values and add no shader macros. diag1 < 0 means SMAA_MAX_SEARCH_STEPS_DIAG / 2.
+// maxSteps/maxDiag >= 0 replace the preset search length for Original (uniform, no tiers) and
+// for the top Adaptive tier; countSearch adds the diagnostic iteration target.
 struct SMAAAdaptiveTierConfig {
     float t1 = 0.1f, t2 = 1.0f / 3.0f;
     int steps0 = 4, diag0 = 3, steps1 = 8, diag1 = -1;
-    bool operator==(const SMAAAdaptiveTierConfig &o) const { return t1 == o.t1 && t2 == o.t2 && steps0 == o.steps0 && diag0 == o.diag0 && steps1 == o.steps1 && diag1 == o.diag1; }
+    int maxSteps = -1, maxDiag = -1;
+    bool countSearch = false;
+    bool operator==(const SMAAAdaptiveTierConfig &o) const { return t1 == o.t1 && t2 == o.t2 && steps0 == o.steps0 && diag0 == o.diag0 && steps1 == o.steps1 && diag1 == o.diag1
+        && maxSteps == o.maxSteps && maxDiag == o.maxDiag && countSearch == o.countSearch; }
     bool operator!=(const SMAAAdaptiveTierConfig &o) const { return !(*this == o); }
 };
 // Edge render target format; Default keeps the original choice (RGBA8 only with an NVIDIA adapter desc).
@@ -245,6 +250,7 @@ class SMAA {
         RenderTarget *getEdgesRenderTarget() { return edgesRT; }
         RenderTarget *getBlendRenderTarget() { return blendRT; }
         RenderTarget *getMetaRenderTarget() { return metaRT; }  // Adaptive only, else null.
+        RenderTarget *getCountRenderTarget() { return countRT; }  // countSearch only, else null.
         DXGI_FORMAT getEdgeFormat() const { return edgeFormat; }
         void setPassTimers(SMAAPassTimerInterface *timers) { passTimers = timers; }
 
@@ -365,6 +371,7 @@ class SMAA {
         bool adaptiveSearch = false;
         DXGI_FORMAT edgeFormat = DXGI_FORMAT_UNKNOWN;
         SMAAPassTimerInterface *passTimers = nullptr;
+        RenderTarget *countRT = nullptr;
 };
 
 #endif

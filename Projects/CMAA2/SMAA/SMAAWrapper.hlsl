@@ -189,6 +189,26 @@ SMAA_EDGE_OUTPUT DX10_SMAADepthEdgeDetectionPS(float4 position : SV_POSITION,
     return SMAADepthEdgeDetectionPS(texcoord, offset, depthTex);
 }
 
+#if defined(SMAA_RESEARCH_COUNT_SEARCH)
+// Research build: the second target receives the search-loop iterations of this pixel.
+struct SMAAResearchWeightsOutput {
+    float4 weights : SV_TARGET0;
+    float iterations : SV_TARGET1;
+};
+SMAAResearchWeightsOutput DX10_SMAABlendingWeightCalculationPS(float4 position : SV_POSITION,
+                                            float2 texcoord : TEXCOORD0,
+                                            float2 pixcoord : TEXCOORD1,
+                                            float4 offset[3] : TEXCOORD2) {
+    SMAAResearchWeightsOutput output;
+    output.weights = SMAABlendingWeightCalculationPS(texcoord, pixcoord, offset, edgesTex,
+        #if defined(SMAA_ADAPTIVE_SEARCH)
+        metaTex,
+        #endif
+        areaTex, searchTex, g_SMAA.subsampleIndices);
+    output.iterations = smaaResearchSearchIterations;
+    return output;
+}
+#else
 float4 DX10_SMAABlendingWeightCalculationPS(float4 position : SV_POSITION,
                                             float2 texcoord : TEXCOORD0,
                                             float2 pixcoord : TEXCOORD1,
@@ -199,6 +219,7 @@ float4 DX10_SMAABlendingWeightCalculationPS(float4 position : SV_POSITION,
         #endif
         areaTex, searchTex, g_SMAA.subsampleIndices);
 }
+#endif
 
 float4 DX10_SMAANeighborhoodBlendingPS(float4 position : SV_POSITION,
                                        float2 texcoord : TEXCOORD0,

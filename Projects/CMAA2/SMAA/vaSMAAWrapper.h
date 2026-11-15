@@ -73,7 +73,10 @@ namespace VertexAsylum
             float T1 = 0.1f, T2 = 1.0f / 3.0f;
             int Steps0 = 4, Diag0 = 3, Steps1 = 8, Diag1 = -1;
             int EdgeFormat = 0;
-            bool operator==( const AdaptiveResearch & o ) const { return T1 == o.T1 && T2 == o.T2 && Steps0 == o.Steps0 && Diag0 == o.Diag0 && Steps1 == o.Steps1 && Diag1 == o.Diag1 && EdgeFormat == o.EdgeFormat; }
+            int MaxSteps = -1, MaxDiag = -1;    // >= 0: uniform Original search / top Adaptive tier
+            bool CountSearch = false;           // diagnostic search-iteration target (research runs)
+            bool operator==( const AdaptiveResearch & o ) const { return T1 == o.T1 && T2 == o.T2 && Steps0 == o.Steps0 && Diag0 == o.Diag0 && Steps1 == o.Steps1 && Diag1 == o.Diag1 && EdgeFormat == o.EdgeFormat
+                && MaxSteps == o.MaxSteps && MaxDiag == o.MaxDiag && CountSearch == o.CountSearch; }
             bool operator!=( const AdaptiveResearch & o ) const { return !( *this == o ); }
         };
     protected:
@@ -146,7 +149,8 @@ namespace VertexAsylum
         // tier, weight and input-luma targets of the last draw to <prefix>_{edges,meta,weights,luma}.bin.
         virtual bool IsAdaptiveResearchApplied() const {return false;}
         virtual int GetEdgeFormatInUse() const {return 0;}
-        virtual bool DumpDiagnostics(vaRenderDeviceContext &, const wstring &) {return false;}
+        // includeInputs=false dumps only the weights and the iteration count (sweep runs).
+        virtual bool DumpDiagnostics(vaRenderDeviceContext &, const wstring &, bool includeInputs=true) {return false;}
         // frame 0/S0 uses SMAA jitter (+0.25, -0.25), while frame 1/S1 uses
         // (-0.25, +0.25) in clip space. vaCameraBase::SetSubpixelOffset flips
         // Y while applying it to the projection matrix.

@@ -167,14 +167,17 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     // Tier sweep values. The shipped defaults add no macro, so their bytecode is unchanged.
     // tierText must outlive the CreateTechnique calls below (they copy the strings).
     std::vector<std::string> tierText;
-    tierText.reserve(6);
+    tierText.reserve(9);
+    auto add = [&](const char *name, const std::string &value) {
+        tierText.push_back(value);
+        D3D_SHADER_MACRO macro = { name, tierText.back().c_str() };
+        defines.push_back(macro);
+    };
+    if (tier.maxSteps >= 0) add("SMAA_RESEARCH_MAX_SEARCH_STEPS", std::to_string(tier.maxSteps));
+    if (tier.maxDiag >= 0) add("SMAA_RESEARCH_MAX_SEARCH_STEPS_DIAG", std::to_string(tier.maxDiag));
+    if (tier.countSearch) add("SMAA_RESEARCH_COUNT_SEARCH", "1");
     if (adaptiveSearch) {
         const SMAAAdaptiveTierConfig shipped;
-        auto add = [&](const char *name, const std::string &value) {
-            tierText.push_back(value);
-            D3D_SHADER_MACRO macro = { name, tierText.back().c_str() };
-            defines.push_back(macro);
-        };
         auto real = [](float v) { char b[32]; snprintf(b, sizeof(b), "%.9g", v); return std::string(b); };
         if (tier.t1 != shipped.t1) add("SMAA_ADAPTIVE_T1", real(tier.t1));
         if (tier.t2 != shipped.t2) add("SMAA_ADAPTIVE_T2", real(tier.t2));
@@ -221,6 +224,8 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     edgeFormat = format;
     if (adaptiveSearch)
         metaRT = new RenderTarget(device, width, height, DXGI_FORMAT_R8_UNORM);
+    if (tier.countSearch)
+        countRT = new RenderTarget(device, width, height, DXGI_FORMAT_R16_FLOAT);
 
     // If storage for the edges is not specified we will create it:
     if (storage.edgesRTV != nullptr && storage.edgesSRV != nullptr)
@@ -295,6 +300,7 @@ SMAA::~SMAA() {
     SAFE_DELETE(previousRawEdgesRT);
     SAFE_DELETE(blendRT);
     SAFE_DELETE(metaRT);
+    SAFE_DELETE(countRT);
     SAFE_RELEASE(areaTex);
     SAFE_RELEASE(areaTexSRV);
     SAFE_RELEASE(searchTex);
@@ -357,6 +363,8 @@ void SMAA::go(ID3D11DeviceContext * context,
     context->ClearRenderTargetView(*blendRT, clearColor);
     if (adaptiveSearch)
         context->ClearRenderTargetView(*metaRT, clearColor);
+    if (countRT)
+        context->ClearRenderTargetView(*countRT, clearColor);
 
     // Get the subsample index:
     int subsampleIndex = getSubsampleIndex(mode, pass);
@@ -709,7 +717,8 @@ void SMAA::blendingWeightsCalculationPass(ID3D11DeviceContext * context, ID3D11D
     blendingWeightCalculationTechnique->ApplyStates( context );
 
     // And here we go!
-    context->OMSetRenderTargets(1, *blendRT, dsv);
+    ID3D11RenderTargetView *weightTargets[2] = { *blendRT, countRT ? (ID3D11RenderTargetView *)*countRT : nullptr };
+    context->OMSetRenderTargets(countRT ? 2 : 1, weightTargets, dsv);
     triangle->draw( context );
     context->OMSetRenderTargets(0, nullptr, nullptr);
 }

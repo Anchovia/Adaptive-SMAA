@@ -25,7 +25,9 @@ ENTRIES = [('SMAAWrapper.hlsl', 'DX10_SMAALumaRawEdgeDetectionPS', 'ps_4_1'),
            ('SelectedTemporal.hlsl', 'SelectedResolvePS', 'ps_5_0')]
 SWEEP = {'T1=0.075': {'SMAA_ADAPTIVE_T1': '0.075'}, 'T2=0.5': {'SMAA_ADAPTIVE_T2': '0.5'},
          'S0=2': {'SMAA_ADAPTIVE_STEPS0': '2'}, 'S1=16': {'SMAA_ADAPTIVE_STEPS1': '16'},
-         'NoReduce(T1=T2=0)': {'SMAA_ADAPTIVE_T1': '0.0', 'SMAA_ADAPTIVE_T2': '0.0'}}
+         'NoReduce(T1=T2=0)': {'SMAA_ADAPTIVE_T1': '0.0', 'SMAA_ADAPTIVE_T2': '0.0'},
+         'Max=8/4': {'SMAA_RESEARCH_MAX_SEARCH_STEPS': '8', 'SMAA_RESEARCH_MAX_SEARCH_STEPS_DIAG': '4'},
+         'CountSearch': {'SMAA_RESEARCH_COUNT_SEARCH': '1'}}
 
 
 def compile_(src, file, entry, profile, out, adaptive, reprojection, extra=None):
