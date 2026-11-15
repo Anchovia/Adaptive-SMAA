@@ -562,9 +562,10 @@ static bool DumpTexture2D( ID3D11DeviceContext * context, ID3D11Texture2D * text
     uint32 bytesPerPixel = 0;
     switch( desc.Format )
     {
-    case DXGI_FORMAT_R8_UNORM:          bytesPerPixel = 1; break;
-    case DXGI_FORMAT_R8G8_UNORM:        bytesPerPixel = 2; break;
-    case DXGI_FORMAT_R8G8B8A8_UNORM:    bytesPerPixel = 4; break;
+    // RenderTarget makes RGBA8 textures typeless (typed views); the bytes are the same.
+    case DXGI_FORMAT_R8_UNORM:          case DXGI_FORMAT_R8_TYPELESS:       bytesPerPixel = 1; break;
+    case DXGI_FORMAT_R8G8_UNORM:        case DXGI_FORMAT_R8G8_TYPELESS:     bytesPerPixel = 2; break;
+    case DXGI_FORMAT_R8G8B8A8_UNORM:    case DXGI_FORMAT_R8G8B8A8_TYPELESS: bytesPerPixel = 4; break;
     default: return false;
     }
     D3D11_TEXTURE2D_DESC staging = desc;
