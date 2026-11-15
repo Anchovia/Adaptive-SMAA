@@ -136,7 +136,7 @@ namespace VertexAsylum
         virtual shared_ptr<vaTexture>   GetPresentedOutputOverride( ) const override { return m_presentedOutput; }
         virtual bool                    IsAdaptiveResearchApplied( ) const override { return m_smaa != nullptr && m_smaaResearch == m_adaptiveResearch; }
         virtual int                     GetEdgeFormatInUse( ) const override { return m_smaa != nullptr ? (int)m_smaa->getEdgeFormat( ) : 0; }
-        virtual bool                    DumpDiagnostics( vaRenderDeviceContext & deviceContext, const wstring & prefix, bool includeInputs ) override;
+        virtual bool                    DumpDiagnostics( vaRenderDeviceContext & deviceContext, const wstring & prefix, int parts ) override;
         // SMAAPassTimerInterface impl
         virtual void                    beginPass( const char * name ) override { m_passTimerStack.push_back( std::make_unique<vaScopeTimer>( name, m_timerContext ) ); }
         virtual void                    endPass( ) override { if( !m_passTimerStack.empty( ) ) m_passTimerStack.pop_back( ); }
@@ -600,15 +600,17 @@ static bool DumpTexture2D( ID3D11DeviceContext * context, ID3D11Texture2D * text
     return ok;
 }
 
-bool vaSMAAWrapperDX11::DumpDiagnostics( vaRenderDeviceContext & deviceContext, const wstring & prefix, bool includeInputs )
+bool vaSMAAWrapperDX11::DumpDiagnostics( vaRenderDeviceContext & deviceContext, const wstring & prefix, int parts )
 {
     if( m_smaa == nullptr )
         return false;
     ID3D11DeviceContext * context = vaSaferStaticCast< vaRenderDeviceContextDX11 * >( &deviceContext )->GetDXContext( );
-    bool ok = DumpTexture2D( context, *m_smaa->getBlendRenderTarget( ), prefix + L"_weights.bin" );
-    if( m_smaa->getCountRenderTarget( ) != nullptr )
+    bool ok = true;
+    if( parts & DumpWeights )
+        ok = DumpTexture2D( context, *m_smaa->getBlendRenderTarget( ), prefix + L"_weights.bin" ) && ok;
+    if( ( parts & DumpCount ) && m_smaa->getCountRenderTarget( ) != nullptr )
         ok = DumpTexture2D( context, *m_smaa->getCountRenderTarget( ), prefix + L"_count.bin" ) && ok;
-    if( !includeInputs )
+    if( !( parts & DumpInputs ) )
         return ok;
     ok = DumpTexture2D( context, *m_smaa->getEdgesRenderTarget( ), prefix + L"_edges.bin" ) && ok;
     if( m_smaa->getMetaRenderTarget( ) != nullptr )

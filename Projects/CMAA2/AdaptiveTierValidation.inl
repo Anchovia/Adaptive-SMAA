@@ -8,8 +8,9 @@
 //   Capture:    RGB PNG of every frame for every mode.
 //   Diagnostic: Capture plus a staging readback of the edge, tier, weight and input-luma targets
 //               on every 10th frame (research only, never timed).
-//   Sample:     dense-sweep screening: PNG, weights and per-pixel search-iteration count (diagnostic
-//               counter shader) on every 10th frame only; edges/meta/luma once per frame (first mode).
+//   Sample:     dense-sweep screening: PNG and per-pixel search-iteration count (diagnostic counter
+//               shader) on every 10th frame only; weights for the first three modes (anchors),
+//               edges/meta/luma for the first mode.
 //   Smoke/Benchmark: GPU timing with PNG and readback Off. Profile adds SP_Edge/SP_Weights/SP_Blend.
 // Mode sets: core (format and NoReduce controls), sweep (one tier value changed at a time), all,
 // or file:<path> with one mode per line: name adaptive T1 T2 S0 D0 S1 D1 MaxSteps MaxDiag EdgeFormat
@@ -113,7 +114,7 @@ public:
                 "Smoke: PNG/readback Off; 30s precondition; 300 warmup; 240 frames x 1.\r\n",
                 "Benchmark: PNG/readback Off; 30s precondition; 300 warmup; 4800 frames x 6 alternating repeats.\r\n",
                 "Profile: as Benchmark plus GPU pass timers SP_Edge/SP_Weights/SP_Blend.\r\n",
-                "Sample: diagnostic search-iteration counter shader; PNG, weights and count on every 10th frame, edges/meta/luma for the first mode; 60 warmup.\r\n"};
+                "Sample: diagnostic search-iteration counter shader; PNG and count on every 10th frame, weights for the first three modes, edges/meta/luma for the first mode; 60 warmup.\r\n"};
             tool.ReportAddText(phases[int(m_phase)]);
             tool.ReportAddText("mode columns: mode,name,adaptive,T1,T2,Steps0,Diag0,Steps1,Diag1(-1=half of max),MaxSteps,MaxDiag(-1=preset),EdgeFormat(0 default,1 RG8,2 RGBA8)\r\n");
             for(const auto& m:m_modes)tool.ReportAddRowValues({"mode",Describe(m)});
@@ -168,7 +169,9 @@ public:
         const auto stem=dir+vaStringTools::SimpleWiden(vaStringTools::Format("frame_%05d",m_frame));
         if(!color->SaveToPNGFile(ctx,stem+L".png"))m_failed=true;
         const bool dump=(m_phase==Phase::Diagnostic||m_phase==Phase::Sample)&&m_frame%10==0;
-        if(dump&&!s->DumpDiagnostics(ctx,stem,m_phase==Phase::Diagnostic||m_slot==0)) {
+        const int parts=m_phase==Phase::Diagnostic?vaSMAAWrapper::DumpAll:
+            vaSMAAWrapper::DumpCount|(m_slot<3?vaSMAAWrapper::DumpWeights:0)|(m_slot==0?vaSMAAWrapper::DumpInputs:0);
+        if(dump&&!s->DumpDiagnostics(ctx,stem,parts)) {
             m_failed=true;tool.ReportAddRowValues({"failed_dump",c.name,std::to_string(m_frame),"FAIL"});
         }
     }

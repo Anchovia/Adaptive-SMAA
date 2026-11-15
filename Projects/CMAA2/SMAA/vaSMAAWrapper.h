@@ -149,8 +149,9 @@ namespace VertexAsylum
         // tier, weight and input-luma targets of the last draw to <prefix>_{edges,meta,weights,luma}.bin.
         virtual bool IsAdaptiveResearchApplied() const {return false;}
         virtual int GetEdgeFormatInUse() const {return 0;}
-        // includeInputs=false dumps only the weights and the iteration count (sweep runs).
-        virtual bool DumpDiagnostics(vaRenderDeviceContext &, const wstring &, bool includeInputs=true) {return false;}
+        // parts: DumpWeights | DumpCount (iteration count, if built) | DumpInputs (edges, tier, luma).
+        enum DumpParts {DumpWeights=1,DumpCount=2,DumpInputs=4,DumpAll=7};
+        virtual bool DumpDiagnostics(vaRenderDeviceContext &, const wstring &, int parts=DumpAll) {return false;}
         // frame 0/S0 uses SMAA jitter (+0.25, -0.25), while frame 1/S1 uses
         // (-0.25, +0.25) in clip space. vaCameraBase::SetSubpixelOffset flips
         // Y while applying it to the projection matrix.

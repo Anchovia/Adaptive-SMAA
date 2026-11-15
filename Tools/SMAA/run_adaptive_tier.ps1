@@ -1,7 +1,7 @@
 param(
-    [ValidateSet('Capture','Diagnostic','Smoke','Benchmark','Profile')][string]$Phase='Capture',
+    [ValidateSet('Capture','Diagnostic','Smoke','Benchmark','Profile','Sample')][string]$Phase='Capture',
     [ValidateSet('bistro','minecraft')][string]$Scene='bistro',
-    [ValidateSet('core','sweep','all')][string]$Set='core',
+    [ValidatePattern('^(core|sweep|all|file:\S+)$')][string]$Set='core',
     [Parameter(Mandatory=$true)][string]$Label,
     [string]$OutputRoot='D:\SMAAResearchCaptures\c24-adaptive-tier-20261115',
     [string]$RetryReason='',
@@ -61,7 +61,7 @@ $reportsBefore=@(Get-ChildItem -LiteralPath $autoBench -Recurse -File -Filter '*
 $cleanRunner=Join-Path $root 'Tools/SMAA/run_clean_cmaa2.ps1'
 $result=& $cleanRunner -CMAA2Arguments $arguments -Hidden -TimeoutSeconds $TimeoutSeconds
 $pass=$result | Where-Object {$_ -match 'PASS:.*report='} | Select-Object -Last 1
-if(!$pass -and $Phase -in 'Diagnostic','Profile'){
+if(!$pass -and $Phase -in 'Diagnostic','Profile','Sample'){
     # run_clean_cmaa2 only collects reports for *Test/*Capture/*Smoke/*Benchmark commands.
     $pass=$result | Where-Object {$_ -match '^PASS: clean CMAA2 process exited normally'} | Select-Object -Last 1
     $new=@(Get-ChildItem -LiteralPath $autoBench -Recurse -File -Filter '*_results.csv' | Where-Object {$reportsBefore -notcontains $_.FullName})
@@ -76,7 +76,8 @@ if($text -match '(?im)^\s*Aggregate[^\r\n]*\bFAIL\b' -or $text -match '(?im),\s*
 if($text -notmatch 'Resolution:\s*1920\s*x\s*1061\b'){throw "Report does not have the fixed output resolution: $report"}
 if((Get-FileHash -LiteralPath $exe).Hash -ne $hash){throw 'Executable changed during execution'}
 $captureRoot=([regex]::Match($text,'capture_root,\s*([^,\r\n]+)')).Groups[1].Value.Trim()
-$records += [pscustomobject]@{harness='AdaptiveTierValidation';label=$Label;scene=$Scene;phase=$Phase;set=$Set;window='hidden';expected_resolution=@(1920,1061);arguments=$arguments;scene_bootstrap=$sceneIndex;retry_reason=$RetryReason;
+$setHash=if($Set -like 'file:*'){(Get-FileHash -LiteralPath $Set.Substring(5)).Hash}else{''}
+$records += [pscustomobject]@{harness='AdaptiveTierValidation';label=$Label;scene=$Scene;phase=$Phase;set=$Set;set_sha256=$setHash;window='hidden';expected_resolution=@(1920,1061);arguments=$arguments;scene_bootstrap=$sceneIndex;retry_reason=$RetryReason;
     worktree_root=$root;gpu_before=$gpuBefore;gpu_processes_before=$gpuProcessesBefore;
     git_head=$commit;renderer_dirty=$dirty;started_utc=$started;completed_utc=[DateTime]::UtcNow.ToString('o');executable_sha256=$hash;harness_sha256=$harnessHash;
     renderer_sha256=$sources;report=$report;report_sha256=(Get-FileHash -LiteralPath $report).Hash;capture_root=$captureRoot}

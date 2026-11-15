@@ -190,7 +190,8 @@ SMAA_EDGE_OUTPUT DX10_SMAADepthEdgeDetectionPS(float4 position : SV_POSITION,
 }
 
 #if defined(SMAA_RESEARCH_COUNT_SEARCH)
-// Research build: the second target receives the search-loop iterations of this pixel.
+// Research build: the second (R8_UNORM) target receives the search-loop iterations of this
+// pixel divided by 255; the count never exceeds 4 x 33 orthogonal + 4 x 15 diagonal = 192.
 struct SMAAResearchWeightsOutput {
     float4 weights : SV_TARGET0;
     float iterations : SV_TARGET1;
@@ -205,7 +206,7 @@ SMAAResearchWeightsOutput DX10_SMAABlendingWeightCalculationPS(float4 position :
         metaTex,
         #endif
         areaTex, searchTex, g_SMAA.subsampleIndices);
-    output.iterations = smaaResearchSearchIterations;
+    output.iterations = smaaResearchSearchIterations / 255.0;
     return output;
 }
 #else

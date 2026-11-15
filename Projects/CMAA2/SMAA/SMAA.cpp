@@ -225,7 +225,7 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     if (adaptiveSearch)
         metaRT = new RenderTarget(device, width, height, DXGI_FORMAT_R8_UNORM);
     if (tier.countSearch)
-        countRT = new RenderTarget(device, width, height, DXGI_FORMAT_R16_FLOAT);
+        countRT = new RenderTarget(device, width, height, DXGI_FORMAT_R8_UNORM);
 
     // If storage for the edges is not specified we will create it:
     if (storage.edgesRTV != nullptr && storage.edgesSRV != nullptr)

@@ -99,6 +99,8 @@ def scene(cap, ref, modes, check):
         for n in names:
             a = acc[n]
             c = dump(cap / n / f'frame_{f:05d}_count.bin')
+            if c.ndim == 3:  # R8_UNORM count target: the byte is the iteration count
+                c = c[..., 0].astype(np.float32)
             checks['count_zero_off_edges'] += int((c[~edge] != 0).sum())
             cost = float(c.sum()); a['cost'].append(cost); a['cost_ph'][phase(f)].append(cost)
             M = O if n == 'O-1X' else rgb(cap / n / f'frame_{f:05d}.png').astype(np.int16)
@@ -109,8 +111,10 @@ def scene(cap, ref, modes, check):
             a['mae'].append(float(em_full.mean()))
             bm = float(em_full[band].mean()); a['band'].append(bm); a['band_ph'][phase(f)].append(bm)
             if n != 'O-1X':
-                w = dump(cap / n / f'frame_{f:05d}_weights.bin')
-                a['wch'] += int(((w != wO).any(axis=2) & edge).sum()); a['edges'] += int(edge.sum())
+                wp = cap / n / f'frame_{f:05d}_weights.bin'
+                if wp.exists():  # weights are kept for the anchor modes only
+                    w = dump(wp)
+                    a['wch'] += int(((w != wO).any(axis=2) & edge).sum()); a['edges'] += int(edge.sum())
                 diff = (M != O).any(axis=2)
                 a['diff'] += int(diff.sum())
                 if diff.any():
@@ -127,7 +131,7 @@ def scene(cap, ref, modes, check):
                  edge_band_mae_still=float(np.mean(a['band_ph']['still'])), edge_band_mae_moving=float(np.mean(a['band_ph']['moving'])),
                  per_frame_edge_band_mae=[round(x, 6) for x in a['band']])
         if n != 'O-1X':
-            r.update(weight_changed_share=a['wch'] / max(a['edges'], 1), output_diff_px_per_frame=a['diff'] / len(frames),
+            r.update(weight_changed_share=(a['wch'] / a['edges']) if a['edges'] else None, output_diff_px_per_frame=a['diff'] / len(frames),
                      diff_closer=a['closer'] / max(a['diff'], 1), diff_farther=a['farther'] / max(a['diff'], 1),
                      diff_mae_O=a['sum_eo'] / max(a['diff'], 1), diff_mae_mode=a['sum_em'] / max(a['diff'], 1), max_channel_diff=a['maxdiff'])
         rows.append(r)
@@ -160,4 +164,4 @@ if __name__ == '__main__':
         print('   pareto(edge band):', o['pareto_edge_band'])
         for r in sorted(o['modes'], key=lambda r: r['cost']):
             print(f"   {r['name']:>36} cost {r['cost_rel_O']*100:6.2f}% band MAE {r['edge_band_mae']:.5f} ({r['edge_band_mae_delta_O']:+.5f}, worse {r['edge_band_mae_delta_frames_worse']}/24) "
-                  f"PSNR {r['psnr']:.4f} ({r['psnr_delta_O']:+.4f}) wch {r.get('weight_changed_share', 0):.4f}")
+                  f"PSNR {r['psnr']:.4f} ({r['psnr_delta_O']:+.4f}) out-diff {r.get('output_diff_px_per_frame', 0):.0f} px")
