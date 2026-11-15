@@ -1,0 +1,171 @@
+// Adaptive tier validation (experiment/adaptive-tier-validation): SMAA 1X (no jitter, no history)
+// with Original and Adaptive search on the same 240-frame timeline as the selected-temporal
+// harness (still 60, move 120, still 60 from play time 2.0). Spatial only, so the tier effect is
+// not mixed with temporal accumulation.
+//   Capture:    RGB PNG of every frame for every mode.
+//   Diagnostic: Capture plus a staging readback of the edge, tier, weight and input-luma targets
+//               on every 10th frame (research only, never timed).
+//   Smoke/Benchmark: GPU timing with PNG and readback Off. Profile adds SP_Edge/SP_Weights/SP_Blend.
+// Mode sets: core (format and NoReduce controls), sweep (one tier value changed at a time), all.
+class BenchItemAdaptiveTierValidation : public AutoBenchToolWorkItem {
+public:
+    enum class Phase {Capture, Diagnostic, Smoke, Benchmark, Profile};
+private:
+    using Research=vaSMAAWrapper::AdaptiveResearch;
+    struct Mode {std::string name; bool adaptive; Research research;};
+    std::vector<Mode> m_modes;
+    Phase m_phase;
+    bool m_minecraft,m_started=false,m_done=false,m_failed=false,m_rendered=false;
+    int m_slot=0,m_frame=-60,m_run=0,m_measureFrames,m_repeats;
+    double m_until=0,m_lastProgress=0;
+    std::wstring m_output;
+    std::string m_set;
+    std::map<std::string,std::vector<double>> m_samples;
+    std::map<std::string,int> m_reportedFormat;
+    bool Capturing() const {return m_phase==Phase::Capture||m_phase==Phase::Diagnostic;}
+    const Mode& Current() const {return m_modes[m_run%2?m_modes.size()-1-m_slot:m_slot];}
+    void Configure() {
+        const auto& c=Current();auto s=m_parent.GetSMAA();
+        s->CleanupTemporaryResources();
+        m_parent.Settings().CurrentAAOption=CMAA2Sample::AAType::SMAA;
+        s->ApplySpatialOnly(c.adaptive);s->SetAdaptiveResearch(c.research);s->SetPassTimersEnabled(m_phase==Phase::Profile);
+        m_frame=Capturing()?-60:-300;m_samples.clear();m_rendered=false;
+        m_lastProgress=m_parent.GetApplication().GetTimeFromStart();
+    }
+    static double Time(const char *name) {
+        auto p=vaProfiler::GetInstancePtr();auto n=p?p->FindNode(name):nullptr;
+        return n?n->GetFrameLastTotalTimeGPU()*1000.0:0;
+    }
+    void Summarize(AutoBenchTool& tool,const std::string& metric,std::vector<double> v) {
+        const size_t expected=metric.find('@')==std::string::npos?size_t(m_measureFrames):size_t(m_measureFrames/2);
+        if(v.size()!=expected){m_failed=true;return;}
+        double mean=0;for(double x:v)mean+=x;mean/=v.size();std::sort(v.begin(),v.end());
+        double variance=0;for(double x:v)variance+=(x-mean)*(x-mean);variance/=v.size();
+        const size_t tail=std::max(size_t(1),v.size()/100);double tailMean=0;
+        for(size_t i=v.size()-tail;i<v.size();++i)tailMean+=v[i];tailMean/=tail;
+        tool.ReportAddRowValues({"timing",Current().name,std::to_string(m_run),metric,std::to_string(v.size()),
+            vaStringTools::Format("%.9f",mean),vaStringTools::Format("%.9f",v[(v.size()-1)/2]),
+            vaStringTools::Format("%.9f",v[size_t((v.size()-1)*.95)]),vaStringTools::Format("%.9f",v[size_t((v.size()-1)*.99)]),
+            vaStringTools::Format("%.9f",sqrt(variance)),vaStringTools::Format("%.9f",tailMean>0?1000/tailMean:0)});
+    }
+    void Finish(AutoBenchTool& tool) {
+        tool.ReportAddText(m_failed?"Aggregate: FAIL\r\n":"Aggregate: PASS\r\n");tool.ReportFinish();
+        m_done=true;const_cast<vaApplicationBase&>(m_parent.GetApplication()).Quit();
+    }
+    void Add(const std::string& name,bool adaptive,Research r=Research()) {m_modes.push_back({name,adaptive,r});}
+    static std::string Describe(const Mode& m) {
+        const auto& r=m.research;
+        return vaStringTools::Format("%s,%d,%.9g,%.9g,%d,%d,%d,%d,%d",m.name.c_str(),m.adaptive?1:0,r.T1,r.T2,r.Steps0,r.Diag0,r.Steps1,r.Diag1,r.EdgeFormat);
+    }
+public:
+    BenchItemAdaptiveTierValidation(CMAA2Sample& parent,Phase phase,bool minecraft,std::wstring output,std::string set):
+        AutoBenchToolWorkItem(parent),m_phase(phase),m_minecraft(minecraft),
+        m_measureFrames(phase==Phase::Smoke?240:4800),m_repeats(phase==Phase::Smoke?1:6),m_output(output),m_set(set) {
+        const bool core=set=="core"||set=="all",sweep=set=="sweep"||set=="all";
+        if(core||sweep){Add("O-1X",false);Add("A-1X",true);}
+        if(core) {
+            Research r;r.T1=0.f;r.T2=0.f;Add("A-1X-NoReduce",true,r);          // tier target and read kept, every edge Ultra
+            r=Research();r.EdgeFormat=2;Add("O-1X-RGBA8",false,r);Add("A-1X-RGBA8",true,r);
+            r=Research();r.EdgeFormat=1;Add("O-1X-RG8",false,r);
+        }
+        if(sweep) {
+            for(float t:{0.05f,0.075f,0.15f,0.2f}){Research r;r.T1=t;Add(vaStringTools::Format("A-1X-T1_%g",t),true,r);}
+            for(float t:{0.2f,0.25f,0.5f,1.01f}){Research r;r.T2=t;Add(vaStringTools::Format("A-1X-T2_%g",t),true,r);}
+            for(int n:{2,8}){Research r;r.Steps0=n;Add(vaStringTools::Format("A-1X-S0_%d",n),true,r);}
+            for(int n:{4,16}){Research r;r.Steps1=n;Add(vaStringTools::Format("A-1X-S1_%d",n),true,r);}
+        }
+    }
+    bool Valid() const {return !m_modes.empty();}
+    void Tick(AutoBenchTool& tool,float) override {
+        const double now=m_parent.GetApplication().GetTimeFromStart();
+        if(!m_started) {
+            m_started=true;m_parent.GetSMAA()->GetSettings().Preset=vaSMAAWrapper::PRESET_ULTRA;
+            m_parent.Settings().SceneChoice=m_minecraft?CMAA2Sample::SceneSelectionType::MinecraftLostEmpire:CMAA2Sample::SceneSelectionType::LumberyardBistro;
+            m_parent.SetRequireDeterminism(true);m_parent.SetFixedDeltaTime(1.0f/60.0f);
+            m_parent.PostProcessTonemap()->Settings().AutoExposureAdaptationSpeed=std::numeric_limits<float>::infinity();
+            vaUIManager::GetInstance().SetVisible(false);vaUIManager::GetInstance().SetConsoleVisible(false);
+            auto& app=const_cast<vaApplicationBase&>(m_parent.GetApplication());app.SetVsync(false);app.SetFramerateLimit(0);
+            tool.ReportStart();
+            tool.ReportAddText("Adaptive tier validation: SMAA 1X (no jitter, no history), Original and Adaptive search.\r\n");
+            tool.ReportAddText(std::string("Scene: ")+(m_minecraft?"minecraft":"bistro")+"\r\nUltra; fixed60; still60/move120/still60 from play time 2.0; mode set "+m_set+"\r\n");
+            static const char *phases[]={"Capture: RGB PNG every frame, 60 warmup.\r\n",
+                "Diagnostic: RGB PNG every frame, staging readback of edges/meta/weights/luma every 10th frame, 60 warmup.\r\n",
+                "Smoke: PNG/readback Off; 30s precondition; 300 warmup; 240 frames x 1.\r\n",
+                "Benchmark: PNG/readback Off; 30s precondition; 300 warmup; 4800 frames x 6 alternating repeats.\r\n",
+                "Profile: as Benchmark plus GPU pass timers SP_Edge/SP_Weights/SP_Blend.\r\n"};
+            tool.ReportAddText(phases[int(m_phase)]);
+            tool.ReportAddText("mode columns: mode,name,adaptive,T1,T2,Steps0,Diag0,Steps1,Diag1(-1=half of max),EdgeFormat(0 default,1 RG8,2 RGBA8)\r\n");
+            for(const auto& m:m_modes)tool.ReportAddRowValues({"mode",Describe(m)});
+            tool.ReportAddText("timing columns: type,mode,run,metric,samples,mean_ms,median_ms,p95_ms,p99_ms,stddev_ms,slowest_one_percent_equivalent_fps\r\n");
+            tool.ReportAddText("metric@still: timeline phases 0-60 and 181-239; metric@moving: phases 61-180.\r\n");
+            std::wstring report=tool.ReportGetDir();while(!report.empty()&&(report.back()==L'\\'||report.back()==L'/'))report.pop_back();
+            static const wchar_t *dirs[]={L"/capture/",L"/diagnostic/",L"/smoke/",L"/timing/",L"/profile/"};
+            m_output+=std::wstring(dirs[int(m_phase)])+std::wstring(m_minecraft?L"minecraft/":L"bistro/")+report.substr(report.find_last_of(L"\\/")+1)+L"/";
+            tool.ReportAddRowValues({"capture_root",vaStringTools::SimpleNarrow(m_output)});
+            Configure();if(!Capturing())m_until=now+30;
+        }else {
+            if(m_until!=0) {
+                if(now<m_until){m_parent.GetFlythroughCameraController()->SetPlayTime(2);return;}
+                m_until=0;Configure();
+            }else {
+                if(!m_rendered){if(now-m_lastProgress>90){m_failed=true;tool.ReportAddText("Render-readiness timeout.\r\n");Finish(tool);}return;}
+                m_rendered=false;m_lastProgress=now;
+                if(!Capturing()&&m_frame>=0) {
+                    std::vector<const char*> names={"WholeFrame","SMAA"};
+                    if(m_phase==Phase::Profile)for(const char *n:{"SP_Edge","SP_Weights","SP_Blend"})names.push_back(n);
+                    for(const auto name:names) {
+                        const double t=Time(name);if(!std::isfinite(t)||t<=0)m_failed=true;
+                        m_samples[name].push_back(t);
+                        const int p=m_frame%240;m_samples[std::string(name)+(p>=61&&p<=180?"@moving":"@still")].push_back(t);
+                    }
+                }
+                ++m_frame;
+                if(m_frame>=(Capturing()?240:m_measureFrames)) {
+                    if(!Capturing())for(auto& kv:m_samples)Summarize(tool,kv.first,kv.second);
+                    if(++m_slot==int(m_modes.size())){m_slot=0;++m_run;}
+                    if(m_run==(Capturing()?1:m_repeats)){Finish(tool);return;}Configure();
+                }
+            }
+        }
+        const int phase=m_frame<0?0:m_frame%240;
+        m_parent.GetFlythroughCameraController()->SetPlayTime(2.0f+float(vaMath::Clamp(phase-60,0,120))/60.0f);
+    }
+    void OnRender(AutoBenchTool&) override {}
+    void OnRenderComparePoint(AutoBenchTool& tool,vaImageCompareTool&,vaRenderDeviceContext& ctx,const shared_ptr<vaTexture>& color,shared_ptr<vaPostProcess>&) override {
+        if(m_done)return;m_rendered=true;const auto s=m_parent.GetSMAA();const auto& c=Current();
+        bool ok=m_parent.Settings().CurrentAAOption==CMAA2Sample::AAType::SMAA&&s->IsSpatialOnly(c.adaptive)&&s->IsAdaptiveResearchApplied()&&s->GetEdgeFormatInUse()!=0;
+        if(color->GetSizeX()!=1920||color->GetSizeY()!=1061){ok=false;tool.ReportAddRowValues({"failed_size",c.name,std::to_string(m_frame),std::to_string(color->GetSizeX()),std::to_string(color->GetSizeY()),"FAIL"});}
+        if(!ok)tool.ReportAddRowValues({"failed_state",c.name,std::to_string(m_frame),"FAIL"});
+        m_failed=m_failed||!ok;
+        if(ok&&m_reportedFormat.find(c.name)==m_reportedFormat.end()) {
+            m_reportedFormat[c.name]=s->GetEdgeFormatInUse();
+            tool.ReportAddRowValues({"edge_format",c.name,std::to_string(s->GetEdgeFormatInUse())});
+        }
+        if(!Capturing()||m_frame<0)return;
+        const auto dir=m_output+vaStringTools::SimpleWiden(c.name)+L"/";vaFileTools::EnsureDirectoryExists(dir);
+        const auto stem=dir+vaStringTools::SimpleWiden(vaStringTools::Format("frame_%05d",m_frame));
+        if(!color->SaveToPNGFile(ctx,stem+L".png"))m_failed=true;
+        if(m_phase==Phase::Diagnostic&&m_frame%10==0&&!s->DumpDiagnostics(ctx,stem)) {
+            m_failed=true;tool.ReportAddRowValues({"failed_dump",c.name,std::to_string(m_frame),"FAIL"});
+        }
+    }
+    bool IsDone(AutoBenchTool&) const override {return m_done;}
+    float GetProgress() const override {return float(m_slot)/float(m_modes.size());}
+};
+
+static void QueueAdaptiveTierValidation(CMAA2Sample& parent,AutoBenchTool& tool) {
+    using Phase=BenchItemAdaptiveTierValidation::Phase;
+    static const std::pair<const wchar_t*,Phase> commands[]={
+        {L"smaaAdaptiveTierCapture",Phase::Capture},{L"smaaAdaptiveTierDiagnostic",Phase::Diagnostic},
+        {L"smaaAdaptiveTierSmoke",Phase::Smoke},{L"smaaAdaptiveTierBenchmark",Phase::Benchmark},{L"smaaAdaptiveTierProfile",Phase::Profile}};
+    for(const auto& p:parent.GetApplication().GetCommandLineParameters()) {
+        for(const auto& command:commands) {
+            if(_wcsicmp(p.first.c_str(),command.first)!=0)continue;
+            std::wistringstream input(p.second);std::wstring scene,output,set;input>>scene>>output>>set;
+            if((scene!=L"bistro"&&scene!=L"minecraft")||output.empty()){VA_LOG_ERROR("Expected scene, output path without spaces and mode set");return;}
+            auto item=std::make_shared<BenchItemAdaptiveTierValidation>(parent,command.second,scene==L"minecraft",output,set.empty()?std::string("core"):vaStringTools::SimpleNarrow(set));
+            if(!item->Valid()){VA_LOG_ERROR("Unknown mode set (core, sweep, all)");return;}
+            tool.AddTask(item);return;
+        }
+    }
+}
