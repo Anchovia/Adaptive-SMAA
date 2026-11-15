@@ -2,7 +2,7 @@
 
 usage: sheet_adaptive_tier.py <capture dir of one scene run (holds mode folders)> <reference dir
        (SS-Reference)> <out.png> --modes A,B,... --frames f1,f2,... [--roi x0,y0,x1,y1 | --auto A,B]
-       [--scale 3] [--diff-base O-1X --amp 8]
+       [--worse A,B (window where A is farther from the reference than B)] [--scale 3] [--diff-base O-1X --amp 8]
 Rows are frames, columns are modes plus the reference. With --diff-base, extra columns show
 |mode - base| x amp (amplified difference, not an original image; labelled as such). --auto picks the 160x110 window where
 modes A and B differ most, summed over the listed frames. Labels give mode, frame and ROI.
@@ -21,7 +21,7 @@ def rgb(p):
 ap = argparse.ArgumentParser()
 ap.add_argument('cap'); ap.add_argument('ref'); ap.add_argument('out')
 ap.add_argument('--modes', required=True); ap.add_argument('--frames', required=True)
-ap.add_argument('--roi'); ap.add_argument('--auto'); ap.add_argument('--scale', type=int, default=3)
+ap.add_argument('--roi'); ap.add_argument('--auto'); ap.add_argument('--worse'); ap.add_argument('--scale', type=int, default=3)
 ap.add_argument('--size', default='160,110')
 ap.add_argument('--diff-base'); ap.add_argument('--amp', type=int, default=8)
 x = ap.parse_args()
@@ -30,6 +30,20 @@ modes = x.modes.split(','); frames = [int(f) for f in x.frames.split(',')]
 w, h = (int(v) for v in x.size.split(','))
 if x.roi:
     x0, y0, x1, y1 = (int(v) for v in x.roi.split(','))
+elif x.worse:
+    # Window where mode A is farther from the reference than mode B (sum of positive excess error).
+    a, b = x.worse.split(',')
+    acc = None
+    for f in frames:
+        r = rgb(ref / f'frame_{f:05d}.png').astype(np.int16)
+        ea = np.abs(rgb(cap / a / f'frame_{f:05d}.png').astype(np.int16) - r).mean(axis=2)
+        eb = np.abs(rgb(cap / b / f'frame_{f:05d}.png').astype(np.int16) - r).mean(axis=2)
+        d = np.maximum(ea - eb, 0).astype(np.float32)
+        acc = d if acc is None else acc + d
+    ii = np.pad(acc, ((1, 0), (1, 0))).cumsum(0).cumsum(1)
+    win = ii[h:, w:] - ii[:-h, w:] - ii[h:, :-w] + ii[:-h, :-w]
+    y0, x0 = np.unravel_index(np.argmax(win), win.shape)
+    x1, y1 = x0 + w, y0 + h
 else:
     a, b = x.auto.split(',')
     acc = None

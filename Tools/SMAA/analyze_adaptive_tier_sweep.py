@@ -153,11 +153,11 @@ def scene(cap, ref, modes, check):
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('sample'); ap.add_argument('reference'); ap.add_argument('modes'); ap.add_argument('out')
-    ap.add_argument('--check')
+    ap.add_argument('--check'); ap.add_argument('--scenes', default='bistro,minecraft')
     x = ap.parse_args()
     modes = read_modes(x.modes)
     res = {}
-    for sc in ('bistro', 'minecraft'):
+    for sc in x.scenes.split(','):
         if not (Path(x.sample) / sc).exists():
             continue
         chk = one(Path(x.check) / sc) if x.check and (Path(x.check) / sc).exists() else None
