@@ -1,0 +1,18 @@
+# name adaptive T1 T2 S0 D0 S1 D1 MaxSteps MaxDiag EdgeFormat
+# GPU timing set (Smoke, then Profile with pass timers): anchors, candidates, format and
+# meta-overhead controls, and no-tier configurations spanning the iteration-count range so
+# that the iteration proxy can be checked against SP_Weights. O-1X-RG8 repeats the O-1X
+# configuration (explicit RG8) as a same-configuration noise control.
+O-1X 0 0.1 0.333333333 4 3 8 -1 -1 -1 0
+O-1X-RG8 0 0.1 0.333333333 4 3 8 -1 -1 -1 1
+O-1X-RGBA8 0 0.1 0.333333333 4 3 8 -1 -1 -1 2
+A-1X 1 0.1 0.333333333 4 3 8 -1 -1 -1 0
+A-1X-RGBA8 1 0.1 0.333333333 4 3 8 -1 -1 -1 2
+A-1X-NoReduce 1 0 0 4 3 8 -1 -1 -1 0
+C3-T3-0.1750-0.2250-S3D2-S10D2 1 0.175 0.225 3 2 10 2 -1 -1 0
+C2-T2-0.2250-S3D2 1 0.225 0.225 3 2 3 2 -1 -1 0
+T3-0.2000-0.2500-S3D2-S8D4 1 0.2 0.25 3 2 8 4 -1 -1 0
+U-S2-D2 0 0.1 0.333333333 4 3 8 -1 2 2 0
+U-S4-D2 0 0.1 0.333333333 4 3 8 -1 4 2 0
+U-S8-D4 0 0.1 0.333333333 4 3 8 -1 8 4 0
+U-S16-D8 0 0.1 0.333333333 4 3 8 -1 16 8 0
