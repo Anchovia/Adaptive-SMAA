@@ -1,0 +1,8 @@
+# name adaptive T1 T2 S0 D0 S1 D1 MaxSteps MaxDiag EdgeFormat
+# Full 240-frame capture for direct inspection of the no-tier configurations that the GPU
+# timing set favoured (U-S16-D8, U-S8-D4), with O-1X and A-1X as repeatability bridges to
+# the final-candidate capture.
+O-1X 0 0.1 0.333333333 4 3 8 -1 -1 -1 0
+A-1X 1 0.1 0.333333333 4 3 8 -1 -1 -1 0
+U-S16-D8 0 0.1 0.333333333 4 3 8 -1 16 8 0
+U-S8-D4 0 0.1 0.333333333 4 3 8 -1 8 4 0
