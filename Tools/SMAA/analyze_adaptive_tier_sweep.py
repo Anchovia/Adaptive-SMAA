@@ -77,7 +77,7 @@ def scene(cap, ref, modes, check):
     for n in names:
         got = sorted(int(p.stem.split('_')[1]) for p in (cap / n).glob('frame_?????.png'))
         assert got == frames, (n, len(got))
-    acc = {n: dict(cost=[], mae=[], psnr=[], band=[], wch=0, edges=0, diff=0, closer=0, farther=0, sum_eo=0.0, sum_em=0.0, maxdiff=0,
+    acc = {n: dict(cost=[], tile=[], mae=[], psnr=[], band=[], wch=0, edges=0, diff=0, closer=0, farther=0, sum_eo=0.0, sum_em=0.0, maxdiff=0,
                    cost_ph={'still': [], 'moving': []}, band_ph={'still': [], 'moving': []}) for n in names}
     checks = dict(count_zero_off_edges=0, check_frames=0, check_weight_mismatch=0, check_png_mismatch=0)
     for f in frames:
@@ -103,6 +103,9 @@ def scene(cap, ref, modes, check):
                 c = c[..., 0].astype(np.float32)
             checks['count_zero_off_edges'] += int((c[~edge] != 0).sum())
             cost = float(c.sum()); a['cost'].append(cost); a['cost_ph'][phase(f)].append(cost)
+            # Warp proxy: lanes of an 8x4 tile wait for its longest search.
+            t = c[:H - H % 4, :].reshape(H // 4, 4, W // 8, 8).max(axis=(1, 3))
+            a['tile'].append(float(t.sum()))
             M = O if n == 'O-1X' else rgb(cap / n / f'frame_{f:05d}.png').astype(np.int16)
             d = (M - R).astype(np.float32)
             mse = float((d * d).mean())
@@ -126,7 +129,7 @@ def scene(cap, ref, modes, check):
     for m in modes:
         n = m['name']; a = acc[n]
         r = dict(m)
-        r.update(cost=float(np.mean(a['cost'])), cost_still=float(np.mean(a['cost_ph']['still'])), cost_moving=float(np.mean(a['cost_ph']['moving'])),
+        r.update(cost=float(np.mean(a['cost'])), cost_tile_max=float(np.mean(a['tile'])), cost_still=float(np.mean(a['cost_ph']['still'])), cost_moving=float(np.mean(a['cost_ph']['moving'])),
                  mae=float(np.mean(a['mae'])), psnr=float(np.mean(a['psnr'])), edge_band_mae=float(np.mean(a['band'])),
                  edge_band_mae_still=float(np.mean(a['band_ph']['still'])), edge_band_mae_moving=float(np.mean(a['band_ph']['moving'])),
                  per_frame_edge_band_mae=[round(x, 6) for x in a['band']])
@@ -138,6 +141,7 @@ def scene(cap, ref, modes, check):
     base = next(r for r in rows if r['name'] == 'O-1X')
     for r in rows:
         r['cost_rel_O'] = r['cost'] / base['cost']
+        r['cost_tile_rel_O'] = r['cost_tile_max'] / base['cost_tile_max']
         r['edge_band_mae_delta_O'] = r['edge_band_mae'] - base['edge_band_mae']
         r['psnr_delta_O'] = r['psnr'] - base['psnr']
         # Paired frame test of the edge-band MAE difference against O-1X.
@@ -163,5 +167,5 @@ if __name__ == '__main__':
         print('==', sc, o['checks'])
         print('   pareto(edge band):', o['pareto_edge_band'])
         for r in sorted(o['modes'], key=lambda r: r['cost']):
-            print(f"   {r['name']:>36} cost {r['cost_rel_O']*100:6.2f}% band MAE {r['edge_band_mae']:.5f} ({r['edge_band_mae_delta_O']:+.5f}, worse {r['edge_band_mae_delta_frames_worse']}/24) "
+            print(f"   {r['name']:>36} cost {r['cost_rel_O']*100:6.2f}% tile {r['cost_tile_rel_O']*100:6.2f}% band MAE {r['edge_band_mae']:.5f} ({r['edge_band_mae_delta_O']:+.5f}, worse {r['edge_band_mae_delta_frames_worse']}/24) "
                   f"PSNR {r['psnr']:.4f} ({r['psnr_delta_O']:+.4f}) out-diff {r.get('output_diff_px_per_frame', 0):.0f} px")

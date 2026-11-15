@@ -1,0 +1,66 @@
+"""Pre-compile every mode of a tier sweep list with FXC /WX before a run.
+
+The framework compiles with D3DCOMPILE_WARNINGS_ARE_ERRORS and shows a modal MessageBox on
+failure, which blocks a hidden-window run (a diagonal search of 1 step triggers X3557). This
+check compiles the SMAA entry points of each distinct configuration with the same macros and
+warnings as errors, and fails if any configuration would not compile in the application.
+
+usage: check_adaptive_tier_modes.py <mode list file> [--count]
+"""
+import subprocess, sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SRC = ROOT / 'Projects/CMAA2/SMAA'
+FXC = 'C:/Program Files (x86)/Windows Kits/10/bin/10.0.26100.0/x64/fxc.exe'
+SHIPPED = dict(T1=0.1, T2=1 / 3, S0=4, D0=3, S1=8)
+ENTRIES = [('DX10_SMAALumaRawEdgeDetectionPS', 'ps_4_1'), ('DX10_SMAABlendingWeightCalculationPS', 'ps_4_1'),
+           ('DX10_SMAABlendingWeightCalculationVS', 'vs_4_0'), ('DX10_SMAANeighborhoodBlendingPS', 'ps_4_1')]
+
+
+def macros(m, count):
+    d = ['SMAA_PRESET_ULTRA=1', 'SMAA_REPROJECTION=0', 'SMAA_RT_METRICS=float4(1.0/1920.0,1.0/1061.0,1920.0,1061.0)']
+    if count:
+        d.append('SMAA_RESEARCH_COUNT_SEARCH=1')
+    if m['MaxSteps'] >= 0:
+        d.append(f"SMAA_RESEARCH_MAX_SEARCH_STEPS={m['MaxSteps']}")
+    if m['MaxDiag'] >= 0:
+        d.append(f"SMAA_RESEARCH_MAX_SEARCH_STEPS_DIAG={m['MaxDiag']}")
+    if m['adaptive']:
+        d.append('SMAA_ADAPTIVE_SEARCH=1')
+        import numpy as np
+        f32 = lambda v: float(np.float32(v))
+        if f32(m['T1']) != f32(SHIPPED['T1']): d.append(f"SMAA_ADAPTIVE_T1={f32(m['T1']):.9g}")
+        if f32(m['T2']) != f32(SHIPPED['T2']): d.append(f"SMAA_ADAPTIVE_T2={f32(m['T2']):.9g}")
+        if m['S0'] != SHIPPED['S0']: d.append(f"SMAA_ADAPTIVE_STEPS0={m['S0']}")
+        if m['D0'] != SHIPPED['D0']: d.append(f"SMAA_ADAPTIVE_DIAG0={m['D0']}")
+        if m['S1'] != SHIPPED['S1']: d.append(f"SMAA_ADAPTIVE_STEPS1={m['S1']}")
+        if m['D1'] >= 0: d.append(f"SMAA_ADAPTIVE_DIAG1={m['D1']}")
+    return d
+
+
+if __name__ == '__main__':
+    path = Path(sys.argv[1]); count = '--count' in sys.argv
+    modes = []
+    for line in path.read_text().splitlines():
+        if not line.strip() or line.startswith('#'):
+            continue
+        n, a, t1, t2, s0, d0, s1, d1, ms, md, fmt = line.split()
+        modes.append(dict(name=n, adaptive=int(a), T1=float(t1), T2=float(t2), S0=int(s0), D0=int(d0), S1=int(s1), D1=int(d1), MaxSteps=int(ms), MaxDiag=int(md)))
+    seen, failed = set(), []
+    for m in modes:
+        d = tuple(macros(m, count))
+        if d in seen:
+            continue
+        seen.add(d)
+        for entry, profile in ENTRIES:
+            args = [FXC, '/nologo', '/WX', '/T', profile, '/E', entry, '/I', str(SRC), '/Fo', 'NUL']
+            for x in d:
+                args += ['/D', x]
+            p = subprocess.run(args + [str(SRC / 'SMAAWrapper.hlsl')], capture_output=True, text=True)
+            if p.returncode != 0:
+                failed.append((m['name'], entry, (p.stdout + p.stderr).strip().splitlines()[-1]))
+    print(f'{len(modes)} modes, {len(seen)} distinct macro sets, {len(failed)} failures')
+    for f in failed[:20]:
+        print('  FAIL', f)
+    sys.exit(1 if failed else 0)
