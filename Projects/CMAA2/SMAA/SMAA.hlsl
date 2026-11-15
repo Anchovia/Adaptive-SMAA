@@ -681,6 +681,15 @@ void SMAANeighborhoodBlendingVS(float2 texcoord,
 // Edge Detection Pixel Shaders (First Pass)
 
 #if defined(SMAA_ADAPTIVE_SEARCH)
+// Tier boundaries on finalDelta. The defaults are the shipped Adaptive SMAA values; the
+// tier-validation harness overrides them (and the per-tier search steps) for its sweep.
+#ifndef SMAA_ADAPTIVE_T1
+#define SMAA_ADAPTIVE_T1 0.1
+#endif
+#ifndef SMAA_ADAPTIVE_T2
+#define SMAA_ADAPTIVE_T2 (1.0 / 3.0)
+#endif
+
 struct SMAAEdgeOutput {
     float2 edges : SV_Target0;
     float metadata : SV_Target1;
@@ -691,8 +700,8 @@ struct SMAAEdgeOutput {
 SMAAEdgeOutput SMAAEncodeEdgeOutput(float2 edges, float localContrast) {
     SMAAEdgeOutput output;
     output.edges = edges;
-    output.metadata = localContrast < 0.1? 0.0 :
-        (localContrast < (1.0 / 3.0)? 0.5 : 1.0);
+    output.metadata = localContrast < SMAA_ADAPTIVE_T1? 0.0 :
+        (localContrast < SMAA_ADAPTIVE_T2? 0.5 : 1.0);
     return output;
 }
 #else
@@ -1247,14 +1256,26 @@ float4 SMAABlendingWeightCalculationPS(float2 texcoord,
     int maxSearchSteps = SMAA_MAX_SEARCH_STEPS;
     int maxSearchStepsDiag = SMAA_MAX_SEARCH_STEPS_DIAG;
     #if defined(SMAA_ADAPTIVE_SEARCH)
+    #ifndef SMAA_ADAPTIVE_STEPS0
+    #define SMAA_ADAPTIVE_STEPS0 4
+    #endif
+    #ifndef SMAA_ADAPTIVE_DIAG0
+    #define SMAA_ADAPTIVE_DIAG0 3
+    #endif
+    #ifndef SMAA_ADAPTIVE_STEPS1
+    #define SMAA_ADAPTIVE_STEPS1 8
+    #endif
+    #ifndef SMAA_ADAPTIVE_DIAG1
+    #define SMAA_ADAPTIVE_DIAG1 (SMAA_MAX_SEARCH_STEPS_DIAG / 2)
+    #endif
     float2 e = SMAASamplePoint(edgesTex, texcoord).rg;
     float metadata = SMAASamplePoint(metaTex, texcoord).r;
     if (metadata < 0.25) {
-        maxSearchSteps = 4;
-        maxSearchStepsDiag = 3;
+        maxSearchSteps = SMAA_ADAPTIVE_STEPS0;
+        maxSearchStepsDiag = SMAA_ADAPTIVE_DIAG0;
     } else if (metadata < 0.75) {
-        maxSearchSteps = 8;
-        maxSearchStepsDiag = SMAA_MAX_SEARCH_STEPS_DIAG / 2;
+        maxSearchSteps = SMAA_ADAPTIVE_STEPS1;
+        maxSearchStepsDiag = SMAA_ADAPTIVE_DIAG1;
     }
     #else
     float2 e = SMAASample(edgesTex, texcoord).rg;

@@ -29,6 +29,9 @@
 #include <cassert>
 #include <sstream>
 #include <stdexcept>
+#include <cstdio>
+#include <string>
+#include <vector>
 
 //#include "Rendering/DirectX/vaDirectXIncludes.h"
 // #include <d3d10_1.h>
@@ -102,7 +105,7 @@ using namespace VertexAsylum;
 // #pragma endregion
 
 
-SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsInterface, SMAATexturesInterface * texturesInterface, SMAATechniqueManagerInterface * techniqueManagerInterface, int width, int height, Preset preset, bool predication, bool reprojection, const DXGI_ADAPTER_DESC *adapterDesc, const ExternalStorage &storage, bool adaptiveSearch)
+SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsInterface, SMAATexturesInterface * texturesInterface, SMAATechniqueManagerInterface * techniqueManagerInterface, int width, int height, Preset preset, bool predication, bool reprojection, const DXGI_ADAPTER_DESC *adapterDesc, const ExternalStorage &storage, bool adaptiveSearch, const SMAAAdaptiveTierConfig &tier, SMAAEdgeFormat edgeFormatOverride)
         : device(device),
           shaderConstantsInterface(shaderConstantsInterface), texturesInterface(texturesInterface), techniqueManagerInterface(techniqueManagerInterface), 
           width(width),
@@ -161,6 +164,26 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
         defines.push_back(adaptiveSearchMacro);
     }
 
+    // Tier sweep values. The shipped defaults add no macro, so their bytecode is unchanged.
+    // tierText must outlive the CreateTechnique calls below (they copy the strings).
+    std::vector<std::string> tierText;
+    tierText.reserve(6);
+    if (adaptiveSearch) {
+        const SMAAAdaptiveTierConfig shipped;
+        auto add = [&](const char *name, const std::string &value) {
+            tierText.push_back(value);
+            D3D_SHADER_MACRO macro = { name, tierText.back().c_str() };
+            defines.push_back(macro);
+        };
+        auto real = [](float v) { char b[32]; snprintf(b, sizeof(b), "%.9g", v); return std::string(b); };
+        if (tier.t1 != shipped.t1) add("SMAA_ADAPTIVE_T1", real(tier.t1));
+        if (tier.t2 != shipped.t2) add("SMAA_ADAPTIVE_T2", real(tier.t2));
+        if (tier.steps0 != shipped.steps0) add("SMAA_ADAPTIVE_STEPS0", std::to_string(tier.steps0));
+        if (tier.diag0 != shipped.diag0) add("SMAA_ADAPTIVE_DIAG0", std::to_string(tier.diag0));
+        if (tier.steps1 != shipped.steps1) add("SMAA_ADAPTIVE_STEPS1", std::to_string(tier.steps1));
+        if (tier.diag1 >= 0) add("SMAA_ADAPTIVE_DIAG1", std::to_string(tier.diag1));
+    }
+
     // Setup the target macro:
     //if (dx10_1) {
         D3D_SHADER_MACRO dx101Macro = { "SMAA_HLSL_4_1", "1" };
@@ -193,6 +216,9 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     bool isNVIDIACard = adapterDesc? adapterDesc->VendorId == 0x10DE : false;
     // Adaptive SMAA keeps RG8 edges beside its R8 search tier, as in its original implementation.
     DXGI_FORMAT format = (isNVIDIACard && !adaptiveSearch)? DXGI_FORMAT_R8G8B8A8_UNORM : DXGI_FORMAT_R8G8_UNORM;
+    if (edgeFormatOverride == SMAAEdgeFormat::RG8) format = DXGI_FORMAT_R8G8_UNORM;
+    else if (edgeFormatOverride == SMAAEdgeFormat::RGBA8) format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    edgeFormat = format;
     if (adaptiveSearch)
         metaRT = new RenderTarget(device, width, height, DXGI_FORMAT_R8_UNORM);
 
@@ -373,14 +399,20 @@ void SMAA::go(ID3D11DeviceContext * context,
         ID3D11ShaderResourceView *oldRaw=selected->previousValid ? (ID3D11ShaderResourceView*)*previousRawEdgesRT : nullptr;
         context->PSSetShaderResources(10,1,&oldRaw);
     }
+    if (passTimers) passTimers->beginPass("SP_Edge");
     edgesDetectionPass(context, dsv, input, selected);
+    if (passTimers) passTimers->endPass();
     if(selected) {ID3D11ShaderResourceView *none=nullptr;context->PSSetShaderResources(10,1,&none);}
     texturesInterface->SetResource_edgesTex(context, *edgesRT);
     if (adaptiveSearch)
         texturesInterface->SetResource_metaTex(context, *metaRT);
+    if (passTimers) passTimers->beginPass("SP_Weights");
     blendingWeightsCalculationPass(context, dsv, mode, subsampleIndex);
+    if (passTimers) passTimers->endPass();
     texturesInterface->SetResource_blendTex(context, *blendRT);
+    if (passTimers) passTimers->beginPass("SP_Blend");
     neighborhoodBlendingPass(context, dstRTV, dsv, selected);
+    if (passTimers) passTimers->endPass();
 
     // Reset external inputs, to avoid warnings:
     // V(colorTexGammaVariable->SetResource(nullptr));

@@ -69,7 +69,7 @@ namespace VertexAsylum
 
     
 
-    class vaSMAAWrapperDX11 : public vaSMAAWrapper, public SMAAShaderConstantsInterface, public SMAATexturesInterface, public SMAATechniqueManagerInterface
+    class vaSMAAWrapperDX11 : public vaSMAAWrapper, public SMAAShaderConstantsInterface, public SMAATexturesInterface, public SMAATechniqueManagerInterface, public SMAAPassTimerInterface
     {
         VA_RENDERING_MODULE_MAKE_FRIENDS( );
     private:
@@ -108,6 +108,10 @@ namespace VertexAsylum
         bool                        m_previousViewProjValid          = false;
         bool                        m_smaaReprojectionEnabled        = false;
         bool                        m_smaaAdaptiveSearch             = false;
+        AdaptiveResearch            m_smaaResearch;                  // research settings m_smaa was built with
+        shared_ptr<vaTexture>       m_lastInLuma;                    // edge-detection luma of the last draw (diagnostics)
+        vaRenderDeviceContext *     m_timerContext                   = nullptr;
+        std::vector<std::unique_ptr<vaScopeTimer>> m_passTimerStack;
         vaMatrix4x4                 m_previousViewProj               = vaMatrix4x4::Identity;
 
         SMAAReprojectionConstants   m_reprojectionConstants;
@@ -130,6 +134,12 @@ namespace VertexAsylum
         virtual void                    CleanupTemporaryResources( ) override;
         virtual void                    ResetTemporalHistory( ) override;
         virtual shared_ptr<vaTexture>   GetPresentedOutputOverride( ) const override { return m_presentedOutput; }
+        virtual bool                    IsAdaptiveResearchApplied( ) const override { return m_smaa != nullptr && m_smaaResearch == m_adaptiveResearch; }
+        virtual int                     GetEdgeFormatInUse( ) const override { return m_smaa != nullptr ? (int)m_smaa->getEdgeFormat( ) : 0; }
+        virtual bool                    DumpDiagnostics( vaRenderDeviceContext & deviceContext, const wstring & prefix ) override;
+        // SMAAPassTimerInterface impl
+        virtual void                    beginPass( const char * name ) override { m_passTimerStack.push_back( std::make_unique<vaScopeTimer>( name, m_timerContext ) ); }
+        virtual void                    endPass( ) override { if( !m_passTimerStack.empty( ) ) m_passTimerStack.pop_back( ); }
 
     private:
         bool                            UpdateResources( vaRenderDeviceContext & deviceContext, const shared_ptr<vaTexture> & inputColor );
@@ -316,16 +326,21 @@ bool vaSMAAWrapperDX11::UpdateResources( vaRenderDeviceContext & deviceContext, 
     assert( inputColor->GetSampleCount() == 1 ); // if MSAA we expect inputs in a resolved array
     assert( inputColor->GetArrayCount() == 1 || inputColor->GetArrayCount() == 2 ); // only 1 or 2 samples supported
     if( m_smaa == nullptr || m_smaa->getPreset( ) != m_settings.Preset || m_smaa->getWidth( ) != inputColor->GetSizeX( ) || m_smaa->getHeight( ) != inputColor->GetSizeY( ) || inputColor->GetArrayCount() != m_sampleCount || m_externalInputColor != inputColor
-        || m_smaaReprojectionEnabled != smaaProjection || m_smaaAdaptiveSearch != m_adaptiveSearch
+        || m_smaaReprojectionEnabled != smaaProjection || m_smaaAdaptiveSearch != m_adaptiveSearch || m_smaaResearch != m_adaptiveResearch
         || (GetTemporalModeEnabled( ) && TemporalResourcesMissing( smaaProjection )) )
     {
         SAFE_DELETE( m_smaa );
         CleanupTemporaryResources( );
         SetGlobalStates( deviceContext );
+        SMAAAdaptiveTierConfig tier;
+        tier.t1 = m_adaptiveResearch.T1; tier.t2 = m_adaptiveResearch.T2;
+        tier.steps0 = m_adaptiveResearch.Steps0; tier.diag0 = m_adaptiveResearch.Diag0;
+        tier.steps1 = m_adaptiveResearch.Steps1; tier.diag1 = m_adaptiveResearch.Diag1;
         m_smaa = new SMAA( GetRenderDevice().SafeCast<vaRenderDeviceDX11*>( )->GetPlatformDevice(), (SMAAShaderConstantsInterface*)this, (SMAATexturesInterface*)this, (SMAATechniqueManagerInterface*)this, inputColor->GetSizeX( ), inputColor->GetSizeY( ),
-            ( SMAA::Preset )m_settings.Preset, smaaPredication, smaaProjection, nullptr, SMAA::ExternalStorage( ), m_adaptiveSearch );
+            ( SMAA::Preset )m_settings.Preset, smaaPredication, smaaProjection, nullptr, SMAA::ExternalStorage( ), m_adaptiveSearch, tier, (SMAAEdgeFormat)m_adaptiveResearch.EdgeFormat );
         m_smaaReprojectionEnabled = smaaProjection;
         m_smaaAdaptiveSearch = m_adaptiveSearch;
+        m_smaaResearch = m_adaptiveResearch;
         UnsetGlobalStates( deviceContext );
         m_texDepthStencil = vaTexture::Create2D( GetRenderDevice(), vaResourceFormat::D24_UNORM_S8_UINT, m_smaa->getWidth( ), m_smaa->getHeight( ), 1, 1, 1, vaResourceBindSupportFlags::DepthStencil );
         m_externalInputColor = inputColor;
@@ -400,6 +415,9 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
 
     if( !UpdateResources( deviceContext, inputColor ) )
     { assert( false ); return vaDrawResultFlags::UnspecifiedError; }
+    m_lastInLuma = optionalInLuma;
+    m_timerContext = &deviceContext;
+    m_smaa->setPassTimers( m_passTimersEnabled ? this : nullptr );
 
     for( const shared_ptr<TechniqueThingieDX11> technique : m_techniques )
     {
@@ -532,6 +550,64 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
     deviceContext.SetOutputs( rtState );
 
     return vaDrawResultFlags::None;
+}
+
+// Research diagnostics: synchronous staging readback (never used for timing). Each file holds
+// "SMAADMP1", width, height, DXGI format, bytes per pixel (uint32 each), then tightly packed rows.
+static bool DumpTexture2D( ID3D11DeviceContext * context, ID3D11Texture2D * texture, const wstring & path )
+{
+    if( texture == nullptr )
+        return false;
+    D3D11_TEXTURE2D_DESC desc; texture->GetDesc( &desc );
+    uint32 bytesPerPixel = 0;
+    switch( desc.Format )
+    {
+    case DXGI_FORMAT_R8_UNORM:          bytesPerPixel = 1; break;
+    case DXGI_FORMAT_R8G8_UNORM:        bytesPerPixel = 2; break;
+    case DXGI_FORMAT_R8G8B8A8_UNORM:    bytesPerPixel = 4; break;
+    default: return false;
+    }
+    D3D11_TEXTURE2D_DESC staging = desc;
+    staging.Usage = D3D11_USAGE_STAGING; staging.BindFlags = 0; staging.CPUAccessFlags = D3D11_CPU_ACCESS_READ; staging.MiscFlags = 0;
+    ID3D11Device * device = nullptr; texture->GetDevice( &device );
+    ID3D11Texture2D * copy = nullptr;
+    const HRESULT created = device->CreateTexture2D( &staging, nullptr, &copy );
+    device->Release( );
+    if( FAILED( created ) )
+        return false;
+    context->CopyResource( copy, texture );
+    D3D11_MAPPED_SUBRESOURCE mapped;
+    bool ok = SUCCEEDED( context->Map( copy, 0, D3D11_MAP_READ, 0, &mapped ) );
+    if( ok )
+    {
+        FILE * file = nullptr;
+        ok = _wfopen_s( &file, path.c_str( ), L"wb" ) == 0 && file != nullptr;
+        if( ok )
+        {
+            const uint32 header[4] = { desc.Width, desc.Height, (uint32)desc.Format, bytesPerPixel };
+            ok = fwrite( "SMAADMP1", 1, 8, file ) == 8 && fwrite( header, sizeof( header ), 1, file ) == 1;
+            for( uint32 y = 0; ok && y < desc.Height; y++ )
+                ok = fwrite( (const uint8 *)mapped.pData + (size_t)y * mapped.RowPitch, bytesPerPixel, desc.Width, file ) == desc.Width;
+            ok = ( fclose( file ) == 0 ) && ok;
+        }
+        context->Unmap( copy, 0 );
+    }
+    copy->Release( );
+    return ok;
+}
+
+bool vaSMAAWrapperDX11::DumpDiagnostics( vaRenderDeviceContext & deviceContext, const wstring & prefix )
+{
+    if( m_smaa == nullptr )
+        return false;
+    ID3D11DeviceContext * context = vaSaferStaticCast< vaRenderDeviceContextDX11 * >( &deviceContext )->GetDXContext( );
+    bool ok = DumpTexture2D( context, *m_smaa->getEdgesRenderTarget( ), prefix + L"_edges.bin" );
+    ok = DumpTexture2D( context, *m_smaa->getBlendRenderTarget( ), prefix + L"_weights.bin" ) && ok;
+    if( m_smaa->getMetaRenderTarget( ) != nullptr )
+        ok = DumpTexture2D( context, *m_smaa->getMetaRenderTarget( ), prefix + L"_meta.bin" ) && ok;
+    if( m_lastInLuma != nullptr )
+        ok = DumpTexture2D( context, m_lastInLuma->SafeCast<vaTextureDX11*>( )->GetTexture2D( ), prefix + L"_luma.bin" ) && ok;
+    return ok;
 }
 
 void vaSMAAWrapperDX11::SetGlobalStates( vaRenderDeviceContext & deviceContext )

@@ -63,6 +63,22 @@ namespace VertexAsylum
         bool                        m_selectedTemporal              = false;
         bool                        m_velocityInEdgePass            = false;
         bool                        m_adaptiveSearch                = false;  // Adaptive SMAA spatial search
+    public:
+        // Adaptive tier research parameters (experiment/adaptive-tier-validation). The defaults are
+        // the shipped tiers (finalDelta < T1: 4/3 steps, < T2: 8/half, else Ultra); Diag1 < 0 means
+        // SMAA_MAX_SEARCH_STEPS_DIAG / 2. EdgeFormat 0 keeps the original choice, 1 = RG8, 2 = RGBA8
+        // (applies to Original and Adaptive). Tier values only matter with Adaptive search.
+        struct AdaptiveResearch
+        {
+            float T1 = 0.1f, T2 = 1.0f / 3.0f;
+            int Steps0 = 4, Diag0 = 3, Steps1 = 8, Diag1 = -1;
+            int EdgeFormat = 0;
+            bool operator==( const AdaptiveResearch & o ) const { return T1 == o.T1 && T2 == o.T2 && Steps0 == o.Steps0 && Diag0 == o.Diag0 && Steps1 == o.Steps1 && Diag1 == o.Diag1 && EdgeFormat == o.EdgeFormat; }
+            bool operator!=( const AdaptiveResearch & o ) const { return !( *this == o ); }
+        };
+    protected:
+        AdaptiveResearch            m_adaptiveResearch;
+        bool                        m_passTimersEnabled             = false;
         vaVector2                   m_lastTemporalProjectionOffset  = vaVector2(0,0);
 
         //bool                        m_debugShowEdges;
@@ -113,6 +129,24 @@ namespace VertexAsylum
                 &&m_velocityInEdgePass==(route==TemporalRoute::SelectedVelocityInEdge);
         }
         vaVector2 GetLastTemporalProjectionOffset() const {return m_lastTemporalProjectionOffset;}
+        // SMAA 1X without jitter or history (the application must select AAType::SMAA).
+        void ApplySpatialOnly(bool adaptiveSearch) {
+            SetTemporalModeEnabled(false);SetTemporalReprojectionEnabled(false);
+            m_adaptiveSearch=adaptiveSearch;m_selectedTemporal=false;m_velocityInEdgePass=false;
+        }
+        bool IsSpatialOnly(bool adaptiveSearch) const {
+            return !GetTemporalModeEnabled()&&!GetTemporalReprojectionEnabled()&&m_adaptiveSearch==adaptiveSearch&&!m_selectedTemporal&&!m_velocityInEdgePass;
+        }
+        void SetAdaptiveResearch(const AdaptiveResearch & r) {m_adaptiveResearch=r;}
+        const AdaptiveResearch & GetAdaptiveResearch() const {return m_adaptiveResearch;}
+        // GPU timers SP_Edge/SP_Weights/SP_Blend around the three passes (Profile runs only).
+        void SetPassTimersEnabled(bool enabled) {m_passTimersEnabled=enabled;}
+        // Research diagnostics: the research settings the current SMAA object was built with, its
+        // edge format (DXGI value, 0 before the first draw), and a staging readback of the edge,
+        // tier, weight and input-luma targets of the last draw to <prefix>_{edges,meta,weights,luma}.bin.
+        virtual bool IsAdaptiveResearchApplied() const {return false;}
+        virtual int GetEdgeFormatInUse() const {return 0;}
+        virtual bool DumpDiagnostics(vaRenderDeviceContext &, const wstring &) {return false;}
         // frame 0/S0 uses SMAA jitter (+0.25, -0.25), while frame 1/S1 uses
         // (-0.25, +0.25) in clip space. vaCameraBase::SetSubpixelOffset flips
         // Y while applying it to the projection matrix.

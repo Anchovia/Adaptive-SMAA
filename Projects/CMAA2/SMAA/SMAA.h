@@ -91,6 +91,25 @@ public:
     virtual void                        DestroyAllTechniques( ) = 0;
 };
 
+// Adaptive tier research parameters (experiment/adaptive-tier-validation). The defaults are the
+// shipped Adaptive SMAA values and add no shader macros. diag1 < 0 means SMAA_MAX_SEARCH_STEPS_DIAG / 2.
+struct SMAAAdaptiveTierConfig {
+    float t1 = 0.1f, t2 = 1.0f / 3.0f;
+    int steps0 = 4, diag0 = 3, steps1 = 8, diag1 = -1;
+    bool operator==(const SMAAAdaptiveTierConfig &o) const { return t1 == o.t1 && t2 == o.t2 && steps0 == o.steps0 && diag0 == o.diag0 && steps1 == o.steps1 && diag1 == o.diag1; }
+    bool operator!=(const SMAAAdaptiveTierConfig &o) const { return !(*this == o); }
+};
+// Edge render target format; Default keeps the original choice (RGBA8 only with an NVIDIA adapter desc).
+enum class SMAAEdgeFormat { Default, RG8, RGBA8 };
+// Optional GPU timers around the three SMAA passes (tier-validation Profile phase only).
+class SMAAPassTimerInterface {
+public:
+    virtual void beginPass(const char *name) = 0;
+    virtual void endPass() = 0;
+protected:
+    virtual ~SMAAPassTimerInterface() { }
+};
+
 class SMAA {
     public:
         class ExternalStorage;
@@ -107,7 +126,8 @@ class SMAA {
         SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsInterface, SMAATexturesInterface * texturesInterface, SMAATechniqueManagerInterface * techniqueManagerInterface, int width, int height, 
              Preset preset=PRESET_HIGH, bool predication=false, bool reprojection=false, const DXGI_ADAPTER_DESC *adapterDesc=NULL,
              const ExternalStorage &storage=ExternalStorage(),
-             bool adaptiveSearch=false); // Adaptive SMAA: contrast-tiered search lengths (SMAA_ADAPTIVE_SEARCH).
+             bool adaptiveSearch=false, // Adaptive SMAA: contrast-tiered search lengths (SMAA_ADAPTIVE_SEARCH).
+             const SMAAAdaptiveTierConfig &tier=SMAAAdaptiveTierConfig(), SMAAEdgeFormat edgeFormat=SMAAEdgeFormat::Default);
         ~SMAA();
 
         // Outputs of go() on the edge-selective temporal route.
@@ -224,6 +244,9 @@ class SMAA {
          */
         RenderTarget *getEdgesRenderTarget() { return edgesRT; }
         RenderTarget *getBlendRenderTarget() { return blendRT; }
+        RenderTarget *getMetaRenderTarget() { return metaRT; }  // Adaptive only, else null.
+        DXGI_FORMAT getEdgeFormat() const { return edgeFormat; }
+        void setPassTimers(SMAAPassTimerInterface *timers) { passTimers = timers; }
 
         // /**
         //  * Get the offset used to jitter the transformations matrix.
@@ -340,6 +363,8 @@ class SMAA {
 
         bool orderDetected = false;
         bool adaptiveSearch = false;
+        DXGI_FORMAT edgeFormat = DXGI_FORMAT_UNKNOWN;
+        SMAAPassTimerInterface *passTimers = nullptr;
 };
 
 #endif
