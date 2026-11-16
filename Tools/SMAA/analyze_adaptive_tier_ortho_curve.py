@@ -1,4 +1,4 @@
-"""Orthogonal search-step curve per contrast bin (experiment/adaptive-tier-validation).
+"""Orthogonal or diagonal search-step curve per contrast bin (experiment/adaptive-tier-validation).
 
 Reads a -smaaAdaptiveTierSample capture of modes/ultra-ortho-curve.txt (or the same pattern for
 another preset): O-1X (or O-<preset>) with full search, A-Max (Adaptive path, every edge at the
@@ -17,8 +17,12 @@ that N and every larger tested N. The bin modes are compared with A-Max, so the 
 difference between the Adaptive and Original paths (A-Max vs O-1X, reported as the floor) is not
 counted as a search-length effect. Uniform modes are compared with O-1X.
 
+--axis diag reads the diagonal curve (modes/diag-curve-*.txt) instead: bin modes B<lo>-<hi>-D<N>
+reduce only the diagonal steps of one bin (orthogonal at the preset maximum) and the uniform
+modes U-S<max>-D<N> are keyed by their diagonal steps. Pass --max with the preset's diagonal maximum.
+
 usage: analyze_adaptive_tier_ortho_curve.py --sample <scene run dir> --modes <mode list> --out <json>
-         [--threshold 0.05] [--base O-1X] [--max 32] [--reference <SS-Reference dir>]
+         [--threshold 0.05] [--base O-1X] [--max 32] [--axis ortho|diag] [--reference <SS-Reference dir>]
 """
 import argparse, json, math, re, sys
 from pathlib import Path
@@ -46,7 +50,10 @@ def main():
     ap.add_argument('--sample', required=True); ap.add_argument('--modes', required=True); ap.add_argument('--out', required=True)
     ap.add_argument('--threshold', type=float, default=0.05); ap.add_argument('--base', default='O-1X'); ap.add_argument('--reference')
     ap.add_argument('--max', type=int, default=32)
+    ap.add_argument('--axis', choices=('ortho', 'diag'), default='ortho')
     x = ap.parse_args()
+    L = 'S' if x.axis == 'ortho' else 'D'       # step letter of the bin modes
+    UNI = r'U-S(\d+)-D\d+$' if x.axis == 'ortho' else r'U-S\d+-D(\d+)$'
     cap = Path(x.sample)
     names = [l.split()[0] for l in Path(x.modes).read_text().splitlines() if l.strip() and not l.startswith('#')]
     base = x.base
@@ -55,10 +62,10 @@ def main():
     for n in names:
         got = sorted(int(p.stem.split('_')[1]) for p in (cap / n).glob('frame_?????.png'))
         assert got == frames, (n, len(got))
-    bins = sorted({(int(m.group(1)), int(m.group(2))) for n in names for m in [re.match(r'B(\d+)-(\d+)-S\d+$', n)] if m})
-    uni = {int(m.group(1)): n for n in names for m in [re.match(r'U-S(\d+)-D\d+$', n)] if m}
+    bins = sorted({(int(m.group(1)), int(m.group(2))) for n in names for m in [re.match(rf'B(\d+)-(\d+)-{L}\d+$', n)] if m})
+    uni = {int(m.group(1)): n for n in names for m in [re.match(UNI, n)] if m}
     ns = sorted(uni)
-    bin_ns = sorted({int(n.rsplit('-S', 1)[1]) for n in names if n.startswith('B')})
+    bin_ns = sorted({int(n.rsplit('-' + L, 1)[1]) for n in names if n.startswith('B')})
     keys = ('all', 'moving', 'still')
     edges = {b: {k: 0 for k in keys} for b in bins}
     edges_total = {k: 0 for k in keys}
@@ -100,7 +107,7 @@ def main():
                 ref_err[n].append(99.0 if mse == 0 else 10 * math.log10(255 ** 2 / mse))
         print(cap.name, 'frame', f, flush=True)
     px = W * H
-    res = dict(sample=str(cap), modes_file=x.modes, threshold=x.threshold, base=base, max=x.max, change_threshold=CHANGE, frames=frames,
+    res = dict(sample=str(cap), modes_file=x.modes, axis=x.axis, threshold=x.threshold, base=base, max=x.max, change_threshold=CHANGE, frames=frames,
                checks=checks, read_retries=READ_RETRIES, bins=[list(b) for b in bins], ns=ns, bin_ns=bin_ns, limits=LIMITS,
                edges_per_frame={k: edges_total[k] / nframes[k] for k in keys},
                bin_edges_per_frame={f'{lo}-{hi}': {k: edges[(lo, hi)][k] / nframes[k] for k in keys} for lo, hi in bins},
@@ -109,7 +116,7 @@ def main():
         r = dict(changed_per_frame={k: chg[n][k] / nframes[k] for k in keys}, any_diff_per_frame=anyd[n] / len(frames), max_channel_diff=maxd[n],
                  changed_vs_base_per_frame=chg_vs_o[n] / len(frames), frame_share=chg[n]['all'] / nframes['all'] / px,
                  edge_share={k: chg[n][k] / max(edges_total[k], 1) for k in keys})
-        m = re.match(r'B(\d+)-(\d+)-S(\d+)$', n)
+        m = re.match(rf'B(\d+)-(\d+)-{L}(\d+)$', n)
         if m:
             b = (int(m.group(1)), int(m.group(2)))
             r['bin_share'] = {k: chg[n][k] / max(edges[b][k], 1) for k in keys}
@@ -117,11 +124,11 @@ def main():
             r['psnr_ref'] = float(np.mean(ref_err[n]))
         res['modes'][n] = r
     for lo, hi in bins:
-        sh = {nn: res['modes'][f'B{lo:03d}-{hi:03d}-S{nn}']['bin_share']['all'] for nn in bin_ns}
+        sh = {nn: res['modes'][f'B{lo:03d}-{hi:03d}-{L}{nn}']['bin_share']['all'] for nn in bin_ns}
         row = dict(edges_per_frame=edges[(lo, hi)]['all'] / nframes['all'], share=sh,
-                   share_moving={nn: res['modes'][f'B{lo:03d}-{hi:03d}-S{nn}']['bin_share']['moving'] for nn in bin_ns},
-                   share_still={nn: res['modes'][f'B{lo:03d}-{hi:03d}-S{nn}']['bin_share']['still'] for nn in bin_ns},
-                   frame_share={nn: res['modes'][f'B{lo:03d}-{hi:03d}-S{nn}']['frame_share'] for nn in bin_ns}, need={})
+                   share_moving={nn: res['modes'][f'B{lo:03d}-{hi:03d}-{L}{nn}']['bin_share']['moving'] for nn in bin_ns},
+                   share_still={nn: res['modes'][f'B{lo:03d}-{hi:03d}-{L}{nn}']['bin_share']['still'] for nn in bin_ns},
+                   frame_share={nn: res['modes'][f'B{lo:03d}-{hi:03d}-{L}{nn}']['frame_share'] for nn in bin_ns}, need={})
         for lim in LIMITS:
             need = None
             for nn in sorted(bin_ns, reverse=True):
@@ -138,7 +145,7 @@ def main():
             res['uniform'][nn] = dict(edge_share=u['edge_share']['all'], frame_share=u['frame_share'], changed_per_frame=u['changed_per_frame']['all'],
                                       psnr_ref=u.get('psnr_ref'))
             if nn in bin_ns:
-                s = sum(res['modes'][f'B{lo:03d}-{hi:03d}-S{nn}']['changed_per_frame']['all'] for lo, hi in bins)
+                s = sum(res['modes'][f'B{lo:03d}-{hi:03d}-{L}{nn}']['changed_per_frame']['all'] for lo, hi in bins)
                 res['additivity'][nn] = dict(sum_of_bins_per_frame=s, uniform_per_frame=u['changed_per_frame']['all'])
     if 'A-Max' in names:
         a = res['modes']['A-Max']
@@ -147,7 +154,7 @@ def main():
     Path(x.out).parent.mkdir(parents=True, exist_ok=True)
     Path(x.out).write_text(json.dumps(res, indent=1), encoding='utf-8')
     print('checks', checks, 'edges/frame', round(res['edges_per_frame']['all']), 'floor', res.get('floor'))
-    print('bin       edges/f ' + ' '.join(f'S{nn:<5}' for nn in bin_ns))
+    print('bin       edges/f ' + ' '.join(f'{L}{nn:<5}' for nn in bin_ns))
     for k, row in res['curve'].items():
         print(f"{k:>8} {row['edges_per_frame']:8.0f} " + ' '.join(f"{row['share'][nn]*100:6.2f}" for nn in bin_ns))
     print('need N per limit (edge-relative share):')
@@ -156,7 +163,7 @@ def main():
     print('uniform (vs base):')
     for nn, u in res['uniform'].items():
         ad = res['additivity'].get(nn)
-        print(f"  S{nn:<3} edge {u['edge_share']*100:6.3f}% frame {u['frame_share']*100:6.3f}%" + (f"  sum-of-bins/uniform {ad['sum_of_bins_per_frame']/max(ad['uniform_per_frame'],1):.2f}" if ad else ''))
+        print(f"  {L}{nn:<3} edge {u['edge_share']*100:6.3f}% frame {u['frame_share']*100:6.3f}%" + (f"  sum-of-bins/uniform {ad['sum_of_bins_per_frame']/max(ad['uniform_per_frame'],1):.2f}" if ad else ''))
 
 
 if __name__ == '__main__':

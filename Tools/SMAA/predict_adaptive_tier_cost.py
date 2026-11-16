@@ -7,7 +7,11 @@ The prediction is checked against the measured count of the uniform U-S<N>-D<d> 
 The iteration count is a deterministic proxy; it did not predict GPU time of tiered configs
 (readme, GPU timing section), so it ranks candidates only within that limitation.
 
-usage: predict_adaptive_tier_cost.py --sample <scene run dir> --threshold 0.05 --max 32 --out <json>
+--axis diag reads the diagonal curve (B<lo>-<hi>-D<N>, diagonal steps of one bin reduced, uniform
+U-S<max>-D<N>); the counter includes orthogonal and diagonal iterations, so the cost is still of the
+whole search. --max is then the preset's diagonal maximum.
+
+usage: predict_adaptive_tier_cost.py --sample <scene run dir> --threshold 0.05 --max 32 --out <json> [--axis ortho|diag]
          --candidate "name=b1,b2:s0,s1,s2" ... (b = upper luma level of tiers 0/1, s = steps per tier)
 """
 import argparse, json, re, sys
@@ -23,12 +27,15 @@ def main():
     ap.add_argument('--sample', required=True); ap.add_argument('--threshold', type=float, required=True)
     ap.add_argument('--max', type=int, required=True); ap.add_argument('--base', default='O-1X'); ap.add_argument('--out', required=True)
     ap.add_argument('--candidate', action='append', default=[])
+    ap.add_argument('--axis', choices=('ortho', 'diag'), default='ortho')
     x = ap.parse_args()
+    L = 'S' if x.axis == 'ortho' else 'D'
+    UNI = r'U-S(\d+)-D\d+$' if x.axis == 'ortho' else r'U-S\d+-D(\d+)$'
     cap = Path(x.sample)
     names = [p.name for p in cap.iterdir() if p.is_dir()]
-    bins = sorted({(int(m.group(1)), int(m.group(2))) for n in names for m in [re.match(r'B(\d+)-(\d+)-S\d+$', n)] if m})
-    bin_ns = sorted({int(n.rsplit('-S', 1)[1]) for n in names if re.match(r'B\d+-\d+-S\d+$', n)})
-    uni = {int(m.group(1)): n for n in names for m in [re.match(r'U-S(\d+)-D\d+$', n)] if m}
+    bins = sorted({(int(m.group(1)), int(m.group(2))) for n in names for m in [re.match(rf'B(\d+)-(\d+)-{L}\d+$', n)] if m})
+    bin_ns = sorted({int(n.rsplit('-' + L, 1)[1]) for n in names if re.match(rf'B\d+-\d+-{L}\d+$', n)})
+    uni = {int(m.group(1)): n for n in names for m in [re.match(UNI, n)] if m}
     frames = sorted(int(p.stem.split('_')[1]) for p in (cap / x.base).glob('frame_*_luma.bin'))
     it = {b: {n: 0.0 for n in bin_ns + [x.max]} for b in bins}
     uni_meas = {n: 0.0 for n in uni}; base_meas = 0.0
@@ -41,12 +48,12 @@ def main():
         for b in bins:
             it[b][x.max] += float(am[masks[b]].sum())
             for n in bin_ns:
-                it[b][n] += float(cnt(f'B{b[0]:03d}-{b[1]:03d}-S{n}', f)[masks[b]].sum())
+                it[b][n] += float(cnt(f'B{b[0]:03d}-{b[1]:03d}-{L}{n}', f)[masks[b]].sum())
         for n, name in uni.items():
             uni_meas[n] += float(cnt(name, f).sum())
         base_meas += float(cnt(x.base, f).sum())
     full = sum(it[b][x.max] for b in bins)
-    res = dict(sample=str(cap), threshold=x.threshold, max=x.max, frames=len(frames), base_iterations=base_meas / len(frames),
+    res = dict(sample=str(cap), axis=x.axis, threshold=x.threshold, max=x.max, frames=len(frames), base_iterations=base_meas / len(frames),
                a_max_iterations=full / len(frames), uniform_check={}, candidates={})
     for n, name in uni.items():
         if n in bin_ns:
@@ -70,7 +77,7 @@ def main():
     Path(x.out).write_text(json.dumps(res, indent=1), encoding='utf-8')
     print('uniform check (predicted from bins vs measured Original):')
     for n, u in res['uniform_check'].items():
-        print(f"  S{n:<3} pred {u['predicted']*100:6.2f}%  meas {u['measured_vs_base']*100:6.2f}%")
+        print(f"  {L}{n:<3} pred {u['predicted']*100:6.2f}%  meas {u['measured_vs_base']*100:6.2f}%")
     for name, c in res['candidates'].items():
         print(f"{name:>14} cost {c['cost_vs_amax']*100:6.2f}%  steps by bin {list(c['per_bin'].values())}")
 
