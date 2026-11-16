@@ -1,0 +1,27 @@
+# Per-frame tier-target clear on/off (MetaClear column, 1 = shipped clear, 0 = skipped), after the
+# search-end fix (4cf063c). Per preset: the Original (control), the Adaptive path with every edge at the
+# preset maximum, and the 0.5% tiers, each with and without the clear; plus the shipped A-1X.
+# The clear does not change any shader, so each -NC mode must match its cleared twin pixel for pixel.
+# Columns: name adaptive T1 T2 S0 D0 S1 D1 MaxSteps MaxDiag EdgeFormat Preset TierRule MetaClear.
+O-1X 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 3 0 1
+A-U-Max 1 0 0 4 3 8 -1 -1 -1 0 3 0 1
+A-U-Max-NC 1 0 0 4 3 8 -1 -1 -1 0 3 0 0
+A-U-T3 1 0.0764705882 0.201960784 5 16 12 16 24 -1 0 3 0 1
+A-U-T3-NC 1 0.0764705882 0.201960784 5 16 12 16 24 -1 0 3 0 0
+A-1X 1 0.1 0.333333333 4 3 8 -1 -1 -1 0 3 0 1
+A-1X-NC 1 0.1 0.333333333 4 3 8 -1 -1 -1 0 3 0 0
+O-High 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 2 0 1
+A-H-Max 1 0 0 4 3 8 -1 -1 -1 0 2 0 1
+A-H-Max-NC 1 0 0 4 3 8 -1 -1 -1 0 2 0 0
+A-H-T3 1 0.123529412 0.201960784 2 8 8 8 -1 -1 0 2 0 1
+A-H-T3-NC 1 0.123529412 0.201960784 2 8 8 8 -1 -1 0 2 0 0
+O-Medium 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 1 0 1
+A-M-Max 1 0 0 4 3 8 -1 -1 -1 0 1 0 1
+A-M-Max-NC 1 0 0 4 3 8 -1 -1 -1 0 1 0 0
+A-M-T3 1 0.123529412 0.201960784 2 8 5 8 -1 -1 0 1 0 1
+A-M-T3-NC 1 0.123529412 0.201960784 2 8 5 8 -1 -1 0 1 0 0
+O-Low 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 0 0 1
+A-L-Max 1 0 0 4 3 8 -1 -1 -1 0 0 0 1
+A-L-Max-NC 1 0 0 4 3 8 -1 -1 -1 0 0 0 0
+A-L-T2 1 0 0.249019608 3 8 3 8 -1 -1 0 0 0 1
+A-L-T2-NC 1 0 0.249019608 3 8 3 8 -1 -1 0 0 0 0

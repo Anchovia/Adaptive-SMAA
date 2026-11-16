@@ -76,8 +76,9 @@ namespace VertexAsylum
             int MaxSteps = -1, MaxDiag = -1;    // >= 0: uniform Original search / top Adaptive tier
             bool CountSearch = false;           // diagnostic search-iteration target (research runs)
             int TierRule = 0;                   // 0 = fixed Steps0..Diag1; 1 = preset-relative (1/4, 1/2, preset)
+            bool ClearMeta = true;              // false skips the per-frame tier-target clear (SMAAAdaptiveTierConfig::clearMeta)
             bool operator==( const AdaptiveResearch & o ) const { return T1 == o.T1 && T2 == o.T2 && Steps0 == o.Steps0 && Diag0 == o.Diag0 && Steps1 == o.Steps1 && Diag1 == o.Diag1 && EdgeFormat == o.EdgeFormat
-                && MaxSteps == o.MaxSteps && MaxDiag == o.MaxDiag && CountSearch == o.CountSearch && TierRule == o.TierRule; }
+                && MaxSteps == o.MaxSteps && MaxDiag == o.MaxDiag && CountSearch == o.CountSearch && TierRule == o.TierRule && ClearMeta == o.ClearMeta; }
             bool operator!=( const AdaptiveResearch & o ) const { return !( *this == o ); }
         };
     protected:

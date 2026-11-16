@@ -228,6 +228,7 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     edgeFormat = format;
     if (adaptiveSearch)
         metaRT = new RenderTarget(device, width, height, DXGI_FORMAT_R8_UNORM);
+    clearMeta = tier.clearMeta;
     if (tier.countSearch)
         countRT = new RenderTarget(device, width, height, DXGI_FORMAT_R8_UNORM);
 
@@ -365,7 +366,7 @@ void SMAA::go(ID3D11DeviceContext * context,
     float clearColor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
     context->ClearRenderTargetView(*edgesRT, clearColor);
     context->ClearRenderTargetView(*blendRT, clearColor);
-    if (adaptiveSearch)
+    if (adaptiveSearch && clearMeta)  // see SMAAAdaptiveTierConfig::clearMeta
         context->ClearRenderTargetView(*metaRT, clearColor);
     if (countRT)
         context->ClearRenderTargetView(*countRT, clearColor);

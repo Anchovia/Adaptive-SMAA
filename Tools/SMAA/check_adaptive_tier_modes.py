@@ -7,8 +7,9 @@ warnings as errors, and fails if any configuration would not compile in the appl
 
 usage: check_adaptive_tier_modes.py <mode list file> [--count]
 
-Mode lines: name adaptive T1 T2 S0 D0 S1 D1 MaxSteps MaxDiag EdgeFormat [Preset [TierRule]]
-(Preset 0 Low..3 Ultra, default 3; TierRule 1 = preset-relative lower tiers).
+Mode lines: name adaptive T1 T2 S0 D0 S1 D1 MaxSteps MaxDiag EdgeFormat [Preset [TierRule [MetaClear]]]
+(Preset 0 Low..3 Ultra, default 3; TierRule 1 = preset-relative lower tiers; MetaClear 0 skips the
+per-frame tier-target clear, Adaptive only, no shader change).
 """
 import subprocess, sys
 from pathlib import Path
@@ -26,13 +27,15 @@ PRESETS = ('SMAA_PRESET_LOW', 'SMAA_PRESET_MEDIUM', 'SMAA_PRESET_HIGH', 'SMAA_PR
 
 def parse(line):
     f = line.split()
-    assert 11 <= len(f) <= 13, line
+    assert 11 <= len(f) <= 14, line
     n, a, t1, t2, s0, d0, s1, d1, ms, md, fmt = f[:11]
     preset = int(f[11]) if len(f) > 11 else 3
     rule = int(f[12]) if len(f) > 12 else 0
+    clear = int(f[13]) if len(f) > 13 else 1
     assert 0 <= preset <= 3 and rule in (0, 1) and (rule == 0 or int(a)), line
+    assert clear in (0, 1) and (clear == 1 or int(a)), line
     return dict(name=n, adaptive=int(a), T1=float(t1), T2=float(t2), S0=int(s0), D0=int(d0), S1=int(s1), D1=int(d1),
-                MaxSteps=int(ms), MaxDiag=int(md), EdgeFormat=int(fmt), Preset=preset, TierRule=rule)
+                MaxSteps=int(ms), MaxDiag=int(md), EdgeFormat=int(fmt), Preset=preset, TierRule=rule, MetaClear=clear)
 
 
 def macros(m, count):

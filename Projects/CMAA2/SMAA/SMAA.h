@@ -102,8 +102,13 @@ struct SMAAAdaptiveTierConfig {
     int maxSteps = -1, maxDiag = -1;
     bool countSearch = false;
     bool presetRelative = false;
+    // Clear the R8 tier target every frame (shipped behaviour). The weights pass reads the tier only
+    // at its own pixel and only where the edge pass left stencil 1, and the edge pass writes the tier
+    // in the same invocation that sets that stencil, so the clear does not change the output. false
+    // skips it (research timing); the full-target diagnostic dump then shows stale values off edges.
+    bool clearMeta = true;
     bool operator==(const SMAAAdaptiveTierConfig &o) const { return t1 == o.t1 && t2 == o.t2 && steps0 == o.steps0 && diag0 == o.diag0 && steps1 == o.steps1 && diag1 == o.diag1
-        && maxSteps == o.maxSteps && maxDiag == o.maxDiag && countSearch == o.countSearch && presetRelative == o.presetRelative; }
+        && maxSteps == o.maxSteps && maxDiag == o.maxDiag && countSearch == o.countSearch && presetRelative == o.presetRelative && clearMeta == o.clearMeta; }
     bool operator!=(const SMAAAdaptiveTierConfig &o) const { return !(*this == o); }
 };
 // Edge render target format; Default keeps the original choice (RGBA8 only with an NVIDIA adapter desc).
@@ -371,6 +376,7 @@ class SMAA {
 
         bool orderDetected = false;
         bool adaptiveSearch = false;
+        bool clearMeta = true;
         DXGI_FORMAT edgeFormat = DXGI_FORMAT_UNKNOWN;
         SMAAPassTimerInterface *passTimers = nullptr;
         RenderTarget *countRT = nullptr;
