@@ -1338,7 +1338,11 @@ float4 SMAABlendingWeightCalculationPS(float2 texcoord,
         // Find the distance to the left:
         float3 coords;
         #if defined(SMAA_ADAPTIVE_SEARCH)
-        float searchEndLeft = texcoord.x - 2.0 * float(maxSearchSteps) * SMAA_RT_METRICS.x;
+        // At the preset maximum use the Original ends (offset[2], interpolated from the VS) so an
+        // untrimmed search matches Original exactly. Original's last step lands exactly on that end and
+        // float rounding sometimes allows one more step; the reduced-tier ends below lie inside the
+        // last step, so those tiers run exactly maxSearchSteps iterations.
+        float searchEndLeft = maxSearchSteps == SMAA_MAX_SEARCH_STEPS ? offset[2].x : texcoord.x - 2.0 * float(maxSearchSteps) * SMAA_RT_METRICS.x;
         #else
         float searchEndLeft = offset[2].x;
         #endif
@@ -1353,7 +1357,7 @@ float4 SMAABlendingWeightCalculationPS(float2 texcoord,
 
         // Find the distance to the right:
         #if defined(SMAA_ADAPTIVE_SEARCH)
-        float searchEndRight = texcoord.x + 2.0 * float(maxSearchSteps) * SMAA_RT_METRICS.x;
+        float searchEndRight = maxSearchSteps == SMAA_MAX_SEARCH_STEPS ? offset[2].y : texcoord.x + 2.0 * float(maxSearchSteps) * SMAA_RT_METRICS.x;
         #else
         float searchEndRight = offset[2].y;
         #endif
@@ -1392,7 +1396,7 @@ float4 SMAABlendingWeightCalculationPS(float2 texcoord,
         // Find the distance to the top:
         float3 coords;
         #if defined(SMAA_ADAPTIVE_SEARCH)
-        float searchEndTop = texcoord.y - 2.0 * float(maxSearchSteps) * SMAA_RT_METRICS.y;
+        float searchEndTop = maxSearchSteps == SMAA_MAX_SEARCH_STEPS ? offset[2].z : texcoord.y - 2.0 * float(maxSearchSteps) * SMAA_RT_METRICS.y;
         #else
         float searchEndTop = offset[2].z;
         #endif
@@ -1405,7 +1409,7 @@ float4 SMAABlendingWeightCalculationPS(float2 texcoord,
 
         // Find the distance to the bottom:
         #if defined(SMAA_ADAPTIVE_SEARCH)
-        float searchEndBottom = texcoord.y + 2.0 * float(maxSearchSteps) * SMAA_RT_METRICS.y;
+        float searchEndBottom = maxSearchSteps == SMAA_MAX_SEARCH_STEPS ? offset[2].w : texcoord.y + 2.0 * float(maxSearchSteps) * SMAA_RT_METRICS.y;
         #else
         float searchEndBottom = offset[2].w;
         #endif
