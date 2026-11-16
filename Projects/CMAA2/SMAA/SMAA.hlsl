@@ -1308,12 +1308,13 @@ float4 SMAABlendingWeightCalculationPS(float2 texcoord,
     #endif
     float2 e = SMAASamplePoint(edgesTex, texcoord).rg;
     float metadata = SMAASamplePoint(metaTex, texcoord).r;
+    // Lower tiers never search farther than the preset (top tier) maximum.
     if (metadata < 0.25) {
-        maxSearchSteps = SMAA_ADAPTIVE_STEPS0;
-        maxSearchStepsDiag = SMAA_ADAPTIVE_DIAG0;
+        maxSearchSteps = min(SMAA_ADAPTIVE_STEPS0, SMAA_MAX_SEARCH_STEPS);
+        maxSearchStepsDiag = min(SMAA_ADAPTIVE_DIAG0, SMAA_MAX_SEARCH_STEPS_DIAG);
     } else if (metadata < 0.75) {
-        maxSearchSteps = SMAA_ADAPTIVE_STEPS1;
-        maxSearchStepsDiag = SMAA_ADAPTIVE_DIAG1;
+        maxSearchSteps = min(SMAA_ADAPTIVE_STEPS1, SMAA_MAX_SEARCH_STEPS);
+        maxSearchStepsDiag = min(SMAA_ADAPTIVE_DIAG1, SMAA_MAX_SEARCH_STEPS_DIAG);
     }
     #else
     float2 e = SMAASample(edgesTex, texcoord).rg;
