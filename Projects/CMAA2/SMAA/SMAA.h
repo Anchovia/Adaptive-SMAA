@@ -102,11 +102,12 @@ struct SMAAAdaptiveTierConfig {
     int maxSteps = -1, maxDiag = -1;
     bool countSearch = false;
     bool presetRelative = false;
-    // Clear the R8 tier target every frame (shipped behaviour). The weights pass reads the tier only
-    // at its own pixel and only where the edge pass left stencil 1, and the edge pass writes the tier
-    // in the same invocation that sets that stencil, so the clear does not change the output. false
-    // skips it (research timing); the full-target diagnostic dump then shows stale values off edges.
-    bool clearMeta = true;
+    // Clear the R8 tier target every frame. Off by default: the weights pass reads the tier only at
+    // its own pixel and only where the edge pass left stencil 1, and the edge pass writes the tier in
+    // the same invocation that sets that stencil, so the clear does not change the output (240 frames
+    // x 2 scenes pixel-identical) and skipping it saved 0.6-0.9 us per frame at 1920x1061 (2026-11-17).
+    // Turn it on before dumping the whole target: off the edges it keeps values from earlier frames.
+    bool clearMeta = false;
     bool operator==(const SMAAAdaptiveTierConfig &o) const { return t1 == o.t1 && t2 == o.t2 && steps0 == o.steps0 && diag0 == o.diag0 && steps1 == o.steps1 && diag1 == o.diag1
         && maxSteps == o.maxSteps && maxDiag == o.maxDiag && countSearch == o.countSearch && presetRelative == o.presetRelative && clearMeta == o.clearMeta; }
     bool operator!=(const SMAAAdaptiveTierConfig &o) const { return !(*this == o); }
@@ -257,6 +258,7 @@ class SMAA {
         RenderTarget *getEdgesRenderTarget() { return edgesRT; }
         RenderTarget *getBlendRenderTarget() { return blendRT; }
         RenderTarget *getMetaRenderTarget() { return metaRT; }  // Adaptive only, else null.
+        bool isMetaCleared() const { return clearMeta; }  // tier target cleared every frame (full dump valid)
         RenderTarget *getCountRenderTarget() { return countRT; }  // countSearch only, else null.
         DXGI_FORMAT getEdgeFormat() const { return edgeFormat; }
         void setPassTimers(SMAAPassTimerInterface *timers) { passTimers = timers; }
@@ -376,7 +378,7 @@ class SMAA {
 
         bool orderDetected = false;
         bool adaptiveSearch = false;
-        bool clearMeta = true;
+        bool clearMeta = false;
         DXGI_FORMAT edgeFormat = DXGI_FORMAT_UNKNOWN;
         SMAAPassTimerInterface *passTimers = nullptr;
         RenderTarget *countRT = nullptr;

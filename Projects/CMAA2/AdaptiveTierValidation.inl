@@ -17,7 +17,8 @@
 // [Preset [TierRule [MetaClear]]] (MaxSteps/MaxDiag -1 = preset; >= 0 = uniform Original search or
 // the top Adaptive tier; Preset 0 Low, 1 Medium, 2 High, 3 Ultra (default); TierRule 0 fixed S0..D1
 // (default), 1 preset-relative lower tiers: 1/4 and 1/2 of the preset steps, S0..D1 ignored;
-// MetaClear 1 (default) keeps the per-frame clear of the Adaptive tier target, 0 skips it).
+// MetaClear 0 (default) skips the per-frame clear of the Adaptive tier target, 1 clears it as before
+// 2026-11-17; Diagnostic and Sample always clear because they dump the whole target).
 class BenchItemAdaptiveTierValidation : public AutoBenchToolWorkItem {
 public:
     enum class Phase {Capture, Diagnostic, Smoke, Benchmark, Profile, Sample};
@@ -66,6 +67,10 @@ private:
         m_done=true;const_cast<vaApplicationBase&>(m_parent.GetApplication()).Quit();
     }
     void Add(const std::string& name,bool adaptive,Research r=Research()) {m_modes.push_back({name,adaptive,r});}
+    // Diagnostic and Sample dump the whole tier target, which is only valid when it is cleared.
+    void ClearMetaForDumps() {
+        if(m_phase==Phase::Diagnostic||m_phase==Phase::Sample)for(auto& m:m_modes)m.research.ClearMeta=true;
+    }
     static std::string Describe(const Mode& m) {
         const auto& r=m.research;
         return vaStringTools::Format("%s,%d,%.9g,%.9g,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",m.name.c_str(),m.adaptive?1:0,r.T1,r.T2,r.Steps0,r.Diag0,r.Steps1,r.Diag1,r.MaxSteps,r.MaxDiag,r.EdgeFormat,m.preset,r.TierRule,r.ClearMeta?1:0);
@@ -83,18 +88,19 @@ public:
                 if(l>>m.name>>adaptive>>m.research.T1>>m.research.T2>>m.research.Steps0>>m.research.Diag0>>m.research.Steps1>>m.research.Diag1
                     >>m.research.MaxSteps>>m.research.MaxDiag>>m.research.EdgeFormat){
                     m.adaptive=adaptive!=0;std::string extra;
-                    int metaClear=1;
-                    if(l>>extra){m.preset=std::atoi(extra.c_str());if(l>>extra){m.research.TierRule=std::atoi(extra.c_str());if(l>>extra)metaClear=std::atoi(extra.c_str());}}
+                    int metaClear=0;bool metaClearGiven=false;
+                    if(l>>extra){m.preset=std::atoi(extra.c_str());if(l>>extra){m.research.TierRule=std::atoi(extra.c_str());if(l>>extra){metaClear=std::atoi(extra.c_str());metaClearGiven=true;}}}
                     m.research.ClearMeta=metaClear!=0;
-                    // MetaClear 0 needs the tier target (Adaptive) and is refused for Diagnostic and Sample,
-                    // whose full meta dumps would show stale values off the edges.
+                    // An explicit MetaClear 0 is refused for Diagnostic and Sample, whose full meta dumps
+                    // need the clear (ClearMetaForDumps turns it on for the default).
                     if(m.preset<vaSMAAWrapper::PRESET_LOW||m.preset>vaSMAAWrapper::PRESET_ULTRA||m.research.TierRule<0||m.research.TierRule>1
-                        ||(m.research.TierRule!=0&&!m.adaptive)||metaClear<0||metaClear>1||(!metaClear&&(!m.adaptive||m_phase==Phase::Diagnostic||m_phase==Phase::Sample))
+                        ||(m.research.TierRule!=0&&!m.adaptive)||metaClear<0||metaClear>1||(metaClearGiven&&!metaClear&&(m_phase==Phase::Diagnostic||m_phase==Phase::Sample))
                         ||(l>>extra)){m_modes.clear();return;}
                     m_modes.push_back(m);
                 }
                 else {m_modes.clear();return;}
             }
+            ClearMetaForDumps();
             return;
         }
         const bool core=set=="core"||set=="all",sweep=set=="sweep"||set=="all";
@@ -110,6 +116,7 @@ public:
             for(int n:{2,8}){Research r;r.Steps0=n;Add(vaStringTools::Format("A-1X-S0_%d",n),true,r);}
             for(int n:{4,16}){Research r;r.Steps1=n;Add(vaStringTools::Format("A-1X-S1_%d",n),true,r);}
         }
+        ClearMetaForDumps();
     }
     bool Valid() const {return !m_modes.empty();}
     void Tick(AutoBenchTool& tool,float) override {
@@ -131,7 +138,7 @@ public:
                 "Profile: as Benchmark plus GPU pass timers SP_Edge/SP_Weights/SP_Blend.\r\n",
                 "Sample: diagnostic search-iteration counter shader; PNG and count on every 10th frame, weights for the first three modes, edges/meta/luma for the first mode; 60 warmup.\r\n"};
             tool.ReportAddText(phases[int(m_phase)]);
-            tool.ReportAddText("mode columns: mode,name,adaptive,T1,T2,Steps0,Diag0,Steps1,Diag1(-1=half of max),MaxSteps,MaxDiag(-1=preset),EdgeFormat(0 default,1 RG8,2 RGBA8),Preset(0 Low..3 Ultra),TierRule(0 fixed,1 preset-relative),MetaClear(1 shipped per-frame tier-target clear,0 skipped)\r\n");
+            tool.ReportAddText("mode columns: mode,name,adaptive,T1,T2,Steps0,Diag0,Steps1,Diag1(-1=half of max),MaxSteps,MaxDiag(-1=preset),EdgeFormat(0 default,1 RG8,2 RGBA8),Preset(0 Low..3 Ultra),TierRule(0 fixed,1 preset-relative),MetaClear(0 default no per-frame tier-target clear,1 cleared; Adaptive only)\r\n");
             for(const auto& m:m_modes)tool.ReportAddRowValues({"mode",Describe(m)});
             tool.ReportAddText("timing columns: type,mode,run,metric,samples,mean_ms,median_ms,p95_ms,p99_ms,stddev_ms,slowest_one_percent_equivalent_fps\r\n");
             tool.ReportAddText("metric@still: timeline phases 0-60 and 181-239; metric@moving: phases 61-180.\r\n");

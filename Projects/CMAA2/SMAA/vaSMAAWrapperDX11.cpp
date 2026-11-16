@@ -616,8 +616,9 @@ bool vaSMAAWrapperDX11::DumpDiagnostics( vaRenderDeviceContext & deviceContext, 
     if( !( parts & DumpInputs ) )
         return ok;
     ok = DumpTexture2D( context, *m_smaa->getEdgesRenderTarget( ), prefix + L"_edges.bin" ) && ok;
+    // Without the per-frame clear the tier target keeps earlier frames' values off the edges.
     if( m_smaa->getMetaRenderTarget( ) != nullptr )
-        ok = DumpTexture2D( context, *m_smaa->getMetaRenderTarget( ), prefix + L"_meta.bin" ) && ok;
+        ok = m_smaa->isMetaCleared( ) && DumpTexture2D( context, *m_smaa->getMetaRenderTarget( ), prefix + L"_meta.bin" ) && ok;
     if( m_lastInLuma != nullptr )
         ok = DumpTexture2D( context, m_lastInLuma->SafeCast<vaTextureDX11*>( )->GetTexture2D( ), prefix + L"_luma.bin" ) && ok;
     return ok;
