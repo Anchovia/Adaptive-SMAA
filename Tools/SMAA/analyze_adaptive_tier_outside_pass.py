@@ -1,7 +1,8 @@
 """Where the fixed Adaptive cost sits: SMAA scope time outside the three pass timers.
 
 For every repeat of a Profile report, outside = SMAA - (SP_Edge + SP_Weights + SP_Blend). Each
-Adaptive mode is paired with the same preset's Original in the same repeat; the table gives the
+Adaptive mode is paired with the same preset's Original in the same repeat; a mode named <twin>-NC
+(per-frame tier-target clear skipped) is also paired with its cleared twin. The table gives the
 paired mean and a Student-t 95% half-width over the repeats for SMAA, each pass and outside.
 Input is the analyze_adaptive_tier_timing.py JSON (absolute.<mode>.<metric>.runs).
 
@@ -24,7 +25,8 @@ def main():
                 return [s - a - b - c for s, a, b, c in zip(*(A[m][x]['runs'] for x in ('SMAA', 'SP_Edge', 'SP_Weights', 'SP_Blend')))]
             return A[m][k]['runs']
         pairs = [(m, ORIGINAL[m[2]]) for m in A if m.startswith('A-') and len(m) > 2 and m[2] in ORIGINAL and m[3] == '-']
-        if 'A-1X' in A: pairs.append(('A-1X', 'O-1X'))
+        pairs += [(m, 'O-1X') for m in ('A-1X', 'A-1X-NC') if m in A]
+        pairs += [(m, m[:-3]) for m in A if m.endswith('-NC') and m[:-3] in A]
         pairs += [(o, 'O-1X') for o in ('O-High',) if o in A]
         rows = {}
         print('==', e['scene'], {o: round(statistics.mean(runs(o, 'outside')) * 1000, 3) for o in ORIGINAL.values() if o in A}, 'us outside (Original)')
