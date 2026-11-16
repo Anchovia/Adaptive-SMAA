@@ -1,11 +1,12 @@
 """Paired GPU timing summary of the Adaptive tier timing set (Profile/Benchmark reports).
 
 usage: analyze_adaptive_tier_timing.py --out <json> --report <scene>=<results.csv> [...]
-                                       [--sweep <sweep.json> ...]
+                                       [--sweep <sweep.json> ...] [--control O-High ...]
 
 Each report holds timing rows (type,mode,run,metric,samples,mean,median,p95,p99,stddev,
 1%-low fps) for every mode of ONE clean process. Changes are computed per repeat against
-modes of the same process (O-1X and A-1X), then averaged; a Student-t 95% interval over the
+modes of the same process (the --control modes, default O-1X and A-1X; a mixed-preset set
+lists each preset's Original), then averaged; a Student-t 95% interval over the
 repeats (df = repeats-1, no multiple-comparison correction) describes repeat-to-repeat
 variation. Absolute times from different processes are never used as denominators.
 
@@ -20,6 +21,7 @@ T95 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8:
 BASE = ['SMAA', 'WholeFrame', 'SP_Edge', 'SP_Weights', 'SP_Blend']
 METRICS = [m + s for m in BASE for s in ('', '@still', '@moving')]
 ALIAS = {'C3-': '', 'C2-': ''}
+CONTROLS = ['O-1X', 'A-1X']
 
 
 def parse(report):
@@ -90,7 +92,7 @@ def summarize(scene, report, costs):
                                          p95=statistics.fmean(r[(mode, run, m)]['p95'] for run in runs),
                                          p99=statistics.fmean(r[(mode, run, m)]['p99'] for run in runs),
                                          within_run_stddev=statistics.fmean(r[(mode, run, m)]['stddev'] for run in runs)) for m in metrics}
-    for control in ('O-1X', 'A-1X'):
+    for control in [c for c in CONTROLS if c in modes]:
         for mode in modes:
             if mode == control:
                 continue
@@ -125,7 +127,7 @@ def show(res):
     print(f"{'mode':>32} " + ' '.join(f'{m:>11}' for m in ms) + '   (ms, mean of repeats)')
     for mode in res['modes']:
         print(f'{mode:>32} ' + ' '.join(f"{ab[mode][m]['mean']:11.6f}" for m in ms))
-    for control in ('O-1X', 'A-1X'):
+    for control in [c for c in CONTROLS if c in res['modes']]:
         print(f'-- paired vs {control}: percent mean [95% CI]')
         for mode in res['modes']:
             key = f'{mode} vs {control}'
@@ -152,7 +154,10 @@ if __name__ == '__main__':
     ap.add_argument('--out', required=True)
     ap.add_argument('--report', action='append', required=True, help='<scene>=<results.csv>')
     ap.add_argument('--sweep', action='append', default=[])
+    ap.add_argument('--control', action='append', default=[], help='paired control mode (repeatable); default O-1X and A-1X')
     x = ap.parse_args()
+    if x.control:
+        CONTROLS[:] = x.control
     costs = cost_table(x.sweep)
     out = []
     for item in x.report:

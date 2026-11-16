@@ -1,0 +1,25 @@
+# 0.5% tiers after the search-end fix (4cf063c), all four presets in one list; used for the 240-frame
+# Capture and, with the user's permission, for Smoke/Profile timing. Columns as preset-relative.txt:
+# name adaptive T1 T2 S0 D0 S1 D1 MaxSteps MaxDiag EdgeFormat Preset TierRule.
+# Per preset: the Original (O-P, unchanged bytecode), the Adaptive path with every edge at the preset
+# maximum (A-*-Max, T1 = T2 = 0; expected to equal O-P after the fix), the new 0.5% tiers, the smallest
+# uniform search that kept the whole-frame share within 0.5% in the 24-frame Sample (Original path),
+# and the shipped fixed tiers where they reduce anything (A-1X, A-High-Fixed).
+O-1X 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 3 0
+A-U-Max 1 0 0 4 3 8 -1 -1 -1 0 3 0
+A-U-T3 1 0.0764705882 0.201960784 5 16 12 16 24 -1 0 3 0
+A-U-T2 1 0 0.201960784 12 16 12 16 24 -1 0 3 0
+U-S10-D16 0 0.1 0.333333333 4 3 8 -1 10 16 0 3 0
+A-1X 1 0.1 0.333333333 4 3 8 -1 -1 -1 0 3 0
+O-High 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 2 0
+A-H-Max 1 0 0 4 3 8 -1 -1 -1 0 2 0
+A-H-T3 1 0.123529412 0.201960784 2 8 8 8 -1 -1 0 2 0
+U-S10-D8 0 0.1 0.333333333 4 3 8 -1 10 8 0 2 0
+A-High-Fixed 1 0.1 0.333333333 4 3 8 -1 -1 -1 0 2 0
+O-Medium 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 1 0
+A-M-Max 1 0 0 4 3 8 -1 -1 -1 0 1 0
+A-M-T3 1 0.123529412 0.201960784 2 8 5 8 -1 -1 0 1 0
+U-S6-D0 0 0.1 0.333333333 4 3 8 -1 6 -1 0 1 0
+O-Low 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 0 0
+A-L-Max 1 0 0 4 3 8 -1 -1 -1 0 0 0
+A-L-T2 1 0 0.249019608 3 8 3 8 -1 -1 0 0 0
