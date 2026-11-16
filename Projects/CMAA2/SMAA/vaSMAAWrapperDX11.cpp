@@ -136,6 +136,7 @@ namespace VertexAsylum
         virtual shared_ptr<vaTexture>   GetPresentedOutputOverride( ) const override { return m_presentedOutput; }
         virtual bool                    IsAdaptiveResearchApplied( ) const override { return m_smaa != nullptr && m_smaaResearch == m_adaptiveResearch; }
         virtual int                     GetEdgeFormatInUse( ) const override { return m_smaa != nullptr ? (int)m_smaa->getEdgeFormat( ) : 0; }
+        virtual int                     GetPresetInUse( ) const override { return m_smaa != nullptr ? (int)m_smaa->getPreset( ) : -1; }
         virtual bool                    DumpDiagnostics( vaRenderDeviceContext & deviceContext, const wstring & prefix, int parts ) override;
         // SMAAPassTimerInterface impl
         virtual void                    beginPass( const char * name ) override { m_passTimerStack.push_back( std::make_unique<vaScopeTimer>( name, m_timerContext ) ); }
@@ -338,6 +339,7 @@ bool vaSMAAWrapperDX11::UpdateResources( vaRenderDeviceContext & deviceContext, 
         tier.steps1 = m_adaptiveResearch.Steps1; tier.diag1 = m_adaptiveResearch.Diag1;
         tier.maxSteps = m_adaptiveResearch.MaxSteps; tier.maxDiag = m_adaptiveResearch.MaxDiag;
         tier.countSearch = m_adaptiveResearch.CountSearch;
+        tier.presetRelative = m_adaptiveResearch.TierRule == 1;
         m_smaa = new SMAA( GetRenderDevice().SafeCast<vaRenderDeviceDX11*>( )->GetPlatformDevice(), (SMAAShaderConstantsInterface*)this, (SMAATexturesInterface*)this, (SMAATechniqueManagerInterface*)this, inputColor->GetSizeX( ), inputColor->GetSizeY( ),
             ( SMAA::Preset )m_settings.Preset, smaaPredication, smaaProjection, nullptr, SMAA::ExternalStorage( ), m_adaptiveSearch, tier, (SMAAEdgeFormat)m_adaptiveResearch.EdgeFormat );
         m_smaaReprojectionEnabled = smaaProjection;

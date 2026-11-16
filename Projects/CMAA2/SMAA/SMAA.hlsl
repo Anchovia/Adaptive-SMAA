@@ -1280,6 +1280,20 @@ float4 SMAABlendingWeightCalculationPS(float2 texcoord,
     int maxSearchSteps = SMAA_MAX_SEARCH_STEPS;
     int maxSearchStepsDiag = SMAA_MAX_SEARCH_STEPS_DIAG;
     #if defined(SMAA_ADAPTIVE_SEARCH)
+    #if defined(SMAA_ADAPTIVE_PRESET_RELATIVE)
+    // Preset-relative tiers: top = preset, middle = 1/2, low = 1/4 of the preset search steps
+    // (orthogonal and diagonal). Ultra 32/16, 16/8, 8/4; High 16/8, 8/4, 4/2; Medium 8, 4, 2;
+    // Low 4, 2, 1. Without the macro the fixed shipped steps below apply to every preset.
+    #ifndef SMAA_ADAPTIVE_STEPS0
+    #define SMAA_ADAPTIVE_STEPS0 (SMAA_MAX_SEARCH_STEPS / 4)
+    #endif
+    #ifndef SMAA_ADAPTIVE_DIAG0
+    #define SMAA_ADAPTIVE_DIAG0 (SMAA_MAX_SEARCH_STEPS_DIAG / 4)
+    #endif
+    #ifndef SMAA_ADAPTIVE_STEPS1
+    #define SMAA_ADAPTIVE_STEPS1 (SMAA_MAX_SEARCH_STEPS / 2)
+    #endif
+    #endif
     #ifndef SMAA_ADAPTIVE_STEPS0
     #define SMAA_ADAPTIVE_STEPS0 4
     #endif

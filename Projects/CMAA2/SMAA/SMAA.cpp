@@ -181,10 +181,14 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
         auto real = [](float v) { char b[32]; snprintf(b, sizeof(b), "%.9g", v); return std::string(b); };
         if (tier.t1 != shipped.t1) add("SMAA_ADAPTIVE_T1", real(tier.t1));
         if (tier.t2 != shipped.t2) add("SMAA_ADAPTIVE_T2", real(tier.t2));
-        if (tier.steps0 != shipped.steps0) add("SMAA_ADAPTIVE_STEPS0", std::to_string(tier.steps0));
-        if (tier.diag0 != shipped.diag0) add("SMAA_ADAPTIVE_DIAG0", std::to_string(tier.diag0));
-        if (tier.steps1 != shipped.steps1) add("SMAA_ADAPTIVE_STEPS1", std::to_string(tier.steps1));
-        if (tier.diag1 >= 0) add("SMAA_ADAPTIVE_DIAG1", std::to_string(tier.diag1));
+        if (tier.presetRelative) {
+            add("SMAA_ADAPTIVE_PRESET_RELATIVE", "1");  // lower tiers follow the preset; steps0..diag1 unused
+        } else {
+            if (tier.steps0 != shipped.steps0) add("SMAA_ADAPTIVE_STEPS0", std::to_string(tier.steps0));
+            if (tier.diag0 != shipped.diag0) add("SMAA_ADAPTIVE_DIAG0", std::to_string(tier.diag0));
+            if (tier.steps1 != shipped.steps1) add("SMAA_ADAPTIVE_STEPS1", std::to_string(tier.steps1));
+            if (tier.diag1 >= 0) add("SMAA_ADAPTIVE_DIAG1", std::to_string(tier.diag1));
+        }
     }
 
     // Setup the target macro:

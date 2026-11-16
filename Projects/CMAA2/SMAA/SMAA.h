@@ -94,14 +94,16 @@ public:
 // Adaptive tier research parameters (experiment/adaptive-tier-validation). The defaults are the
 // shipped Adaptive SMAA values and add no shader macros. diag1 < 0 means SMAA_MAX_SEARCH_STEPS_DIAG / 2.
 // maxSteps/maxDiag >= 0 replace the preset search length for Original (uniform, no tiers) and
-// for the top Adaptive tier; countSearch adds the diagnostic iteration target.
+// for the top Adaptive tier; countSearch adds the diagnostic iteration target. presetRelative
+// derives the lower tiers from the preset (1/4 and 1/2 of its steps) and ignores steps0..diag1.
 struct SMAAAdaptiveTierConfig {
     float t1 = 0.1f, t2 = 1.0f / 3.0f;
     int steps0 = 4, diag0 = 3, steps1 = 8, diag1 = -1;
     int maxSteps = -1, maxDiag = -1;
     bool countSearch = false;
+    bool presetRelative = false;
     bool operator==(const SMAAAdaptiveTierConfig &o) const { return t1 == o.t1 && t2 == o.t2 && steps0 == o.steps0 && diag0 == o.diag0 && steps1 == o.steps1 && diag1 == o.diag1
-        && maxSteps == o.maxSteps && maxDiag == o.maxDiag && countSearch == o.countSearch; }
+        && maxSteps == o.maxSteps && maxDiag == o.maxDiag && countSearch == o.countSearch && presetRelative == o.presetRelative; }
     bool operator!=(const SMAAAdaptiveTierConfig &o) const { return !(*this == o); }
 };
 // Edge render target format; Default keeps the original choice (RGBA8 only with an NVIDIA adapter desc).

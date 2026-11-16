@@ -14,13 +14,15 @@
 //   Smoke/Benchmark: GPU timing with PNG and readback Off. Profile adds SP_Edge/SP_Weights/SP_Blend.
 // Mode sets: core (format and NoReduce controls), sweep (one tier value changed at a time), all,
 // or file:<path> with one mode per line: name adaptive T1 T2 S0 D0 S1 D1 MaxSteps MaxDiag EdgeFormat
-// (MaxSteps/MaxDiag -1 = preset; >= 0 = uniform Original search or the top Adaptive tier).
+// [Preset [TierRule]] (MaxSteps/MaxDiag -1 = preset; >= 0 = uniform Original search or the top
+// Adaptive tier; Preset 0 Low, 1 Medium, 2 High, 3 Ultra (default); TierRule 0 fixed S0..D1
+// (default), 1 preset-relative lower tiers: 1/4 and 1/2 of the preset steps, S0..D1 ignored).
 class BenchItemAdaptiveTierValidation : public AutoBenchToolWorkItem {
 public:
     enum class Phase {Capture, Diagnostic, Smoke, Benchmark, Profile, Sample};
 private:
     using Research=vaSMAAWrapper::AdaptiveResearch;
-    struct Mode {std::string name; bool adaptive; Research research;};
+    struct Mode {std::string name; bool adaptive; Research research; int preset=vaSMAAWrapper::PRESET_ULTRA;};
     std::vector<Mode> m_modes;
     Phase m_phase;
     bool m_minecraft,m_started=false,m_done=false,m_failed=false,m_rendered=false;
@@ -37,6 +39,7 @@ private:
         s->CleanupTemporaryResources();
         m_parent.Settings().CurrentAAOption=CMAA2Sample::AAType::SMAA;
         Research r=c.research;r.CountSearch=m_phase==Phase::Sample;
+        s->GetSettings().Preset=(vaSMAAWrapper::Preset)c.preset;
         s->ApplySpatialOnly(c.adaptive);s->SetAdaptiveResearch(r);s->SetPassTimersEnabled(m_phase==Phase::Profile);
         m_frame=Capturing()?-60:-300;m_samples.clear();m_rendered=false;
         m_lastProgress=m_parent.GetApplication().GetTimeFromStart();
@@ -64,7 +67,7 @@ private:
     void Add(const std::string& name,bool adaptive,Research r=Research()) {m_modes.push_back({name,adaptive,r});}
     static std::string Describe(const Mode& m) {
         const auto& r=m.research;
-        return vaStringTools::Format("%s,%d,%.9g,%.9g,%d,%d,%d,%d,%d,%d,%d",m.name.c_str(),m.adaptive?1:0,r.T1,r.T2,r.Steps0,r.Diag0,r.Steps1,r.Diag1,r.MaxSteps,r.MaxDiag,r.EdgeFormat);
+        return vaStringTools::Format("%s,%d,%.9g,%.9g,%d,%d,%d,%d,%d,%d,%d,%d,%d",m.name.c_str(),m.adaptive?1:0,r.T1,r.T2,r.Steps0,r.Diag0,r.Steps1,r.Diag1,r.MaxSteps,r.MaxDiag,r.EdgeFormat,m.preset,r.TierRule);
     }
 public:
     BenchItemAdaptiveTierValidation(CMAA2Sample& parent,Phase phase,bool minecraft,std::wstring output,std::string set):
@@ -77,7 +80,13 @@ public:
                 if(line.empty()||line[0]=='#')continue;
                 std::istringstream l(line);Mode m;int adaptive=0;
                 if(l>>m.name>>adaptive>>m.research.T1>>m.research.T2>>m.research.Steps0>>m.research.Diag0>>m.research.Steps1>>m.research.Diag1
-                    >>m.research.MaxSteps>>m.research.MaxDiag>>m.research.EdgeFormat){m.adaptive=adaptive!=0;m_modes.push_back(m);}
+                    >>m.research.MaxSteps>>m.research.MaxDiag>>m.research.EdgeFormat){
+                    m.adaptive=adaptive!=0;std::string extra;
+                    if(l>>extra){m.preset=std::atoi(extra.c_str());if(l>>extra)m.research.TierRule=std::atoi(extra.c_str());}
+                    if(m.preset<vaSMAAWrapper::PRESET_LOW||m.preset>vaSMAAWrapper::PRESET_ULTRA||m.research.TierRule<0||m.research.TierRule>1
+                        ||(m.research.TierRule!=0&&!m.adaptive)||(l>>extra)){m_modes.clear();return;}
+                    m_modes.push_back(m);
+                }
                 else {m_modes.clear();return;}
             }
             return;
@@ -100,7 +109,7 @@ public:
     void Tick(AutoBenchTool& tool,float) override {
         const double now=m_parent.GetApplication().GetTimeFromStart();
         if(!m_started) {
-            m_started=true;m_parent.GetSMAA()->GetSettings().Preset=vaSMAAWrapper::PRESET_ULTRA;
+            m_started=true;m_parent.GetSMAA()->GetSettings().Preset=(vaSMAAWrapper::Preset)m_modes[0].preset;
             m_parent.Settings().SceneChoice=m_minecraft?CMAA2Sample::SceneSelectionType::MinecraftLostEmpire:CMAA2Sample::SceneSelectionType::LumberyardBistro;
             m_parent.SetRequireDeterminism(true);m_parent.SetFixedDeltaTime(1.0f/60.0f);
             m_parent.PostProcessTonemap()->Settings().AutoExposureAdaptationSpeed=std::numeric_limits<float>::infinity();
@@ -108,7 +117,7 @@ public:
             auto& app=const_cast<vaApplicationBase&>(m_parent.GetApplication());app.SetVsync(false);app.SetFramerateLimit(0);
             tool.ReportStart();
             tool.ReportAddText("Adaptive tier validation: SMAA 1X (no jitter, no history), Original and Adaptive search.\r\n");
-            tool.ReportAddText(std::string("Scene: ")+(m_minecraft?"minecraft":"bistro")+"\r\nUltra; fixed60; still60/move120/still60 from play time 2.0; mode set "+m_set+"\r\n");
+            tool.ReportAddText(std::string("Scene: ")+(m_minecraft?"minecraft":"bistro")+"\r\nPreset per mode (default Ultra); fixed60; still60/move120/still60 from play time 2.0; mode set "+m_set+"\r\n");
             static const char *phases[]={"Capture: RGB PNG every frame, 60 warmup.\r\n",
                 "Diagnostic: RGB PNG every frame, staging readback of edges/meta/weights/luma every 10th frame, 60 warmup.\r\n",
                 "Smoke: PNG/readback Off; 30s precondition; 300 warmup; 240 frames x 1.\r\n",
@@ -116,7 +125,7 @@ public:
                 "Profile: as Benchmark plus GPU pass timers SP_Edge/SP_Weights/SP_Blend.\r\n",
                 "Sample: diagnostic search-iteration counter shader; PNG and count on every 10th frame, weights for the first three modes, edges/meta/luma for the first mode; 60 warmup.\r\n"};
             tool.ReportAddText(phases[int(m_phase)]);
-            tool.ReportAddText("mode columns: mode,name,adaptive,T1,T2,Steps0,Diag0,Steps1,Diag1(-1=half of max),MaxSteps,MaxDiag(-1=preset),EdgeFormat(0 default,1 RG8,2 RGBA8)\r\n");
+            tool.ReportAddText("mode columns: mode,name,adaptive,T1,T2,Steps0,Diag0,Steps1,Diag1(-1=half of max),MaxSteps,MaxDiag(-1=preset),EdgeFormat(0 default,1 RG8,2 RGBA8),Preset(0 Low..3 Ultra),TierRule(0 fixed,1 preset-relative)\r\n");
             for(const auto& m:m_modes)tool.ReportAddRowValues({"mode",Describe(m)});
             tool.ReportAddText("timing columns: type,mode,run,metric,samples,mean_ms,median_ms,p95_ms,p99_ms,stddev_ms,slowest_one_percent_equivalent_fps\r\n");
             tool.ReportAddText("metric@still: timeline phases 0-60 and 181-239; metric@moving: phases 61-180.\r\n");
@@ -155,7 +164,7 @@ public:
     void OnRender(AutoBenchTool&) override {}
     void OnRenderComparePoint(AutoBenchTool& tool,vaImageCompareTool&,vaRenderDeviceContext& ctx,const shared_ptr<vaTexture>& color,shared_ptr<vaPostProcess>&) override {
         if(m_done)return;m_rendered=true;const auto s=m_parent.GetSMAA();const auto& c=Current();
-        bool ok=m_parent.Settings().CurrentAAOption==CMAA2Sample::AAType::SMAA&&s->IsSpatialOnly(c.adaptive)&&s->IsAdaptiveResearchApplied()&&s->GetEdgeFormatInUse()!=0;
+        bool ok=m_parent.Settings().CurrentAAOption==CMAA2Sample::AAType::SMAA&&s->IsSpatialOnly(c.adaptive)&&s->IsAdaptiveResearchApplied()&&s->GetEdgeFormatInUse()!=0&&s->GetPresetInUse()==c.preset;
         if(color->GetSizeX()!=1920||color->GetSizeY()!=1061){ok=false;tool.ReportAddRowValues({"failed_size",c.name,std::to_string(m_frame),std::to_string(color->GetSizeX()),std::to_string(color->GetSizeY()),"FAIL"});}
         if(!ok)tool.ReportAddRowValues({"failed_state",c.name,std::to_string(m_frame),"FAIL"});
         m_failed=m_failed||!ok;

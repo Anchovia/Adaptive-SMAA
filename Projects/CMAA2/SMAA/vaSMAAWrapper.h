@@ -75,8 +75,9 @@ namespace VertexAsylum
             int EdgeFormat = 0;
             int MaxSteps = -1, MaxDiag = -1;    // >= 0: uniform Original search / top Adaptive tier
             bool CountSearch = false;           // diagnostic search-iteration target (research runs)
+            int TierRule = 0;                   // 0 = fixed Steps0..Diag1; 1 = preset-relative (1/4, 1/2, preset)
             bool operator==( const AdaptiveResearch & o ) const { return T1 == o.T1 && T2 == o.T2 && Steps0 == o.Steps0 && Diag0 == o.Diag0 && Steps1 == o.Steps1 && Diag1 == o.Diag1 && EdgeFormat == o.EdgeFormat
-                && MaxSteps == o.MaxSteps && MaxDiag == o.MaxDiag && CountSearch == o.CountSearch; }
+                && MaxSteps == o.MaxSteps && MaxDiag == o.MaxDiag && CountSearch == o.CountSearch && TierRule == o.TierRule; }
             bool operator!=( const AdaptiveResearch & o ) const { return !( *this == o ); }
         };
     protected:
@@ -149,6 +150,7 @@ namespace VertexAsylum
         // tier, weight and input-luma targets of the last draw to <prefix>_{edges,meta,weights,luma}.bin.
         virtual bool IsAdaptiveResearchApplied() const {return false;}
         virtual int GetEdgeFormatInUse() const {return 0;}
+        virtual int GetPresetInUse() const {return -1;}     // preset the live SMAA was built with
         // parts: DumpWeights | DumpCount (iteration count, if built) | DumpInputs (edges, tier, luma).
         enum DumpParts {DumpWeights=1,DumpCount=2,DumpInputs=4,DumpAll=7};
         virtual bool DumpDiagnostics(vaRenderDeviceContext &, const wstring &, int parts=DumpAll) {return false;}

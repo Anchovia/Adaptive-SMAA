@@ -6,6 +6,9 @@ check compiles the SMAA entry points of each distinct configuration with the sam
 warnings as errors, and fails if any configuration would not compile in the application.
 
 usage: check_adaptive_tier_modes.py <mode list file> [--count]
+
+Mode lines: name adaptive T1 T2 S0 D0 S1 D1 MaxSteps MaxDiag EdgeFormat [Preset [TierRule]]
+(Preset 0 Low..3 Ultra, default 3; TierRule 1 = preset-relative lower tiers).
 """
 import subprocess, sys
 from pathlib import Path
@@ -18,8 +21,22 @@ ENTRIES = [('DX10_SMAALumaRawEdgeDetectionPS', 'ps_4_1'), ('DX10_SMAABlendingWei
            ('DX10_SMAABlendingWeightCalculationVS', 'vs_4_0'), ('DX10_SMAANeighborhoodBlendingPS', 'ps_4_1')]
 
 
+PRESETS = ('SMAA_PRESET_LOW', 'SMAA_PRESET_MEDIUM', 'SMAA_PRESET_HIGH', 'SMAA_PRESET_ULTRA')
+
+
+def parse(line):
+    f = line.split()
+    assert 11 <= len(f) <= 13, line
+    n, a, t1, t2, s0, d0, s1, d1, ms, md, fmt = f[:11]
+    preset = int(f[11]) if len(f) > 11 else 3
+    rule = int(f[12]) if len(f) > 12 else 0
+    assert 0 <= preset <= 3 and rule in (0, 1) and (rule == 0 or int(a)), line
+    return dict(name=n, adaptive=int(a), T1=float(t1), T2=float(t2), S0=int(s0), D0=int(d0), S1=int(s1), D1=int(d1),
+                MaxSteps=int(ms), MaxDiag=int(md), EdgeFormat=int(fmt), Preset=preset, TierRule=rule)
+
+
 def macros(m, count):
-    d = ['SMAA_PRESET_ULTRA=1', 'SMAA_REPROJECTION=0', 'SMAA_RT_METRICS=float4(1.0/1920.0,1.0/1061.0,1920.0,1061.0)']
+    d = [PRESETS[m.get('Preset', 3)] + '=1', 'SMAA_REPROJECTION=0', 'SMAA_RT_METRICS=float4(1.0/1920.0,1.0/1061.0,1920.0,1061.0)']
     if count:
         d.append('SMAA_RESEARCH_COUNT_SEARCH=1')
     if m['MaxSteps'] >= 0:
@@ -32,6 +49,9 @@ def macros(m, count):
         f32 = lambda v: float(np.float32(v))
         if f32(m['T1']) != f32(SHIPPED['T1']): d.append(f"SMAA_ADAPTIVE_T1={f32(m['T1']):.9g}")
         if f32(m['T2']) != f32(SHIPPED['T2']): d.append(f"SMAA_ADAPTIVE_T2={f32(m['T2']):.9g}")
+        if m.get('TierRule', 0) == 1:
+            d.append('SMAA_ADAPTIVE_PRESET_RELATIVE=1')
+            return d
         if m['S0'] != SHIPPED['S0']: d.append(f"SMAA_ADAPTIVE_STEPS0={m['S0']}")
         if m['D0'] != SHIPPED['D0']: d.append(f"SMAA_ADAPTIVE_DIAG0={m['D0']}")
         if m['S1'] != SHIPPED['S1']: d.append(f"SMAA_ADAPTIVE_STEPS1={m['S1']}")
@@ -45,8 +65,7 @@ if __name__ == '__main__':
     for line in path.read_text().splitlines():
         if not line.strip() or line.startswith('#'):
             continue
-        n, a, t1, t2, s0, d0, s1, d1, ms, md, fmt = line.split()
-        modes.append(dict(name=n, adaptive=int(a), T1=float(t1), T2=float(t2), S0=int(s0), D0=int(d0), S1=int(s1), D1=int(d1), MaxSteps=int(ms), MaxDiag=int(md)))
+        modes.append(parse(line))
     seen, failed = set(), []
     for m in modes:
         d = tuple(macros(m, count))

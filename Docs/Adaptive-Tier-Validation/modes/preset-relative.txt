@@ -1,0 +1,16 @@
+# Preset-relative Adaptive tiers (top = preset, middle = 1/2, low = 1/4 of the preset steps) against
+# the real SMAA presets. Columns: name adaptive T1 T2 S0 D0 S1 D1 MaxSteps MaxDiag EdgeFormat Preset TierRule
+# Preset 0 Low, 1 Medium, 2 High, 3 Ultra. TierRule 1 ignores S0..D1. Boundaries stay 0.1 and 1/3.
+# O-1X and A-1X are O-Ultra and the shipped fixed tiers at Ultra (bridge to earlier captures).
+O-1X 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 3 0
+A-1X 1 0.1 0.333333333 4 3 8 -1 -1 -1 0 3 0
+A-Ultra-Rel 1 0.1 0.333333333 4 3 8 -1 -1 -1 0 3 1
+O-High 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 2 0
+A-High-Fixed 1 0.1 0.333333333 4 3 8 -1 -1 -1 0 2 0
+A-High-Rel 1 0.1 0.333333333 4 3 8 -1 -1 -1 0 2 1
+O-Medium 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 1 0
+A-Medium-Fixed 1 0.1 0.333333333 4 3 8 -1 -1 -1 0 1 0
+A-Medium-Rel 1 0.1 0.333333333 4 3 8 -1 -1 -1 0 1 1
+O-Low 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 0 0
+A-Low-Fixed 1 0.1 0.333333333 4 3 8 -1 -1 -1 0 0 0
+A-Low-Rel 1 0.1 0.333333333 4 3 8 -1 -1 -1 0 0 1
