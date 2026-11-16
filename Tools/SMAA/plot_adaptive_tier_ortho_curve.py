@@ -31,7 +31,7 @@ for ax, (name, path) in zip(axes, scenes):
     xs = list(range(len(bins)))
     ax.set_facecolor(SURFACE)
     for key, label, color in LIMITS:
-        ys = [d['curve'][f'{lo}-{hi}']['need'][key] or MAXN for lo, hi in bins]
+        ys = [d['curve'][f'{lo}-{hi}']['need'][key] or d.get('max', MAXN) for lo, hi in bins]
         ax.step(xs, ys, where='mid', color=color, linewidth=2, label=f'한도 {label}')
         ax.plot(xs, ys, 'o', color=color, markersize=5, markeredgecolor=SURFACE, markeredgewidth=1.5)
     ax.set_xticks(xs)

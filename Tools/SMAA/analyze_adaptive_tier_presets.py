@@ -36,10 +36,13 @@ DEFAULT_PAIRS = [
 LUMA = np.array([0.2126, 0.7152, 0.0722], np.float32)
 
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from analyze_adaptive_tier_preset_shares import READ_RETRIES, decode_rgb, read_stable  # noqa: E402
+
+
 def rgb(p):
-    with Image.open(p) as im:
-        assert im.mode == 'RGB' and im.size == (W, H), (str(p), im.mode, im.size)
-        return np.asarray(im).copy()
+    return decode_rgb(p, W, H)
 
 
 def luma(a):
@@ -95,7 +98,7 @@ def main():
         img, err = {}, {}
         for n in modes:
             p = cap / n / f'frame_{f:05d}.png'
-            hashes[n].update(p.read_bytes())
+            hashes[n].update(read_stable(p))
             M = rgb(p); img[n] = M
             d = (M.astype(np.int16) - Ri).astype(np.float32)
             e = np.abs(d).mean(axis=2); err[n] = e
@@ -108,7 +111,7 @@ def main():
             if n in bridge:
                 q = Path(x.bridge) / n / f'frame_{f:05d}.png'
                 bridge[n]['frames'] += 1
-                bridge[n]['file_identical_frames'] += int(q.read_bytes() == p.read_bytes())
+                bridge[n]['file_identical_frames'] += int(read_stable(q) == read_stable(p))
                 bridge[n]['pixel_identical_frames'] += int(np.array_equal(rgb(q), M))
         for a, b in pairs:
             ad = np.abs(img[a].astype(np.int16) - img[b]).max(axis=2)
@@ -124,7 +127,7 @@ def main():
                     pa['sum_ea'] += float(ea.sum()); pa['sum_eb'] += float(eb.sum())
         if f % 20 == 0:
             print(cap.name, 'frame', f, flush=True)
-    res = dict(capture=str(cap), reference=str(ref), modes=modes, band_share=float(np.mean(band_share)),
+    res = dict(capture=str(cap), reference=str(ref), modes=modes, band_share=float(np.mean(band_share)), read_retries=READ_RETRIES['count'],
                sha256={n: h.hexdigest() for n, h in hashes.items()}, per_mode={}, pairs={}, bridge=dict(dir=x.bridge, modes=bridge))
     for n in modes:
         res['per_mode'][n] = {s: {k: float(np.mean(v)) for k, v in d.items()} for s, d in seg_acc[n].items()}
@@ -140,7 +143,7 @@ def main():
         res['pairs'][f'{a} vs {b}'] = out
     Path(x.out).parent.mkdir(parents=True, exist_ok=True)
     Path(x.out).write_text(json.dumps(res, indent=1), encoding='utf-8')
-    print('band share', round(res['band_share'], 4))
+    print('band share', round(res['band_share'], 4), 'read retries', READ_RETRIES['count'])
     for n in modes:
         m = res['per_mode'][n]['all']
         print(f"{n:>16} PSNR {m['psnr']:.4f} SSIM {m['ssim']:.6f} MAE {m['mae']:.5f} band {m['band']:.5f}")

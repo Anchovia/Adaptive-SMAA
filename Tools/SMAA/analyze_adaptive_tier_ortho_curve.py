@@ -18,7 +18,7 @@ difference between the Adaptive and Original paths (A-Max vs O-1X, reported as t
 counted as a search-length effect. Uniform modes are compared with O-1X.
 
 usage: analyze_adaptive_tier_ortho_curve.py --sample <scene run dir> --modes <mode list> --out <json>
-         [--threshold 0.05] [--base O-1X] [--reference <SS-Reference dir>]
+         [--threshold 0.05] [--base O-1X] [--max 32] [--reference <SS-Reference dir>]
 """
 import argparse, json, math, re, sys
 from pathlib import Path
@@ -26,7 +26,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from analyze_adaptive_tier_preset_shares import dump, mirror  # noqa: E402
+from analyze_adaptive_tier_preset_shares import READ_RETRIES, decode_rgb, dump, mirror  # noqa: E402
 
 W, H = 1920, 1061
 LIMITS = [0.0005, 0.001, 0.0025, 0.005, 0.01, 0.02]
@@ -34,9 +34,7 @@ CHANGE = 8
 
 
 def rgb(p):
-    with Image.open(p) as im:
-        assert im.mode == 'RGB' and im.size == (W, H), (str(p), im.mode, im.size)
-        return np.asarray(im).copy()
+    return decode_rgb(p, W, H)
 
 
 def segment(f):
@@ -47,6 +45,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--sample', required=True); ap.add_argument('--modes', required=True); ap.add_argument('--out', required=True)
     ap.add_argument('--threshold', type=float, default=0.05); ap.add_argument('--base', default='O-1X'); ap.add_argument('--reference')
+    ap.add_argument('--max', type=int, default=32)
     x = ap.parse_args()
     cap = Path(x.sample)
     names = [l.split()[0] for l in Path(x.modes).read_text().splitlines() if l.strip() and not l.startswith('#')]
@@ -57,7 +56,8 @@ def main():
         got = sorted(int(p.stem.split('_')[1]) for p in (cap / n).glob('frame_?????.png'))
         assert got == frames, (n, len(got))
     bins = sorted({(int(m.group(1)), int(m.group(2))) for n in names for m in [re.match(r'B(\d+)-(\d+)-S\d+$', n)] if m})
-    ns = sorted({int(re.match(r'U-S(\d+)-D\d+$', n).group(1)) for n in names if re.match(r'U-S(\d+)-D\d+$', n)})
+    uni = {int(m.group(1)): n for n in names for m in [re.match(r'U-S(\d+)-D\d+$', n)] if m}
+    ns = sorted(uni)
     bin_ns = sorted({int(n.rsplit('-S', 1)[1]) for n in names if n.startswith('B')})
     keys = ('all', 'moving', 'still')
     edges = {b: {k: 0 for k in keys} for b in bins}
@@ -100,8 +100,8 @@ def main():
                 ref_err[n].append(99.0 if mse == 0 else 10 * math.log10(255 ** 2 / mse))
         print(cap.name, 'frame', f, flush=True)
     px = W * H
-    res = dict(sample=str(cap), modes_file=x.modes, threshold=x.threshold, base=base, change_threshold=CHANGE, frames=frames,
-               checks=checks, bins=[list(b) for b in bins], ns=ns, bin_ns=bin_ns, limits=LIMITS,
+    res = dict(sample=str(cap), modes_file=x.modes, threshold=x.threshold, base=base, max=x.max, change_threshold=CHANGE, frames=frames,
+               checks=checks, read_retries=READ_RETRIES, bins=[list(b) for b in bins], ns=ns, bin_ns=bin_ns, limits=LIMITS,
                edges_per_frame={k: edges_total[k] / nframes[k] for k in keys},
                bin_edges_per_frame={f'{lo}-{hi}': {k: edges[(lo, hi)][k] / nframes[k] for k in keys} for lo, hi in bins},
                modes={}, curve={}, uniform={}, additivity={})
@@ -130,9 +130,10 @@ def main():
                 else:
                     break
             row['need'][str(lim)] = need  # None: even the largest tested N exceeds the limit (the preset maximum is needed)
+        row['need_or_max'] = {k: (v if v is not None else x.max) for k, v in row['need'].items()}
         res['curve'][f'{lo}-{hi}'] = row
     for nn in ns:
-        u = res['modes'][f'U-S{nn}-D16'] if f'U-S{nn}-D16' in res['modes'] else None
+        u = res['modes'][uni[nn]]
         if u:
             res['uniform'][nn] = dict(edge_share=u['edge_share']['all'], frame_share=u['frame_share'], changed_per_frame=u['changed_per_frame']['all'],
                                       psnr_ref=u.get('psnr_ref'))

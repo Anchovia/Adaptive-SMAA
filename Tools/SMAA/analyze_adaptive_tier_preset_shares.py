@@ -24,8 +24,39 @@ PRESETS = {'Low': (0.15, 0), 'Medium': (0.1, 1), 'High': (0.1, 2), 'Ultra': (0.0
 COUNT_MODE = {'Ultra': 'O-1X', 'High': 'O-High', 'Medium': 'O-Medium', 'Low': 'O-Low'}
 
 
+READ_RETRIES = {'count': 0}
+
+
+def read_stable(path, tries=5):
+    """Read a file until two consecutive reads agree. Analysis runs saw rare transient read
+    errors (a broken PNG stream, one frame decoding differently although the file bytes match);
+    the files themselves were intact on re-read. Retries are counted in READ_RETRIES."""
+    a = Path(path).read_bytes()
+    for _ in range(tries):
+        b = Path(path).read_bytes()
+        if a == b:
+            return b
+        READ_RETRIES['count'] += 1
+        a = b
+    raise IOError(f'unstable reads: {path}')
+
+
+def decode_rgb(path, w=1920, h=1061):
+    import io
+    from PIL import Image
+    for _ in range(5):
+        data = read_stable(path)
+        try:
+            with Image.open(io.BytesIO(data)) as im:
+                assert im.mode == 'RGB' and im.size == (w, h), (str(path), im.mode, im.size)
+                return np.asarray(im).copy()
+        except OSError:
+            READ_RETRIES['count'] += 1
+    raise IOError(f'undecodable after retries: {path}')
+
+
 def dump(path):
-    b = Path(path).read_bytes()
+    b = read_stable(path)
     assert b[:8] == b'SMAADMP1', path
     w, h, fmt, bpp = np.frombuffer(b[8:24], np.uint32)
     assert (w, h) == (W, H), path

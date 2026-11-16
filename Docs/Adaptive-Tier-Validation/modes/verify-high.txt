@@ -1,0 +1,11 @@
+# High verification (0.5% limit). A-H-U: the Ultra rule clamped to High (boundaries 19.5/255, 51.5/255;
+# 5 / 12 / 16, diagonal 8; the low tier is empty because every High edge has finalDelta >= 26/255).
+# A-H-T3: High's own curve (31.5/255, 51.5/255; 2 / 8 / 16, diagonal 8). Uniform same-steps controls,
+# the shipped tiers at High (A-High-Fixed = 95fe076 ratio, 240/240 identical) and one preset below.
+O-High 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 2 0
+A-H-U 1 0.0764705882 0.201960784 5 8 12 8 -1 -1 0 2 0
+A-H-T3 1 0.123529412 0.201960784 2 8 8 8 -1 -1 0 2 0
+U-S12-D8 0 0.1 0.333333333 4 3 8 -1 12 -1 0 2 0
+U-S8-D8 0 0.1 0.333333333 4 3 8 -1 8 -1 0 2 0
+A-High-Fixed 1 0.1 0.333333333 4 3 8 -1 -1 -1 0 2 0
+O-Medium 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 1 0

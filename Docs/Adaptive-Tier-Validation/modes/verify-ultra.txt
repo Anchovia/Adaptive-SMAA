@@ -1,0 +1,12 @@
+# Ultra verification of the 0.5% tiers: boundaries finalDelta 19.5/255 and 51.5/255 (levels 19 | 51),
+# orthogonal 5 / 12 / 24, diagonal 16 in every tier (A-U-T3); the two-tier alternative 12 / 24 (A-U-T2);
+# same-steps uniform controls; the shipped A-1X (4/3, 8/8, 32/16 at 0.1, 1/3); the 95fe076 ratio tiers
+# (8/4, 16/8, 32/16); one preset below (O-High). Columns as preset-relative.txt.
+O-1X 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 3 0
+A-U-T3 1 0.0764705882 0.201960784 5 16 12 16 24 -1 0 3 0
+A-U-T2 1 0 0.201960784 12 16 12 16 24 -1 0 3 0
+U-S24-D16 0 0.1 0.333333333 4 3 8 -1 24 16 0 3 0
+U-S12-D16 0 0.1 0.333333333 4 3 8 -1 12 16 0 3 0
+A-1X 1 0.1 0.333333333 4 3 8 -1 -1 -1 0 3 0
+A-Ultra-Rel 1 0.1 0.333333333 4 3 8 -1 -1 -1 0 3 1
+O-High 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 2 0
