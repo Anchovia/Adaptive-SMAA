@@ -52,14 +52,9 @@ def phase(f):
 
 
 def read_modes(path):
-    modes = []
-    for line in Path(path).read_text().splitlines():
-        if not line.strip() or line.startswith('#'):
-            continue
-        n, a, t1, t2, s0, d0, s1, d1, ms, md, fmt = line.split()
-        modes.append(dict(name=n, adaptive=int(a), T1=float(t1), T2=float(t2), S0=int(s0), D0=int(d0), S1=int(s1), D1=int(d1),
-                          MaxSteps=int(ms), MaxDiag=int(md), EdgeFormat=int(fmt)))
-    return modes
+    # Optional Preset and TierRule columns follow EdgeFormat (see check_adaptive_tier_modes.parse).
+    from check_adaptive_tier_modes import parse
+    return [parse(line) for line in Path(path).read_text().splitlines() if line.strip() and not line.startswith('#')]
 
 
 def pareto(rows, cost='cost', err='edge_band_mae'):

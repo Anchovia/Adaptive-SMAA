@@ -1,0 +1,8 @@
+# Visual check of the tolerance limits: uniform orthogonal N with the diagonal fixed at 16 (Ultra),
+# chosen so the edge-relative share of pixels changed by more than 8/255 is about 0.1% (S16),
+# 0.5% (S8), 1% (S4) and 2% (S2) in the Ultra curve sample. Full 240-frame capture, not timed.
+O-1X 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 3 0
+U-S16-D16 0 0.1 0.333333333 4 3 8 -1 16 16 0 3 0
+U-S8-D16 0 0.1 0.333333333 4 3 8 -1 8 16 0 3 0
+U-S4-D16 0 0.1 0.333333333 4 3 8 -1 4 16 0 3 0
+U-S2-D16 0 0.1 0.333333333 4 3 8 -1 2 16 0 3 0
