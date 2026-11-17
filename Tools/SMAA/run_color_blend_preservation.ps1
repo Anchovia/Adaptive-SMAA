@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory=$true)][string]$Label,
     [string]$OutputRoot='D:\SMAAResearchCaptures\c17-cleanup-20261016',
     [string]$RetryReason='',
-    [string]$WorktreeRoot=''
+    [string]$WorktreeRoot='',
+    [int]$TimeoutSeconds=1200
 )
 # One clean CMAA2 process per command for the case-17 preservation/optimization harnesses.
 # Records executable, renderer source and report hashes for every completed run.
@@ -64,7 +65,7 @@ $arguments=@("-smaaColorBlend$Harness$Phase",$Scene,$output)
 $autoBench=Join-Path $root 'Projects/CMAA2/AutoBench'
 $reportsBefore=@(Get-ChildItem -LiteralPath $autoBench -Recurse -File -Filter '*_results.csv' -ErrorAction SilentlyContinue | ForEach-Object {$_.FullName})
 $cleanRunner=Join-Path $root 'Tools/SMAA/run_clean_cmaa2.ps1'
-$result=& $cleanRunner -CMAA2Arguments $arguments -Hidden -TimeoutSeconds 1200
+$result=& $cleanRunner -CMAA2Arguments $arguments -Hidden -TimeoutSeconds $TimeoutSeconds
 $pass=$result | Where-Object {$_ -match 'PASS:.*report='} | Select-Object -Last 1
 if(!$pass -and $Phase -in 'Diagnostic','Profile'){
     # run_clean_cmaa2 only collects reports for *Test/*Capture/*Smoke/*Benchmark commands.
