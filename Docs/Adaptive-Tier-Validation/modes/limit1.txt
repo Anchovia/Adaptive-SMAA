@@ -1,0 +1,25 @@
+# 1% per-bin tiers (orthogonal search only unless the name ends in D), all four presets, 240-frame Capture.
+# Columns: name adaptive T1 T2 S0 D0 S1 D1 MaxSteps MaxDiag EdgeFormat Preset TierRule (MetaClear default 0).
+# Per preset: the Original (O-P), the Adaptive path with every edge at the preset maximum (A-*-Max, equals O-P),
+# the 0.5% tiers (endfix-0p5.txt) and the 1% tiers from the same curves (two-scene maximum per bin at 1%,
+# 179-255 merged into the top tier, cheapest predicted iteration count among 2- and 3-tier candidates).
+# *-1pD also reduce diagonal steps per tier, as much as the per-bin 1% budget left by the orthogonal tiers allows
+# (diagonal curve, sums assumed additive). Medium and Low have no diagonal search.
+O-1X 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 3 0
+A-U-Max 1 0 0 4 3 8 -1 -1 -1 0 3 0
+A-U-T3 1 0.0764705882 0.201960784 5 16 12 16 24 -1 0 3 0
+A-U-T3-1p 1 0.0764705882 0.201960784 3 16 8 16 20 -1 0 3 0
+A-U-T3-1pD 1 0.0764705882 0.201960784 3 2 8 4 20 12 0 3 0
+O-High 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 2 0
+A-H-Max 1 0 0 4 3 8 -1 -1 -1 0 2 0
+A-H-T3 1 0.123529412 0.201960784 2 8 8 8 -1 -1 0 2 0
+A-H-T3-1p 1 0.123529412 0.201960784 2 8 6 8 12 -1 0 2 0
+A-H-T3-1pD 1 0.123529412 0.201960784 2 1 6 1 12 4 0 2 0
+O-Medium 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 1 0
+A-M-Max 1 0 0 4 3 8 -1 -1 -1 0 1 0
+A-M-T3 1 0.123529412 0.201960784 2 8 5 8 -1 -1 0 1 0
+A-M-T3-1p 1 0.150980392 0.3 3 8 6 8 -1 -1 0 1 0
+O-Low 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 0 0
+A-L-Max 1 0 0 4 3 8 -1 -1 -1 0 0 0
+A-L-T2 1 0 0.249019608 3 8 3 8 -1 -1 0 0 0
+A-L-T3-1p 1 0.201960784 0.249019608 2 8 3 8 -1 -1 0 0 0
