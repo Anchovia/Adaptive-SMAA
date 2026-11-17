@@ -708,18 +708,28 @@ void SMAANeighborhoodBlendingVS(float2 texcoord,
 #define SMAA_ADAPTIVE_T2 (1.0 / 3.0)
 #endif
 
+#if defined(SMAA_RESEARCH_META_NO_OUTPUT)
+// Research cost probe: no tier target. The weights pass then uses the top tier everywhere
+// (SMAA_RESEARCH_META_CONSTANT), which equals the preset search when the top tier is the preset.
+struct SMAAEdgeOutput {
+    float2 edges : SV_Target0;
+};
+#else
 struct SMAAEdgeOutput {
     float2 edges : SV_Target0;
     float metadata : SV_Target1;
 };
+#endif
 #define SMAA_EDGE_OUTPUT SMAAEdgeOutput
 #define SMAA_EDGE_OUTPUT_SEMANTIC
 
 SMAAEdgeOutput SMAAEncodeEdgeOutput(float2 edges, float localContrast) {
     SMAAEdgeOutput output;
     output.edges = edges;
+    #if !defined(SMAA_RESEARCH_META_NO_OUTPUT)
     output.metadata = localContrast < SMAA_ADAPTIVE_T1? 0.0 :
         (localContrast < SMAA_ADAPTIVE_T2? 0.5 : 1.0);
+    #endif
     return output;
 }
 #else
@@ -1307,7 +1317,11 @@ float4 SMAABlendingWeightCalculationPS(float2 texcoord,
     #define SMAA_ADAPTIVE_DIAG1 (SMAA_MAX_SEARCH_STEPS_DIAG / 2)
     #endif
     float2 e = SMAASamplePoint(edgesTex, texcoord).rg;
+    #if defined(SMAA_RESEARCH_META_CONSTANT)
+    float metadata = 1.0;  // research cost probe: top tier everywhere, tier target not read
+    #else
     float metadata = SMAASamplePoint(metaTex, texcoord).r;
+    #endif
     // Lower tiers never search farther than the preset (top tier) maximum.
     if (metadata < 0.25) {
         maxSearchSteps = min(SMAA_ADAPTIVE_STEPS0, SMAA_MAX_SEARCH_STEPS);

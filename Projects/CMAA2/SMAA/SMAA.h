@@ -108,8 +108,13 @@ struct SMAAAdaptiveTierConfig {
     // x 2 scenes pixel-identical) and skipping it saved 0.6-0.9 us per frame at 1920x1061 (2026-11-17).
     // Turn it on before dumping the whole target: off the edges it keeps values from earlier frames.
     bool clearMeta = false;
+    // Research cost probe of the tier target (spatial 1X only): 0 = normal; 1 = the edge pass still
+    // writes the tier, but the weights pass does not bind or read it and uses the top tier; 2 = no
+    // tier target at all (not written, not bound), top tier everywhere. With the top tier at the
+    // preset maximum all three give the preset's output.
+    int metaProbe = 0;
     bool operator==(const SMAAAdaptiveTierConfig &o) const { return t1 == o.t1 && t2 == o.t2 && steps0 == o.steps0 && diag0 == o.diag0 && steps1 == o.steps1 && diag1 == o.diag1
-        && maxSteps == o.maxSteps && maxDiag == o.maxDiag && countSearch == o.countSearch && presetRelative == o.presetRelative && clearMeta == o.clearMeta; }
+        && maxSteps == o.maxSteps && maxDiag == o.maxDiag && countSearch == o.countSearch && presetRelative == o.presetRelative && clearMeta == o.clearMeta && metaProbe == o.metaProbe; }
     bool operator!=(const SMAAAdaptiveTierConfig &o) const { return !(*this == o); }
 };
 // Edge render target format; Default keeps the original choice (RGBA8 only with an NVIDIA adapter desc).
@@ -379,6 +384,7 @@ class SMAA {
         bool orderDetected = false;
         bool adaptiveSearch = false;
         bool clearMeta = false;
+        int metaProbe = 0;
         DXGI_FORMAT edgeFormat = DXGI_FORMAT_UNKNOWN;
         SMAAPassTimerInterface *passTimers = nullptr;
         RenderTarget *countRT = nullptr;

@@ -1,0 +1,14 @@
+# Tier-target cost probe (MetaProbe column), after the no-clear default (6e87915). Every Adaptive mode
+# searches every edge at the preset maximum, so all must match the preset's Original pixel for pixel.
+# MetaProbe 0: tier written by the edge pass and read by the weights pass (normal path).
+# MetaProbe 1: tier still written (second edge-pass target), weights pass does not bind or read it.
+# MetaProbe 2: no tier target (edge pass writes edges only), weights pass uses the top tier.
+# Columns: name adaptive T1 T2 S0 D0 S1 D1 MaxSteps MaxDiag EdgeFormat Preset TierRule MetaClear MetaProbe.
+O-1X 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 3 0 0 0
+A-U-Max 1 0 0 4 3 8 -1 -1 -1 0 3 0 0 0
+A-U-Max-P1 1 0 0 4 3 8 -1 -1 -1 0 3 0 0 1
+A-U-Max-P2 1 0 0 4 3 8 -1 -1 -1 0 3 0 0 2
+O-High 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 2 0 0 0
+A-H-Max 1 0 0 4 3 8 -1 -1 -1 0 2 0 0 0
+A-H-Max-P1 1 0 0 4 3 8 -1 -1 -1 0 2 0 0 1
+A-H-Max-P2 1 0 0 4 3 8 -1 -1 -1 0 2 0 0 2

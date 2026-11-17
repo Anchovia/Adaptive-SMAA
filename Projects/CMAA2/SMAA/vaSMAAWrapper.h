@@ -77,8 +77,9 @@ namespace VertexAsylum
             bool CountSearch = false;           // diagnostic search-iteration target (research runs)
             int TierRule = 0;                   // 0 = fixed Steps0..Diag1; 1 = preset-relative (1/4, 1/2, preset)
             bool ClearMeta = false;             // true clears the tier target every frame (full-target dumps; SMAAAdaptiveTierConfig::clearMeta)
+            int MetaProbe = 0;                  // research cost probe of the tier target (SMAAAdaptiveTierConfig::metaProbe)
             bool operator==( const AdaptiveResearch & o ) const { return T1 == o.T1 && T2 == o.T2 && Steps0 == o.Steps0 && Diag0 == o.Diag0 && Steps1 == o.Steps1 && Diag1 == o.Diag1 && EdgeFormat == o.EdgeFormat
-                && MaxSteps == o.MaxSteps && MaxDiag == o.MaxDiag && CountSearch == o.CountSearch && TierRule == o.TierRule && ClearMeta == o.ClearMeta; }
+                && MaxSteps == o.MaxSteps && MaxDiag == o.MaxDiag && CountSearch == o.CountSearch && TierRule == o.TierRule && ClearMeta == o.ClearMeta && MetaProbe == o.MetaProbe; }
             bool operator!=( const AdaptiveResearch & o ) const { return !( *this == o ); }
         };
     protected:

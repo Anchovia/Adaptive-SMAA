@@ -167,7 +167,7 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     // Tier sweep values. The shipped defaults add no macro, so their bytecode is unchanged.
     // tierText must outlive the CreateTechnique calls below (they copy the strings).
     std::vector<std::string> tierText;
-    tierText.reserve(9);
+    tierText.reserve(12);  // every add() below must fit, or earlier c_str() pointers move
     auto add = [&](const char *name, const std::string &value) {
         tierText.push_back(value);
         D3D_SHADER_MACRO macro = { name, tierText.back().c_str() };
@@ -176,6 +176,8 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     if (tier.maxSteps >= 0) add("SMAA_RESEARCH_MAX_SEARCH_STEPS", std::to_string(tier.maxSteps));
     if (tier.maxDiag >= 0) add("SMAA_RESEARCH_MAX_SEARCH_STEPS_DIAG", std::to_string(tier.maxDiag));
     if (tier.countSearch) add("SMAA_RESEARCH_COUNT_SEARCH", "1");
+    if (adaptiveSearch && tier.metaProbe >= 1) add("SMAA_RESEARCH_META_CONSTANT", "1");
+    if (adaptiveSearch && tier.metaProbe >= 2) add("SMAA_RESEARCH_META_NO_OUTPUT", "1");
     if (adaptiveSearch) {
         const SMAAAdaptiveTierConfig shipped;
         auto real = [](float v) { char b[32]; snprintf(b, sizeof(b), "%.9g", v); return std::string(b); };
@@ -229,6 +231,7 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     if (adaptiveSearch)
         metaRT = new RenderTarget(device, width, height, DXGI_FORMAT_R8_UNORM);
     clearMeta = tier.clearMeta;
+    metaProbe = tier.metaProbe;
     if (tier.countSearch)
         countRT = new RenderTarget(device, width, height, DXGI_FORMAT_R8_UNORM);
 
@@ -417,7 +420,7 @@ void SMAA::go(ID3D11DeviceContext * context,
     if (passTimers) passTimers->endPass();
     if(selected) {ID3D11ShaderResourceView *none=nullptr;context->PSSetShaderResources(10,1,&none);}
     texturesInterface->SetResource_edgesTex(context, *edgesRT);
-    if (adaptiveSearch)
+    if (adaptiveSearch && metaProbe == 0)  // probes 1 and 2 do not read the tier target
         texturesInterface->SetResource_metaTex(context, *metaRT);
     if (passTimers) passTimers->beginPass("SP_Weights");
     blendingWeightsCalculationPass(context, dsv, mode, subsampleIndex);
@@ -637,7 +640,7 @@ void SMAA::edgesDetectionPass(ID3D11DeviceContext * context, ID3D11DepthStencilV
     // Do it!
     ID3D11RenderTargetView *targets[3] = {*edgesRT};
     UINT count = 1;
-    if (adaptiveSearch) targets[count++] = *metaRT;
+    if (adaptiveSearch && metaProbe < 2) targets[count++] = *metaRT;  // probe 2: no tier target
     if (selected && selected->velocity) targets[count++] = selected->velocity;
     context->OMSetRenderTargets(count, targets, dsv);
     triangle->draw(context);
