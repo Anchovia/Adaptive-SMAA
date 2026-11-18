@@ -716,8 +716,8 @@ struct SMAAEdgeOutput {
 };
 #elif defined(SMAA_ADAPTIVE_TIER_IN_EDGES)
 // Research: the tier rides in the third channel of the edge target (B5G6R5, the same 16 bits per
-// texel as RG8), so there is no second target to write, bind and sample. Edges stay 0 or 1, which
-// 5 and 6 bit UNORM hold exactly.
+// texel as RG8, or RGBA8), so there is no second target to write, bind and sample. Edges stay 0 or 1,
+// which 5 and 6 bit UNORM hold exactly.
 struct SMAAEdgeOutput {
     float3 edges : SV_Target0;
 };
@@ -1329,7 +1329,8 @@ float4 SMAABlendingWeightCalculationPS(float2 texcoord,
     #define SMAA_ADAPTIVE_DIAG1 (SMAA_MAX_SEARCH_STEPS_DIAG / 2)
     #endif
     #if defined(SMAA_ADAPTIVE_TIER_IN_EDGES) && !defined(SMAA_RESEARCH_META_CONSTANT)
-    // Tier from the edge texel itself (B; 0.5 is stored as 16/31 and still selects the middle tier).
+    // Tier from the edge texel itself (B; 0.5 is stored as 16/31 in B5G6R5, 128/255 in RGBA8, and
+    // still selects the middle tier).
     float3 edgesTier = SMAASamplePoint(edgesTex, texcoord).rgb;
     float2 e = edgesTier.rg;
     float metadata = edgesTier.b;

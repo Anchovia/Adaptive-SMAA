@@ -120,7 +120,9 @@ struct SMAAAdaptiveTierConfig {
 // Edge render target format; Default keeps the original choice (RGBA8 only with an NVIDIA adapter desc).
 // B5G6R5Tier (research, Adaptive only): B5G6R5 edges, same 16 bits per texel as RG8, with the search
 // tier in the third channel instead of the separate R8 tier target (SMAA_ADAPTIVE_TIER_IN_EDGES).
-enum class SMAAEdgeFormat { Default, RG8, RGBA8, B5G6R5Tier };
+// The per-frame clear of a B5G6R5 target cost about 12.4 us at 1920x1061 (no fast clear, 2026-11-18).
+// RGBA8Tier: the same shaders with RGBA8 edges (alpha unused).
+enum class SMAAEdgeFormat { Default, RG8, RGBA8, B5G6R5Tier, RGBA8Tier };
 // Optional GPU timers around the three SMAA passes (tier-validation Profile phase only).
 class SMAAPassTimerInterface {
 public:

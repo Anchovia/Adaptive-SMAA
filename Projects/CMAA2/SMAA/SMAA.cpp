@@ -178,13 +178,15 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     if (tier.countSearch) add("SMAA_RESEARCH_COUNT_SEARCH", "1");
     if (adaptiveSearch && tier.metaProbe >= 1) add("SMAA_RESEARCH_META_CONSTANT", "1");
     if (adaptiveSearch && tier.metaProbe >= 2) add("SMAA_RESEARCH_META_NO_OUTPUT", "1");
-    // Research: the tier rides in the edge target (B5G6R5), so no R8 tier target is made below.
-    const bool tierInEdges = adaptiveSearch && edgeFormatOverride == SMAAEdgeFormat::B5G6R5Tier;
-    if (edgeFormatOverride == SMAAEdgeFormat::B5G6R5Tier) {
+    // Research: the tier rides in the edge target (B5G6R5 or RGBA8), so no R8 tier target is made below.
+    const bool tierInEdgesRequested = edgeFormatOverride == SMAAEdgeFormat::B5G6R5Tier || edgeFormatOverride == SMAAEdgeFormat::RGBA8Tier;
+    const bool tierInEdges = adaptiveSearch && tierInEdgesRequested;
+    if (tierInEdgesRequested) {
+        const DXGI_FORMAT tierFormat = edgeFormatOverride == SMAAEdgeFormat::B5G6R5Tier ? DXGI_FORMAT_B5G6R5_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
         UINT support = 0;
         const UINT need = D3D11_FORMAT_SUPPORT_TEXTURE2D | D3D11_FORMAT_SUPPORT_RENDER_TARGET | D3D11_FORMAT_SUPPORT_SHADER_SAMPLE;
-        if (!adaptiveSearch || tier.metaProbe != 0 || FAILED(device->CheckFormatSupport(DXGI_FORMAT_B5G6R5_UNORM, &support)) || (support & need) != need)
-            throw logic_error("SMAA: the B5G6R5 tier-in-edges target needs Adaptive search, MetaProbe 0 and B5G6R5 render/sample support");
+        if (!adaptiveSearch || tier.metaProbe != 0 || FAILED(device->CheckFormatSupport(tierFormat, &support)) || (support & need) != need)
+            throw logic_error("SMAA: the tier-in-edges target needs Adaptive search, MetaProbe 0 and render/sample support");
         add("SMAA_ADAPTIVE_TIER_IN_EDGES", "1");
     }
     if (adaptiveSearch) {
@@ -236,7 +238,7 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     DXGI_FORMAT format = (isNVIDIACard && !adaptiveSearch)? DXGI_FORMAT_R8G8B8A8_UNORM : DXGI_FORMAT_R8G8_UNORM;
     if (edgeFormatOverride == SMAAEdgeFormat::RG8) format = DXGI_FORMAT_R8G8_UNORM;
     else if (edgeFormatOverride == SMAAEdgeFormat::RGBA8) format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    else if (tierInEdges) format = DXGI_FORMAT_B5G6R5_UNORM;
+    else if (tierInEdges) format = edgeFormatOverride == SMAAEdgeFormat::B5G6R5Tier ? DXGI_FORMAT_B5G6R5_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
     edgeFormat = format;
     if (adaptiveSearch && !tierInEdges)
         metaRT = new RenderTarget(device, width, height, DXGI_FORMAT_R8_UNORM);

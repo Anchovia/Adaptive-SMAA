@@ -21,7 +21,8 @@
 // 2026-11-17; Diagnostic and Sample always clear because they dump the whole target; MetaProbe 0
 // normal, 1 tier written but not read, 2 no tier target: SMAAAdaptiveTierConfig::metaProbe, Adaptive
 // timing/capture only). EdgeFormat 0 default, 1 RG8, 2 RGBA8, 3 B5G6R5 edges with the tier in the third
-// channel and no R8 tier target (SMAAEdgeFormat::B5G6R5Tier; Adaptive, MetaProbe 0, timing/capture only).
+// channel and no R8 tier target (SMAAEdgeFormat::B5G6R5Tier; Adaptive, MetaProbe 0, timing/capture only),
+// 4 the same with RGBA8 edges (SMAAEdgeFormat::RGBA8Tier).
 class BenchItemAdaptiveTierValidation : public AutoBenchToolWorkItem {
 public:
     enum class Phase {Capture, Diagnostic, Smoke, Benchmark, Profile, Sample};
@@ -100,8 +101,8 @@ public:
                     if(m.preset<vaSMAAWrapper::PRESET_LOW||m.preset>vaSMAAWrapper::PRESET_ULTRA||m.research.TierRule<0||m.research.TierRule>1
                         ||(m.research.TierRule!=0&&!m.adaptive)||metaClear<0||metaClear>1||(metaClearGiven&&!metaClear&&(m_phase==Phase::Diagnostic||m_phase==Phase::Sample))
                         ||metaProbe<0||metaProbe>2||(metaProbe&&(!m.adaptive||m_phase==Phase::Diagnostic||m_phase==Phase::Sample))
-                        ||m.research.EdgeFormat<0||m.research.EdgeFormat>3
-                        ||(m.research.EdgeFormat==3&&(!m.adaptive||metaProbe||m_phase==Phase::Diagnostic||m_phase==Phase::Sample))
+                        ||m.research.EdgeFormat<0||m.research.EdgeFormat>4
+                        ||(m.research.EdgeFormat>=3&&(!m.adaptive||metaProbe||m_phase==Phase::Diagnostic||m_phase==Phase::Sample))
                         ||(l>>extra)){m_modes.clear();return;}
                     m_modes.push_back(m);
                 }
@@ -145,7 +146,7 @@ public:
                 "Profile: as Benchmark plus GPU pass timers SP_Edge/SP_Weights/SP_Blend.\r\n",
                 "Sample: diagnostic search-iteration counter shader; PNG and count on every 10th frame, weights for the first three modes, edges/meta/luma for the first mode; 60 warmup.\r\n"};
             tool.ReportAddText(phases[int(m_phase)]);
-            tool.ReportAddText("mode columns: mode,name,adaptive,T1,T2,Steps0,Diag0,Steps1,Diag1(-1=half of max),MaxSteps,MaxDiag(-1=preset),EdgeFormat(0 default,1 RG8,2 RGBA8,3 B5G6R5 with the tier in B; Adaptive only),Preset(0 Low..3 Ultra),TierRule(0 fixed,1 preset-relative),MetaClear(0 default no per-frame tier-target clear,1 cleared; Adaptive only),MetaProbe(0 normal,1 tier written not read,2 no tier target)\r\n");
+            tool.ReportAddText("mode columns: mode,name,adaptive,T1,T2,Steps0,Diag0,Steps1,Diag1(-1=half of max),MaxSteps,MaxDiag(-1=preset),EdgeFormat(0 default,1 RG8,2 RGBA8,3 B5G6R5 with the tier in B,4 RGBA8 with the tier in B; Adaptive only),Preset(0 Low..3 Ultra),TierRule(0 fixed,1 preset-relative),MetaClear(0 default no per-frame tier-target clear,1 cleared; Adaptive only),MetaProbe(0 normal,1 tier written not read,2 no tier target)\r\n");
             for(const auto& m:m_modes)tool.ReportAddRowValues({"mode",Describe(m)});
             tool.ReportAddText("timing columns: type,mode,run,metric,samples,mean_ms,median_ms,p95_ms,p99_ms,stddev_ms,slowest_one_percent_equivalent_fps\r\n");
             tool.ReportAddText("metric@still: timeline phases 0-60 and 181-239; metric@moving: phases 61-180.\r\n");

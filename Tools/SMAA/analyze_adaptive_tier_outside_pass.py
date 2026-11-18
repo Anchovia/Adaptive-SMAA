@@ -2,8 +2,9 @@
 
 For every repeat of a Profile report, outside = SMAA - (SP_Edge + SP_Weights + SP_Blend). Each
 Adaptive mode is paired with the same preset's Original in the same repeat; a mode named <twin>-NC
-(per-frame tier-target clear skipped) is also paired with its cleared twin, and a tier-target probe
-<base>-P1 / <base>-P2 (MetaProbe column) with <base> / <base>-P1. The table gives the
+(per-frame tier-target clear skipped) is also paired with its cleared twin, a tier-target probe
+<base>-P1 / <base>-P2 (MetaProbe column) with <base> / <base>-P1, and <twin>-E3 / <twin>-E4 (tier in the
+B5G6R5 / RGBA8 edge target, EdgeFormat 3 / 4) with its RG8 twin. The table gives the
 paired mean and a Student-t 95% half-width over the repeats for SMAA, each pass and outside.
 Input is the analyze_adaptive_tier_timing.py JSON (absolute.<mode>.<metric>.runs).
 
@@ -30,6 +31,7 @@ def main():
         pairs += [(m, m[:-3]) for m in A if m.endswith('-NC') and m[:-3] in A]
         pairs += [(m, m[:-3]) for m in A if m.endswith('-P1') and m[:-3] in A]
         pairs += [(m, m[:-1] + '1') for m in A if m.endswith('-P2') and m[:-1] + '1' in A]
+        pairs += [(m, m[:-3]) for m in A if m[-3:] in ('-E3', '-E4') and m[:-3] in A]
         pairs += [(o, 'O-1X') for o in ('O-High',) if o in A]
         rows = {}
         print('==', e['scene'], {o: round(statistics.mean(runs(o, 'outside')) * 1000, 3) for o in ORIGINAL.values() if o in A}, 'us outside (Original)')
