@@ -67,7 +67,7 @@ namespace VertexAsylum
         // Adaptive tier research parameters (experiment/adaptive-tier-validation). The defaults are
         // the shipped tiers (finalDelta < T1: 4/3 steps, < T2: 8/half, else Ultra); Diag1 < 0 means
         // SMAA_MAX_SEARCH_STEPS_DIAG / 2. EdgeFormat 0 keeps the original choice, 1 = RG8, 2 = RGBA8
-        // (applies to Original and Adaptive). Tier values only matter with Adaptive search.
+        // (applies to Original and Adaptive), 3 = B5G6R5 with the tier in the third channel (Adaptive only). Tier values only matter with Adaptive search.
         struct AdaptiveResearch
         {
             float T1 = 0.1f, T2 = 1.0f / 3.0f;

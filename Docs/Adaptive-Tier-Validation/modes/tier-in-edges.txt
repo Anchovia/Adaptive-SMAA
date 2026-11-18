@@ -1,0 +1,26 @@
+# Tier in the edge target (EdgeFormat 3): B5G6R5 edges, the same 16 bits per texel as RG8, with the
+# search tier in the third channel instead of the separate R8 tier target. One target written in the
+# edge pass, nothing extra bound for the weights pass, one own-pixel fetch for edges and tier.
+# Every -E3 mode must equal its RG8 twin pixel for pixel, and A-*-Max(-E3) the preset's Original.
+# Per preset: the Original, A-*-Max and the 1% tiers (limit1.txt), each Adaptive mode also with -E3.
+# Columns: name adaptive T1 T2 S0 D0 S1 D1 MaxSteps MaxDiag EdgeFormat Preset TierRule (MetaClear default 0).
+O-1X 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 3 0
+A-U-Max 1 0 0 4 3 8 -1 -1 -1 0 3 0
+A-U-Max-E3 1 0 0 4 3 8 -1 -1 -1 3 3 0
+A-U-T3-1p 1 0.0764705882 0.201960784 3 16 8 16 20 -1 0 3 0
+A-U-T3-1p-E3 1 0.0764705882 0.201960784 3 16 8 16 20 -1 3 3 0
+O-High 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 2 0
+A-H-Max 1 0 0 4 3 8 -1 -1 -1 0 2 0
+A-H-Max-E3 1 0 0 4 3 8 -1 -1 -1 3 2 0
+A-H-T3-1p 1 0.123529412 0.201960784 2 8 6 8 12 -1 0 2 0
+A-H-T3-1p-E3 1 0.123529412 0.201960784 2 8 6 8 12 -1 3 2 0
+O-Medium 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 1 0
+A-M-Max 1 0 0 4 3 8 -1 -1 -1 0 1 0
+A-M-Max-E3 1 0 0 4 3 8 -1 -1 -1 3 1 0
+A-M-T3-1p 1 0.150980392 0.3 3 8 6 8 -1 -1 0 1 0
+A-M-T3-1p-E3 1 0.150980392 0.3 3 8 6 8 -1 -1 3 1 0
+O-Low 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 0 0
+A-L-Max 1 0 0 4 3 8 -1 -1 -1 0 0 0
+A-L-Max-E3 1 0 0 4 3 8 -1 -1 -1 3 0 0
+A-L-T3-1p 1 0.201960784 0.249019608 2 8 3 8 -1 -1 0 0 0
+A-L-T3-1p-E3 1 0.201960784 0.249019608 2 8 3 8 -1 -1 3 0 0

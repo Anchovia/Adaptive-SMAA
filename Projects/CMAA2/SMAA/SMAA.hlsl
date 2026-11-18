@@ -714,6 +714,13 @@ void SMAANeighborhoodBlendingVS(float2 texcoord,
 struct SMAAEdgeOutput {
     float2 edges : SV_Target0;
 };
+#elif defined(SMAA_ADAPTIVE_TIER_IN_EDGES)
+// Research: the tier rides in the third channel of the edge target (B5G6R5, the same 16 bits per
+// texel as RG8), so there is no second target to write, bind and sample. Edges stay 0 or 1, which
+// 5 and 6 bit UNORM hold exactly.
+struct SMAAEdgeOutput {
+    float3 edges : SV_Target0;
+};
 #else
 struct SMAAEdgeOutput {
     float2 edges : SV_Target0;
@@ -725,10 +732,15 @@ struct SMAAEdgeOutput {
 
 SMAAEdgeOutput SMAAEncodeEdgeOutput(float2 edges, float localContrast) {
     SMAAEdgeOutput output;
+    #if defined(SMAA_ADAPTIVE_TIER_IN_EDGES) && !defined(SMAA_RESEARCH_META_NO_OUTPUT)
+    output.edges = float3(edges, localContrast < SMAA_ADAPTIVE_T1? 0.0 :
+        (localContrast < SMAA_ADAPTIVE_T2? 0.5 : 1.0));
+    #else
     output.edges = edges;
     #if !defined(SMAA_RESEARCH_META_NO_OUTPUT)
     output.metadata = localContrast < SMAA_ADAPTIVE_T1? 0.0 :
         (localContrast < SMAA_ADAPTIVE_T2? 0.5 : 1.0);
+    #endif
     #endif
     return output;
 }
@@ -1316,11 +1328,18 @@ float4 SMAABlendingWeightCalculationPS(float2 texcoord,
     #ifndef SMAA_ADAPTIVE_DIAG1
     #define SMAA_ADAPTIVE_DIAG1 (SMAA_MAX_SEARCH_STEPS_DIAG / 2)
     #endif
+    #if defined(SMAA_ADAPTIVE_TIER_IN_EDGES) && !defined(SMAA_RESEARCH_META_CONSTANT)
+    // Tier from the edge texel itself (B; 0.5 is stored as 16/31 and still selects the middle tier).
+    float3 edgesTier = SMAASamplePoint(edgesTex, texcoord).rgb;
+    float2 e = edgesTier.rg;
+    float metadata = edgesTier.b;
+    #else
     float2 e = SMAASamplePoint(edgesTex, texcoord).rg;
     #if defined(SMAA_RESEARCH_META_CONSTANT)
     float metadata = 1.0;  // research cost probe: top tier everywhere, tier target not read
     #else
     float metadata = SMAASamplePoint(metaTex, texcoord).r;
+    #endif
     #endif
     // Lower tiers never search farther than the preset (top tier) maximum.
     if (metadata < 0.25) {

@@ -9,8 +9,12 @@
 #undef discard
 #include "CatmullRomHistory5Tap.hlsli"
 
-// Adaptive SMAA adds the search tier as a second edge-pass target.
-#if defined(SMAA_ADAPTIVE_SEARCH)
+// Adaptive SMAA adds the search tier as a second edge-pass target (or, with the research option
+// SMAA_ADAPTIVE_TIER_IN_EDGES, as the third channel of the edge target).
+#if defined(SMAA_ADAPTIVE_SEARCH) && defined(SMAA_ADAPTIVE_TIER_IN_EDGES)
+#define EDGES_OF(output) (output).edges.rg
+#define VELOCITY_TARGET SV_TARGET1
+#elif defined(SMAA_ADAPTIVE_SEARCH)
 #define EDGES_OF(output) (output).edges
 #define VELOCITY_TARGET SV_TARGET2
 #else

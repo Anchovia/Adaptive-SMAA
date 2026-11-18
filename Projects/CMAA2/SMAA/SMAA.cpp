@@ -178,6 +178,15 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     if (tier.countSearch) add("SMAA_RESEARCH_COUNT_SEARCH", "1");
     if (adaptiveSearch && tier.metaProbe >= 1) add("SMAA_RESEARCH_META_CONSTANT", "1");
     if (adaptiveSearch && tier.metaProbe >= 2) add("SMAA_RESEARCH_META_NO_OUTPUT", "1");
+    // Research: the tier rides in the edge target (B5G6R5), so no R8 tier target is made below.
+    const bool tierInEdges = adaptiveSearch && edgeFormatOverride == SMAAEdgeFormat::B5G6R5Tier;
+    if (edgeFormatOverride == SMAAEdgeFormat::B5G6R5Tier) {
+        UINT support = 0;
+        const UINT need = D3D11_FORMAT_SUPPORT_TEXTURE2D | D3D11_FORMAT_SUPPORT_RENDER_TARGET | D3D11_FORMAT_SUPPORT_SHADER_SAMPLE;
+        if (!adaptiveSearch || tier.metaProbe != 0 || FAILED(device->CheckFormatSupport(DXGI_FORMAT_B5G6R5_UNORM, &support)) || (support & need) != need)
+            throw logic_error("SMAA: the B5G6R5 tier-in-edges target needs Adaptive search, MetaProbe 0 and B5G6R5 render/sample support");
+        add("SMAA_ADAPTIVE_TIER_IN_EDGES", "1");
+    }
     if (adaptiveSearch) {
         const SMAAAdaptiveTierConfig shipped;
         auto real = [](float v) { char b[32]; snprintf(b, sizeof(b), "%.9g", v); return std::string(b); };
@@ -227,8 +236,9 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     DXGI_FORMAT format = (isNVIDIACard && !adaptiveSearch)? DXGI_FORMAT_R8G8B8A8_UNORM : DXGI_FORMAT_R8G8_UNORM;
     if (edgeFormatOverride == SMAAEdgeFormat::RG8) format = DXGI_FORMAT_R8G8_UNORM;
     else if (edgeFormatOverride == SMAAEdgeFormat::RGBA8) format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    else if (tierInEdges) format = DXGI_FORMAT_B5G6R5_UNORM;
     edgeFormat = format;
-    if (adaptiveSearch)
+    if (adaptiveSearch && !tierInEdges)
         metaRT = new RenderTarget(device, width, height, DXGI_FORMAT_R8_UNORM);
     clearMeta = tier.clearMeta;
     metaProbe = tier.metaProbe;
@@ -369,7 +379,7 @@ void SMAA::go(ID3D11DeviceContext * context,
     float clearColor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
     context->ClearRenderTargetView(*edgesRT, clearColor);
     context->ClearRenderTargetView(*blendRT, clearColor);
-    if (adaptiveSearch && clearMeta)  // see SMAAAdaptiveTierConfig::clearMeta
+    if (metaRT && clearMeta)  // see SMAAAdaptiveTierConfig::clearMeta
         context->ClearRenderTargetView(*metaRT, clearColor);
     if (countRT)
         context->ClearRenderTargetView(*countRT, clearColor);
@@ -420,7 +430,7 @@ void SMAA::go(ID3D11DeviceContext * context,
     if (passTimers) passTimers->endPass();
     if(selected) {ID3D11ShaderResourceView *none=nullptr;context->PSSetShaderResources(10,1,&none);}
     texturesInterface->SetResource_edgesTex(context, *edgesRT);
-    if (adaptiveSearch && metaProbe == 0)  // probes 1 and 2 do not read the tier target
+    if (metaRT && metaProbe == 0)  // probes 1 and 2 do not read the tier target (none with the tier in the edges)
         texturesInterface->SetResource_metaTex(context, *metaRT);
     if (passTimers) passTimers->beginPass("SP_Weights");
     blendingWeightsCalculationPass(context, dsv, mode, subsampleIndex);
@@ -640,7 +650,7 @@ void SMAA::edgesDetectionPass(ID3D11DeviceContext * context, ID3D11DepthStencilV
     // Do it!
     ID3D11RenderTargetView *targets[3] = {*edgesRT};
     UINT count = 1;
-    if (adaptiveSearch && metaProbe < 2) targets[count++] = *metaRT;  // probe 2: no tier target
+    if (metaRT && metaProbe < 2) targets[count++] = *metaRT;  // probe 2 and tier-in-edges: no tier target
     if (selected && selected->velocity) targets[count++] = selected->velocity;
     context->OMSetRenderTargets(count, targets, dsv);
     triangle->draw(context);
