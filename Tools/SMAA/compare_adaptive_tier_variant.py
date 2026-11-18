@@ -5,7 +5,8 @@ frames, every A-*-Max mode (with or without the suffix) must equal the same pres
 every mode without the suffix that also exists in an earlier capture must equal it (same shaders,
 rebuilt executable). Same logic as compare_adaptive_tier_metaclear.py with the suffix as an argument.
 
-usage: compare_adaptive_tier_variant.py <scene> <capture run dir> <earlier run dir> <out json> [--suffix -E3]
+usage: compare_adaptive_tier_variant.py <scene> <capture run dir> <earlier run dir> <out json> [--suffix=-E3]
+(write --suffix=-E4 with '=': argparse reads a separate '-E4' as an option)
 """
 import argparse, json, sys
 from pathlib import Path
