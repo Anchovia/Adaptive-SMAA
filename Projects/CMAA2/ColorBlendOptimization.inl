@@ -7,6 +7,8 @@
 // (no-reprojection ablations O/A-T2X and O/A-ET2X). Case 19 exists only with reprojection.
 // Every Adaptive mode also runs with the data-derived Ultra tiers (experiment/adaptive-tier-validation)
 // beside the shipped tiers, in the same process: +Tier05 (0.5% per finalDelta band) and +Tier1p (1%).
+// +Tier1pRGBA8 (experiment/adaptive-tier-cost-reduction) runs the 1% tiers with the tier in an RGBA8 edge
+// target instead of the separate R8 tier target (EdgeFormat 4); its output must equal +Tier1p.
 //   Capture:   RGB PNG for every frame of every mode (no diagnostics).
 //   ReferenceCapture: supersample spatial reference proxy on the same 240-frame timeline.
 //   Smoke/Benchmark: GPU timing, PNG/query/readback/pass timers Off.
@@ -16,7 +18,7 @@ public:
 private:
     using Route=vaSMAAWrapper::TemporalRoute;
     using Research=vaSMAAWrapper::AdaptiveResearch;
-    enum class Tiers {Shipped, Tier05, Tier1p};
+    enum class Tiers {Shipped, Tier05, Tier1p, Tier1pRGBA8};
     struct Mode {const char *name; Route route; bool adaptive; bool reprojection=true; Tiers tiers=Tiers::Shipped;};
     // Shipped tiers: finalDelta < 0.1: 4/3 steps, < 1/3: 8/8, else Ultra 32/16. Data-derived Ultra tiers
     // (Docs/Adaptive-Tier-Validation), bounds 19.5/255 and 51.5/255, diagonal 16 in every tier:
@@ -25,7 +27,8 @@ private:
         Research r;
         if(c.tiers!=Tiers::Shipped){r.T1=0.0764705882f;r.T2=0.201960784f;r.Diag0=16;r.Diag1=16;}
         if(c.tiers==Tiers::Tier05){r.Steps0=5;r.Steps1=12;r.MaxSteps=24;}
-        if(c.tiers==Tiers::Tier1p){r.Steps0=3;r.Steps1=8;r.MaxSteps=20;}
+        if(c.tiers==Tiers::Tier1p||c.tiers==Tiers::Tier1pRGBA8){r.Steps0=3;r.Steps1=8;r.MaxSteps=20;}
+        if(c.tiers==Tiers::Tier1pRGBA8)r.EdgeFormat=4;  // SMAAEdgeFormat::RGBA8Tier
         return r;
     }
     std::vector<Mode> m_modes;
@@ -90,6 +93,9 @@ public:
         m_modes.push_back({"A-T2X-R+Tier1p",Route::NativeT2XR,true,true,Tiers::Tier1p});
         m_modes.push_back({"A-ABL-ET2X-R-PreviousRawEdge-CatmullRomRGB-Fixed080-EncodedGamma2Blend+OPT-NeighborhoodNoDepth+PresentHistory+NoVelocityAlpha+Tier1p",Route::Selected,true,true,Tiers::Tier1p});
         m_modes.push_back({"A-ABL-ET2X-R-PreviousRawEdge-CatmullRomRGB-Fixed080-EncodedGamma2Blend+OPT-NeighborhoodNoDepth+PresentHistory+NoVelocityAlpha+VelocityInEdge+Tier1p",Route::SelectedVelocityInEdge,true,true,Tiers::Tier1p});
+        m_modes.push_back({"A-T2X-R+Tier1pRGBA8",Route::NativeT2XR,true,true,Tiers::Tier1pRGBA8});
+        m_modes.push_back({"A-ABL-ET2X-R-PreviousRawEdge-CatmullRomRGB-Fixed080-EncodedGamma2Blend+OPT-NeighborhoodNoDepth+PresentHistory+NoVelocityAlpha+Tier1pRGBA8",Route::Selected,true,true,Tiers::Tier1pRGBA8});
+        m_modes.push_back({"A-ABL-ET2X-R-PreviousRawEdge-CatmullRomRGB-Fixed080-EncodedGamma2Blend+OPT-NeighborhoodNoDepth+PresentHistory+NoVelocityAlpha+VelocityInEdge+Tier1pRGBA8",Route::SelectedVelocityInEdge,true,true,Tiers::Tier1pRGBA8});
         // Reprojection Off: same-pixel history and previous edges, no camera velocity pass.
         m_modes.push_back({"O-T2X",Route::NativeT2XR,false,false});
         m_modes.push_back({"ABL-ET2X-PreviousRawEdge-CatmullRomRGB-Fixed080-EncodedGamma2Blend+OPT-NeighborhoodNoDepth+PresentHistory+NoVelocityAlpha",Route::Selected,false,false});
@@ -99,6 +105,8 @@ public:
         m_modes.push_back({"A-ABL-ET2X-PreviousRawEdge-CatmullRomRGB-Fixed080-EncodedGamma2Blend+OPT-NeighborhoodNoDepth+PresentHistory+NoVelocityAlpha+Tier05",Route::Selected,true,false,Tiers::Tier05});
         m_modes.push_back({"A-T2X+Tier1p",Route::NativeT2XR,true,false,Tiers::Tier1p});
         m_modes.push_back({"A-ABL-ET2X-PreviousRawEdge-CatmullRomRGB-Fixed080-EncodedGamma2Blend+OPT-NeighborhoodNoDepth+PresentHistory+NoVelocityAlpha+Tier1p",Route::Selected,true,false,Tiers::Tier1p});
+        m_modes.push_back({"A-T2X+Tier1pRGBA8",Route::NativeT2XR,true,false,Tiers::Tier1pRGBA8});
+        m_modes.push_back({"A-ABL-ET2X-PreviousRawEdge-CatmullRomRGB-Fixed080-EncodedGamma2Blend+OPT-NeighborhoodNoDepth+PresentHistory+NoVelocityAlpha+Tier1pRGBA8",Route::Selected,true,false,Tiers::Tier1pRGBA8});
     }
     void Tick(AutoBenchTool& tool,float) override {
         const double now=m_parent.GetApplication().GetTimeFromStart();
@@ -113,7 +121,7 @@ public:
             tool.ReportAddRowValues({"presentation_timeline","240","60","120","60","60fps","2.0"});
             tool.ReportAddText("Selected-temporal harness: native T2X, selected route and case19 with reprojection, native T2X and selected route without it; each Original and Adaptive.\r\n");
             tool.ReportAddText(std::string("Scene: ")+(m_minecraft?"minecraft":"bistro")+"\r\nUltra; fixed60; still60/move120/still60 from play time 2.0; native paired pattern On; case17 pattern Off; -R modes camera/depth reprojection only, other modes same-pixel history.\r\n");
-            tool.ReportAddText("Adaptive tiers: shipped (finalDelta 0.1 / 0.333: 4/3, 8/8, 32/16); data-derived Ultra 19.5/255, 51.5/255: +Tier05 5/16, 12/16, 24/16; +Tier1p 3/16, 8/16, 20/16. No per-frame tier-target clear.\r\n");
+            tool.ReportAddText("Adaptive tiers: shipped (finalDelta 0.1 / 0.333: 4/3, 8/8, 32/16); data-derived Ultra 19.5/255, 51.5/255: +Tier05 5/16, 12/16, 24/16; +Tier1p 3/16, 8/16, 20/16; +Tier1pRGBA8 the same with the tier in an RGBA8 edge target. No per-frame tier-target clear.\r\n");
             static const char *phases[]={"Capture: RGB PNG every frame; production shaders only; no diagnostics.\r\n",
                 "Smoke: PNG/query/readback Off; 30s precondition; 300 warmup; 240 frames x 1.\r\n",
                 "Benchmark: PNG/query/readback Off; 30s precondition; 300 warmup; 4800 frames x 6 alternating repeats. History reset at each 240-frame loop.\r\n",
@@ -170,6 +178,8 @@ public:
             ok=m_parent.Settings().CurrentAAOption==(c.reprojection?CMAA2Sample::AAType::SMAA_T2x_Reprojected:CMAA2Sample::AAType::SMAA_T2x)&&s->GetTemporalModeEnabled()&&s->GetTemporalReprojectionEnabled()==c.reprojection;
             ok=ok&&s->IsTemporalRoute(c.route,c.adaptive,c.reprojection);
             ok=ok&&s->IsAdaptiveResearchApplied()&&s->GetAdaptiveResearch()==ResearchFor(c);
+            // Edge target actually in use: R8G8B8A8 (28) with the tier in it, else R8G8 (49).
+            ok=ok&&s->GetEdgeFormatInUse()==(c.tiers==Tiers::Tier1pRGBA8?28:49);
             ok=ok&&((s->GetPresentedOutputOverride()!=nullptr)==(c.route!=Route::NativeT2XR));
             ok=ok&&(c.route!=Route::NativeT2XR?(jitter.x==0&&jitter.y==0):(abs(jitter.x)==.25f&&abs(jitter.y)==.25f));
         }

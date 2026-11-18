@@ -8,6 +8,8 @@ frames) and reports
               against the 2026-11-17 case capture (c24-cases) every shared mode must be identical.
   tier05      every +Tier05 mode against its shipped-tier twin and against the Original twin
   tier1p      every +Tier1p mode against the same two twins and against its +Tier05 twin
+  tier1p_rgba8 every +Tier1pRGBA8 mode (1% tiers with the tier in an RGBA8 edge target) against the
+              same twins and against its +Tier1p twin, which it must equal pixel for pixel
               (same route and reprojection): output pixels with any channel changed by more than
               8/255 per frame, also divided by the scene's mean SMAA 1X Ultra edge count (52,545
               Bistro, 346,768 Minecraft, from the tier curves; temporal frames differ, so this is a
@@ -27,7 +29,7 @@ from analyze_adaptive_tier_preset_shares import decode_rgb, READ_RETRIES  # noqa
 EDGES = {'bistro': 52545, 'minecraft': 346768}
 ROIS = {'bistro': ('thin-chair', (1230, 582, 1358, 670)), 'minecraft': ('thin-seam', (956, 524, 1020, 620))}
 CHANGE = 8
-TIERS = {'+Tier05': 'tier05', '+Tier1p': 'tier1p'}
+TIERS = {'+Tier05': 'tier05', '+Tier1p': 'tier1p', '+Tier1pRGBA8': 'tier1p_rgba8'}
 
 
 def phase(f):
@@ -47,7 +49,7 @@ def main():
     twin = {m: m[:-len(suffix[m])] for m in tier}
     orig = {m: twin[m][2:] if twin[m][2:] in base else 'O-' + twin[m][2:] for m in tier}   # A-ABL-x -> ABL-x, A-T2X -> O-T2X
     refs = {m: [('vs_shipped', twin[m]), ('vs_original', orig[m])] + ([('vs_tier05', twin[m] + '+Tier05')] if suffix[m] != '+Tier05' else [])
-            for m in tier}
+            + ([('vs_tier1p', twin[m] + '+Tier1p')] if suffix[m] == '+Tier1pRGBA8' else []) for m in tier}
     for m in tier:
         assert all(o in modes for _, o in refs[m]), m
     shared = [m for m in modes if (prev / m).is_dir()]
@@ -55,6 +57,7 @@ def main():
     phases = ('moving', 'transition', 'settled')
     reg = {m: dict(identical=0, changed_px=0, max_diff=0) for m in shared}
     chg = {m: {k: {p: 0 for p in phases + ('all',)} for k, _ in refs[m]} for m in tier}
+    exact = {m: {k: dict(identical_frames=0, max_diff=0) for k, _ in refs[m]} for m in tier}
     nph = {p: 0 for p in phases + ('all',)}
     err = {m: {p: [] for p in phases} for m in modes}
     mse = {m: {p: [] for p in phases} for m in modes}
@@ -72,7 +75,9 @@ def main():
             reg[m]['identical'] += int(d.max() == 0); reg[m]['changed_px'] += int((d > CHANGE).sum()); reg[m]['max_diff'] = max(reg[m]['max_diff'], int(d.max()))
         for m in tier:
             for k, o in refs[m]:
-                c = int((np.abs(img[m] - img[o]).max(axis=2) > CHANGE).sum())
+                d = np.abs(img[m] - img[o]).max(axis=2)
+                exact[m][k]['identical_frames'] += int(d.max() == 0); exact[m][k]['max_diff'] = max(exact[m][k]['max_diff'], int(d.max()))
+                c = int((d > CHANGE).sum())
                 chg[m][k]['all'] += c
                 if ph:
                     chg[m][k][ph] += c
@@ -90,7 +95,7 @@ def main():
         r = reg[m]; res['regression'][m] = dict(identical_frames=r['identical'], changed_px_per_frame=r['changed_px'] / 240, max_diff=r['max_diff'])
     for m in tier:
         res[TIERS[suffix[m]]][m] = {k: {p: dict(px_per_frame=v / nph[p], edge_scale_share=v / nph[p] / EDGES[scene]) for p, v in chg[m][k].items()}
-                                    for k in chg[m]} | dict(shipped_twin=twin[m], original_twin=orig[m])
+                                    for k in chg[m]} | dict(shipped_twin=twin[m], original_twin=orig[m], exact=exact[m])
     for m in modes:
         res['reference_error'][m] = {p: dict(rgb_mae=float(np.mean(err[m][p])),
                                              psnr=float(np.mean([10 * math.log10(255 ** 2 / max(v, 1e-9)) for v in mse[m][p]]))) for p in phases}
@@ -104,7 +109,8 @@ def main():
         print(f'{x} changed px per frame (edge-scale share) moving / transition / settled:')
         for m, r in res[TIERS[x]].items():
             for k, _ in refs[m]:
-                print(f"  {m[-60:]:60} {k:11} " + '  '.join(f"{r[k][p]['px_per_frame']:8.1f} ({r[k][p]['edge_scale_share']*100:.3f}%)" for p in phases))
+                print(f"  {m[-60:]:60} {k:11} " + '  '.join(f"{r[k][p]['px_per_frame']:8.1f} ({r[k][p]['edge_scale_share']*100:.3f}%)" for p in phases)
+                      + f"  identical {r['exact'][k]['identical_frames']}/240 max {r['exact'][k]['max_diff']}")
     print('reference RGB MAE (PSNR) moving / transition / settled, ROI moving MAE:')
     for m, r in res['reference_error'].items():
         print(f"  {m[:60]:60} " + ' '.join(f"{r[p]['rgb_mae']:.4f} ({r[p]['psnr']:.3f})" for p in phases) + f"  roi {r['roi_moving_rgb_mae']:.4f}")
