@@ -1,5 +1,24 @@
 # Adaptive SMAA 단계 구분의 근거 측정
 
+## 브랜치 목록
+
+이 연구는 네 브랜치에 나뉘어 있다. 끝 커밋은 문서를 더할 때마다 바뀌므로 갈라진 커밋과 핵심 커밋만 적었다. 네 브랜치 모두 push하지 않았다.
+
+| 브랜치 | 갈라진 커밋 | 담긴 작업 | 결과 | 핵심 커밋 |
+|---|---|---|---|---|
+| `experiment/adaptive-tier-validation` | db30281 (`experiment/selected-temporal-reprojection-off`) | 대비 단계를 데이터로 다시 정하기(0.5%, 1% 한도), 탐색 끝 좌표 수정, 단계 값 지우기 기본값 끄기, 고정 비용 진단, 대각 탐색 조사, 0.5% Ultra 단계의 8-case 적용 | 1% 단계의 SMAA 시간은 같은 프리셋 원본 대비 Ultra Bistro −8.5%, Minecraft −5.8%, High −0.8%, −0.9%였고 Medium은 원본과 거의 같았고 Low는 +0.6%였다 | 187cdea, 4cf063c, 6e87915, d5d619c, cb8139a, e4abf3c, 1d47eea, 77118a6, 06df3ec |
+| `experiment/adaptive-tier-cost-reduction` | 06df3ec (단계 브랜치) | 단계 값을 edge 타깃에 담기(B5G6R5, RGBA8), RGBA8 방식의 8-case 적용 | RGBA8에 담으면 출력은 같고 1% 단계가 네 프리셋 모두 원본보다 빨라졌다(Ultra −9.3%, −6.9%, Low −0.2%, −0.4%). 8-case의 AA 시간은 같은 경로 원본보다 Bistro 5.0~8.6%, Minecraft 4.7~6.0% 짧았다. B5G6R5는 매 프레임 지우기로 보이는 비용이 12 µs 넘게 들어 쓰지 않았다 | 8efbf6e, a9a9d1a, 379c1af, 2d7aae6, e8a2640 |
+| `experiment/adaptive-tier-weights-cost` | e8a2640 (비용 줄이기 브랜치) | weights 패스에 남은 비용 줄이기(탐색 끝 좌표를 한 번에 계산하는 SharedEnds) | 출력은 같고 명령 슬롯이 280에서 270으로 줄었지만 시간 차이가 없어 쓰지 않았다. 남은 비용은 탐색 루프의 RGBA8 텍셀 읽기로 보인다 | a59e3f4, fdfc771, 3cc998e, 25d84f0 |
+| `experiment/adaptive-edge-threshold` | e8a2640 (비용 줄이기 브랜치) | Adaptive edge threshold 올리기(전체 상향, finalDelta 구간별) | 전체로 올려도 구간별로 올려도 첫 단계부터 한도의 7배 이상이어서 프리셋 값을 그대로 쓴다 | 7e86d76, c21ab07, 61431bb, 7b6017a |
+
+예외와 주의할 점은 다음과 같다.
+
+- RGBA8 방식을 8-case에 적용한 커밋(2d7aae6, e8a2640)은 작업 단위마다 브랜치를 나누는 규칙을 정하기 전에 만들어 비용 줄이기 브랜치에 같이 있다.
+- edge threshold 브랜치의 a787806은 weights 비용 브랜치의 fdfc771(사전 컴파일 검사 도구 수정)과 같은 변경을 가져온 것이다.
+- 고정 비용 진단 커밋(ca86a6e, b7e8d3a, d5d619c)은 단계 브랜치 중간에 들어 있다. 기록을 고치지 않고 그대로 두었다.
+- 단계 브랜치에서 멈춘 RG8 1% 8-case Minecraft 캡처는 다시 돌리지 않는다. 비용 줄이기 브랜치의 RGBA8 8-case 캡처(Bistro `20261118_171531`, Minecraft `20261118_172633`)가 같은 하니스의 RG8 1% 구성도 함께 찍었고 두 구성의 출력이 PNG 바이트까지 같았다.
+- 각 브랜치의 요약(`summary-ko.md`)에는 그 브랜치 작업까지의 결과만 들어 있다. 다른 브랜치의 결과는 위 표의 결과 칸과 브랜치 이름으로 찾는다.
+
 브랜치 `experiment/adaptive-tier-validation`은 `experiment/selected-temporal-reprojection-off`(db30281)에서 분기했다. Adaptive SMAA는 edge 픽셀의 국소 대비(finalDelta)를 세 단계로 나누고 단계마다 탐색 길이를 다르게 쓴다. 경계값 0.1, 1/3과 탐색 수(직교/대각) 4/3, 8/8, 32/16은 AXAA에서 가져온 값이고 `main`의 README(ddb4aa4)에 표로만 있었다. 왜 그 값인지는 기록이 없었다.
 
 2026-11-18에 비용 줄이기 후보를 단계 작업과 섞이지 않게 `experiment/adaptive-tier-cost-reduction`으로 나눴다. 단계 브랜치 `experiment/adaptive-tier-validation`은 06df3ec(1% Ultra 단계를 8-case 하니스에 넣은 커밋)까지의 단계 작업만 담는다. 이 문서가 있는 비용 줄이기 브랜치는 그 위에 단계 값을 edge 타깃에 담는 후보(8efbf6e, a9a9d1a)와 맨 끝 절의 결과를 더했다. 앞의 고정 비용 진단 커밋(ca86a6e, b7e8d3a, d5d619c)은 나누기 전에 단계 브랜치에 들어가 있어 기록을 고치지 않고 그대로 두었다.
