@@ -15,7 +15,12 @@ For every sampled frame an output pixel is "changed" when any 8-bit channel diff
 and, per limit, the highest threshold whose level shares are all within the limit up to that step.
 The Original's edge components come from its GPU edge dump; their levels from the dumped luma.
 
+With --bin-lo/--bin-hi (modes/threshold-bin-*.txt, threshold raised only for pixels whose finalDelta lies
+in that bin of luma levels) the components are counted only for pixels of that bin, so the level share
+is exact for the bin.
+
 usage: analyze_adaptive_tier_threshold_curve.py --sample <scene run dir> --modes <mode list> --out <json>
+         [--bin-lo 13 --bin-hi 15]
 """
 import argparse, json, re, sys
 from pathlib import Path
@@ -30,6 +35,7 @@ CHANGES = (8, 4, 2)
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--sample', required=True); ap.add_argument('--modes', required=True); ap.add_argument('--out', required=True)
+    ap.add_argument('--bin-lo', type=int, default=-1); ap.add_argument('--bin-hi', type=int, default=-1)
     x = ap.parse_args()
     run = Path(x.sample)
     names = [l.split()[0] for l in Path(x.modes).read_text(encoding='utf-8').splitlines() if l.strip() and not l.startswith('#')]
@@ -44,9 +50,14 @@ def main():
     for f in frames:
         e = dump(run / base / f'frame_{f:05d}_edges.bin')
         lum = dump(run / base / f'frame_{f:05d}_luma.bin')[..., 0].astype(np.int16)
-        P = np.pad(lum, 1, mode='edge')
-        L, l, t = P[1:-1, 1:-1], P[1:-1, :-2], P[:-2, 1:-1]
+        P = np.pad(lum, 2, mode='edge')
+        c = lambda dy, dx: P[2 + dy:2 + dy + lum.shape[0], 2 + dx:2 + dx + lum.shape[1]]
+        L, l, t, r, b, ll, tt = c(0, 0), c(0, -1), c(-1, 0), c(0, 1), c(1, 0), c(0, -2), c(-2, 0)
         ex, ey = e[..., 0] > 0, e[..., 1] > 0
+        if x.bin_lo >= 0:   # finalDelta as in the shader, in luma levels
+            fd = np.maximum(np.maximum(np.maximum(np.abs(L - l), np.abs(L - r)), np.abs(l - ll)), np.maximum(np.maximum(np.abs(L - t), np.abs(L - b)), np.abs(t - tt)))
+            inbin = (fd >= x.bin_lo) & (fd <= x.bin_hi)
+            ex, ey = ex & inbin, ey & inbin
         hist += np.bincount(np.abs(L - l)[ex].ravel(), minlength=256)[:256]
         hist += np.bincount(np.abs(L - t)[ey].ravel(), minlength=256)[:256]
         edge_px += int((ex | ey).sum())
@@ -56,7 +67,7 @@ def main():
             for c in CHANGES:
                 changed[n][c] += int((d > c).sum())
         print(run.name, 'frame', f, flush=True)
-    res = dict(sample=str(run), base=base, anchor=anchor, frames=frames, edge_pixels=edge_px,
+    res = dict(sample=str(run), base=base, anchor=anchor, frames=frames, edge_pixels=edge_px, bin=[x.bin_lo, x.bin_hi],
                level_hist={str(i): int(v) for i, v in enumerate(hist) if v}, anchor_changed=changed[anchor], steps=[], read_retries=READ_RETRIES['count'])
     prev = changed[anchor]
     for n in order:
