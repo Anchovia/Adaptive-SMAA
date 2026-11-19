@@ -342,6 +342,7 @@ bool vaSMAAWrapperDX11::UpdateResources( vaRenderDeviceContext & deviceContext, 
         tier.presetRelative = m_adaptiveResearch.TierRule == 1;
         tier.clearMeta = m_adaptiveResearch.ClearMeta;
         tier.metaProbe = m_adaptiveResearch.MetaProbe;
+        tier.threshold = m_adaptiveResearch.EdgeThreshold;
         m_smaa = new SMAA( GetRenderDevice().SafeCast<vaRenderDeviceDX11*>( )->GetPlatformDevice(), (SMAAShaderConstantsInterface*)this, (SMAATexturesInterface*)this, (SMAATechniqueManagerInterface*)this, inputColor->GetSizeX( ), inputColor->GetSizeY( ),
             ( SMAA::Preset )m_settings.Preset, smaaPredication, smaaProjection, nullptr, SMAA::ExternalStorage( ), m_adaptiveSearch, tier, (SMAAEdgeFormat)m_adaptiveResearch.EdgeFormat );
         m_smaaReprojectionEnabled = smaaProjection;

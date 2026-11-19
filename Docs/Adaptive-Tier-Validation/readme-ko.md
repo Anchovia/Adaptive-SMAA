@@ -4,6 +4,8 @@
 
 2026-11-18에 비용 줄이기 후보를 단계 작업과 섞이지 않게 `experiment/adaptive-tier-cost-reduction`으로 나눴다. 단계 브랜치 `experiment/adaptive-tier-validation`은 06df3ec(1% Ultra 단계를 8-case 하니스에 넣은 커밋)까지의 단계 작업만 담는다. 이 문서가 있는 비용 줄이기 브랜치는 그 위에 단계 값을 edge 타깃에 담는 후보(8efbf6e, a9a9d1a)와 맨 끝 절의 결과를 더했다. 앞의 고정 비용 진단 커밋(ca86a6e, b7e8d3a, d5d619c)은 나누기 전에 단계 브랜치에 들어가 있어 기록을 고치지 않고 그대로 두었다.
 
+2026-11-19부터 작업 단위마다 새 브랜치를 쓴다. 이 문서가 있는 `experiment/adaptive-edge-threshold`는 비용 줄이기 브랜치의 e8a2640(RGBA8 방식을 8-case에 적용한 문서 커밋)에서 분기했고 edge threshold 분석만 담는다(맨 끝 절). weights 패스 비용 후보(SharedEnds)는 `experiment/adaptive-tier-weights-cost`에 있고 시간 이득이 없어 이 브랜치에 넣지 않았다. 그 브랜치의 사전 컴파일 검사 도구 수정(fdfc771)만 a787806으로 가져왔다. 단계 브랜치에서 멈춘 RG8 1% 8-case Minecraft 캡처는 다시 돌리지 않는다. RGBA8 8-case 캡처가 같은 하니스의 RG8 1% 구성도 함께 찍었고 두 구성의 출력이 PNG 바이트까지 같았기 때문이다.
+
 이 브랜치의 목표는 대비 경계값과 단계 수를 실험 데이터로 정하는 것이다. 처음에는 AXAA 값 주변을 sweep했다. 2026-11-16에 사용자 지시로 AXAA의 경계와 3단계 구조를 쓰지 않고 데이터에서 다시 정하는 방향으로 바꿨다. 이번에 정한 것은 직교 탐색 수뿐이다. edge threshold, 대각 탐색, 모서리 처리는 프리셋 값으로 고정했고 나중에 따로 분석한다.
 
 비교 기준은 같은 프리셋의 원본 SMAA다. Ultra는 O-1X, High는 O-High, Medium은 O-Medium, Low는 O-Low이고 묶어서 O-P라고 쓴다. Adaptive가 의미 있으려면 같은 프리셋의 원본과 품질이 같으면서 더 빨라야 하고 한 단계 아래 프리셋보다 품질이 나아야 한다.
@@ -896,3 +898,16 @@ Ultra 1% 단계의 weights 셰이더를 FXC로 디스어셈블해 보면 단계 
 2. 같은 경로의 원본과 8/255 넘게 다른 화소는 edge 규모 대비 Bistro 0.18~0.61%, Minecraft 0.16~0.31%였다. nearest 4배 원본으로 이동, 정지 전환, 정지 구간을 경로마다 직접 봤고 원본과 구분되지 않았다. Minecraft T2X-R 정지 구간에는 8배 증폭에서만 보이는 긴 가로 경계의 차이 띠가 있었다.
 3. AA 시간은 같은 경로의 원본보다 Bistro 5.0~8.6%, Minecraft 4.7~6.0% 짧았고 RG8 1% 구성보다 0.3~1.6% 더 짧았다.
 4. 숨김 창의 engineering 측정이다. Minecraft 시작 멈춤 두 번은 원인을 확정하지 못했고 셰이더 캐시를 치운 뒤에는 생기지 않았다.
+
+## edge threshold 분석 (브랜치 experiment/adaptive-edge-threshold)
+
+2026-11-19에 남은 weights 비용 줄이기를 멈추고 edge threshold 분석으로 넘어갔다. 이 절은 계획이고 결과는 아래에 이어 적는다.
+
+### 계획
+
+- 대상: edge 검출 threshold(luma 차이). 원본 프리셋 값은 Ultra 0.05(12.75/255), High와 Medium 0.1(25.5/255), Low 0.15(38.25/255)다. Adaptive 쪽만 올리고 원본은 그대로 둔다. threshold를 올리면 대비가 낮은 edge가 빠지고 weights 패스가 도는 화소도 줄어든다.
+- 구현: 연구용 설정 EdgeThreshold(하니스 16번째 열, 매크로 `SMAA_RESEARCH_THRESHOLD`, Adaptive만, -1이면 프리셋 값). 설정을 쓰지 않는 기본 셰이더 40개는 e8a2640과 바이트까지 같았다. luma 입력이 R8이라 luma 차이는 1/255 단위이고 threshold를 (n+0.5)/255로 두면 한 단계에 차이 한 값씩 빠진다.
+- 구간: 프리셋 값에서 1/255씩 올리는 누적 sweep이다. Ultra는 13.5/255부터 24.5/255까지, High와 Medium은 26.5/255부터 37.5/255까지, Low는 39.5/255부터 50.5/255까지 12단계다(`modes/threshold-curve-*.txt`). 단계마다 새로 빠지는 edge는 luma 차이가 한 값인 edge 성분이다.
+- 한도: 단계 결정과 같은 기준이다. 같은 프리셋 원본과 8/255 넘게 다른 화소를 센다. 단계마다 늘어난 변화 화소를 그 단계에서 빠진 edge 성분 수로 나눈 비율이 0.5% 또는 1% 안이어야 하고, 누적 변화 화소를 원본 edge 화소 수로 나눈 비율도 함께 본다. 대비가 낮은 edge를 빼서 생기는 변화는 대부분 8/255 아래일 수 있어 이 기준이 둔할 수 있다. 그래서 2/255와 4/255 초과 비율, 기준 영상 오차도 함께 기록하고 직접 검사로 판단한다.
+- 비교: 같은 프리셋의 원본 SMAA(O-1X, O-High, O-Medium, O-Low)만 쓴다.
+- 순서: (1) 모든 edge를 최대로 탐색하는 구성에 threshold만 올린 곡선을 Sample 단계(10프레임마다 PNG와 덤프)로 찍는다. (2) 한도 안의 threshold를 고르고 RGBA8 1% 단계와 합친 구성을 만든다. (3) 두 구성을 240프레임 Capture로 확인하고 nearest 4배 원본으로 이동, 정지 전환, 정지 구간을 직접 본다. (4) 시간 측정은 이 분석이 허락 범위 밖이므로 먼저 묻는다.

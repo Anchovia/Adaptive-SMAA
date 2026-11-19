@@ -1,0 +1,19 @@
+# Edge threshold curve, low (experiment/adaptive-edge-threshold). Sample phase: PNG every 10th frame, edges and
+# luma dumped for the first mode (O-Low). A-L-Max searches every edge at the preset maximum (equals O-Low);
+# A-L-Thr<x> also raises the edge threshold to x/255, so edges with a luma delta below x/255 drop out
+# (luma is R8, so each step removes one delta level). Preset threshold: 38.25/255.
+# Columns: name adaptive T1 T2 S0 D0 S1 D1 MaxSteps MaxDiag EdgeFormat Preset TierRule MetaClear MetaProbe EdgeThreshold.
+O-Low 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 0 0 1 0 -1
+A-L-Max 1 0 0 4 3 8 -1 -1 -1 0 0 0 1 0 -1
+A-L-Thr39.5 1 0 0 4 3 8 -1 -1 -1 0 0 0 1 0 0.154901961
+A-L-Thr40.5 1 0 0 4 3 8 -1 -1 -1 0 0 0 1 0 0.158823529
+A-L-Thr41.5 1 0 0 4 3 8 -1 -1 -1 0 0 0 1 0 0.162745098
+A-L-Thr42.5 1 0 0 4 3 8 -1 -1 -1 0 0 0 1 0 0.166666667
+A-L-Thr43.5 1 0 0 4 3 8 -1 -1 -1 0 0 0 1 0 0.170588235
+A-L-Thr44.5 1 0 0 4 3 8 -1 -1 -1 0 0 0 1 0 0.174509804
+A-L-Thr45.5 1 0 0 4 3 8 -1 -1 -1 0 0 0 1 0 0.178431373
+A-L-Thr46.5 1 0 0 4 3 8 -1 -1 -1 0 0 0 1 0 0.182352941
+A-L-Thr47.5 1 0 0 4 3 8 -1 -1 -1 0 0 0 1 0 0.186274510
+A-L-Thr48.5 1 0 0 4 3 8 -1 -1 -1 0 0 0 1 0 0.190196078
+A-L-Thr49.5 1 0 0 4 3 8 -1 -1 -1 0 0 0 1 0 0.194117647
+A-L-Thr50.5 1 0 0 4 3 8 -1 -1 -1 0 0 0 1 0 0.198039216

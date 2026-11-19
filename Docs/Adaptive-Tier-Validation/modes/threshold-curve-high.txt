@@ -1,0 +1,19 @@
+# Edge threshold curve, high (experiment/adaptive-edge-threshold). Sample phase: PNG every 10th frame, edges and
+# luma dumped for the first mode (O-High). A-H-Max searches every edge at the preset maximum (equals O-High);
+# A-H-Thr<x> also raises the edge threshold to x/255, so edges with a luma delta below x/255 drop out
+# (luma is R8, so each step removes one delta level). Preset threshold: 25.5/255.
+# Columns: name adaptive T1 T2 S0 D0 S1 D1 MaxSteps MaxDiag EdgeFormat Preset TierRule MetaClear MetaProbe EdgeThreshold.
+O-High 0 0.1 0.333333333 4 3 8 -1 -1 -1 0 2 0 1 0 -1
+A-H-Max 1 0 0 4 3 8 -1 -1 -1 0 2 0 1 0 -1
+A-H-Thr26.5 1 0 0 4 3 8 -1 -1 -1 0 2 0 1 0 0.103921569
+A-H-Thr27.5 1 0 0 4 3 8 -1 -1 -1 0 2 0 1 0 0.107843137
+A-H-Thr28.5 1 0 0 4 3 8 -1 -1 -1 0 2 0 1 0 0.111764706
+A-H-Thr29.5 1 0 0 4 3 8 -1 -1 -1 0 2 0 1 0 0.115686275
+A-H-Thr30.5 1 0 0 4 3 8 -1 -1 -1 0 2 0 1 0 0.119607843
+A-H-Thr31.5 1 0 0 4 3 8 -1 -1 -1 0 2 0 1 0 0.123529412
+A-H-Thr32.5 1 0 0 4 3 8 -1 -1 -1 0 2 0 1 0 0.127450980
+A-H-Thr33.5 1 0 0 4 3 8 -1 -1 -1 0 2 0 1 0 0.131372549
+A-H-Thr34.5 1 0 0 4 3 8 -1 -1 -1 0 2 0 1 0 0.135294118
+A-H-Thr35.5 1 0 0 4 3 8 -1 -1 -1 0 2 0 1 0 0.139215686
+A-H-Thr36.5 1 0 0 4 3 8 -1 -1 -1 0 2 0 1 0 0.143137255
+A-H-Thr37.5 1 0 0 4 3 8 -1 -1 -1 0 2 0 1 0 0.147058824

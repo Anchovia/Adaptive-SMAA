@@ -323,6 +323,13 @@
 #define SMAA_CORNER_ROUNDING 25
 #endif
 
+// Research override (experiment/adaptive-edge-threshold): edge detection threshold of Adaptive SMAA.
+// Unset by default, so the presets are unchanged.
+#if defined(SMAA_RESEARCH_THRESHOLD)
+#undef SMAA_THRESHOLD
+#define SMAA_THRESHOLD SMAA_RESEARCH_THRESHOLD
+#endif
+
 // Research overrides (experiment/adaptive-tier-validation): one search length for every edge
 // (no tiers), or the top tier of Adaptive SMAA. Unset by default, so the presets are unchanged.
 #if defined(SMAA_RESEARCH_MAX_SEARCH_STEPS)

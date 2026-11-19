@@ -14,7 +14,7 @@
 //   Smoke/Benchmark: GPU timing with PNG and readback Off. Profile adds SP_Edge/SP_Weights/SP_Blend.
 // Mode sets: core (format and NoReduce controls), sweep (one tier value changed at a time), all,
 // or file:<path> with one mode per line: name adaptive T1 T2 S0 D0 S1 D1 MaxSteps MaxDiag EdgeFormat
-// [Preset [TierRule [MetaClear [MetaProbe]]]] (MaxSteps/MaxDiag -1 = preset; >= 0 = uniform Original search or
+// [Preset [TierRule [MetaClear [MetaProbe [EdgeThreshold]]]]] (MaxSteps/MaxDiag -1 = preset; >= 0 = uniform Original search or
 // the top Adaptive tier; Preset 0 Low, 1 Medium, 2 High, 3 Ultra (default); TierRule 0 fixed S0..D1
 // (default), 1 preset-relative lower tiers: 1/4 and 1/2 of the preset steps, S0..D1 ignored;
 // MetaClear 0 (default) skips the per-frame clear of the Adaptive tier target, 1 clears it as before
@@ -22,7 +22,8 @@
 // normal, 1 tier written but not read, 2 no tier target: SMAAAdaptiveTierConfig::metaProbe, Adaptive
 // timing/capture only). EdgeFormat 0 default, 1 RG8, 2 RGBA8, 3 B5G6R5 edges with the tier in the third
 // channel and no R8 tier target (SMAAEdgeFormat::B5G6R5Tier; Adaptive, MetaProbe 0, timing/capture only),
-// 4 the same with RGBA8 edges (SMAAEdgeFormat::RGBA8Tier).
+// 4 the same with RGBA8 edges (SMAAEdgeFormat::RGBA8Tier). EdgeThreshold (luma, 0..1; -1 default = preset)
+// replaces the preset's edge detection threshold for Adaptive modes (SMAAAdaptiveTierConfig::threshold).
 class BenchItemAdaptiveTierValidation : public AutoBenchToolWorkItem {
 public:
     enum class Phase {Capture, Diagnostic, Smoke, Benchmark, Profile, Sample};
@@ -77,7 +78,7 @@ private:
     }
     static std::string Describe(const Mode& m) {
         const auto& r=m.research;
-        return vaStringTools::Format("%s,%d,%.9g,%.9g,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",m.name.c_str(),m.adaptive?1:0,r.T1,r.T2,r.Steps0,r.Diag0,r.Steps1,r.Diag1,r.MaxSteps,r.MaxDiag,r.EdgeFormat,m.preset,r.TierRule,r.ClearMeta?1:0,r.MetaProbe);
+        return vaStringTools::Format("%s,%d,%.9g,%.9g,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.9g",m.name.c_str(),m.adaptive?1:0,r.T1,r.T2,r.Steps0,r.Diag0,r.Steps1,r.Diag1,r.MaxSteps,r.MaxDiag,r.EdgeFormat,m.preset,r.TierRule,r.ClearMeta?1:0,r.MetaProbe,r.EdgeThreshold);
     }
 public:
     BenchItemAdaptiveTierValidation(CMAA2Sample& parent,Phase phase,bool minecraft,std::wstring output,std::string set):
@@ -92,16 +93,16 @@ public:
                 if(l>>m.name>>adaptive>>m.research.T1>>m.research.T2>>m.research.Steps0>>m.research.Diag0>>m.research.Steps1>>m.research.Diag1
                     >>m.research.MaxSteps>>m.research.MaxDiag>>m.research.EdgeFormat){
                     m.adaptive=adaptive!=0;std::string extra;
-                    int metaClear=0,metaProbe=0;bool metaClearGiven=false;
+                    int metaClear=0,metaProbe=0;float edgeThreshold=-1.0f;bool metaClearGiven=false;
                     if(l>>extra){m.preset=std::atoi(extra.c_str());if(l>>extra){m.research.TierRule=std::atoi(extra.c_str());if(l>>extra){metaClear=std::atoi(extra.c_str());metaClearGiven=true;
-                        if(l>>extra)metaProbe=std::atoi(extra.c_str());}}}
-                    m.research.ClearMeta=metaClear!=0;m.research.MetaProbe=metaProbe;
+                        if(l>>extra){metaProbe=std::atoi(extra.c_str());if(l>>extra)edgeThreshold=float(std::atof(extra.c_str()));}}}}
+                    m.research.ClearMeta=metaClear!=0;m.research.MetaProbe=metaProbe;m.research.EdgeThreshold=edgeThreshold<0?-1.0f:edgeThreshold;
                     // An explicit MetaClear 0 is refused for Diagnostic and Sample, whose full meta dumps
                     // need the clear (ClearMetaForDumps turns it on for the default).
                     if(m.preset<vaSMAAWrapper::PRESET_LOW||m.preset>vaSMAAWrapper::PRESET_ULTRA||m.research.TierRule<0||m.research.TierRule>1
                         ||(m.research.TierRule!=0&&!m.adaptive)||metaClear<0||metaClear>1||(metaClearGiven&&!metaClear&&(m_phase==Phase::Diagnostic||m_phase==Phase::Sample))
                         ||metaProbe<0||metaProbe>2||(metaProbe&&(!m.adaptive||m_phase==Phase::Diagnostic||m_phase==Phase::Sample))
-                        ||m.research.EdgeFormat<0||m.research.EdgeFormat>4
+                        ||m.research.EdgeFormat<0||m.research.EdgeFormat>4||edgeThreshold>1.0f||(edgeThreshold>=0&&!m.adaptive)
                         ||(m.research.EdgeFormat>=3&&(!m.adaptive||metaProbe||m_phase==Phase::Diagnostic||m_phase==Phase::Sample))
                         ||(l>>extra)){m_modes.clear();return;}
                     m_modes.push_back(m);
@@ -146,7 +147,7 @@ public:
                 "Profile: as Benchmark plus GPU pass timers SP_Edge/SP_Weights/SP_Blend.\r\n",
                 "Sample: diagnostic search-iteration counter shader; PNG and count on every 10th frame, weights for the first three modes, edges/meta/luma for the first mode; 60 warmup.\r\n"};
             tool.ReportAddText(phases[int(m_phase)]);
-            tool.ReportAddText("mode columns: mode,name,adaptive,T1,T2,Steps0,Diag0,Steps1,Diag1(-1=half of max),MaxSteps,MaxDiag(-1=preset),EdgeFormat(0 default,1 RG8,2 RGBA8,3 B5G6R5 with the tier in B,4 RGBA8 with the tier in B; Adaptive only),Preset(0 Low..3 Ultra),TierRule(0 fixed,1 preset-relative),MetaClear(0 default no per-frame tier-target clear,1 cleared; Adaptive only),MetaProbe(0 normal,1 tier written not read,2 no tier target)\r\n");
+            tool.ReportAddText("mode columns: mode,name,adaptive,T1,T2,Steps0,Diag0,Steps1,Diag1(-1=half of max),MaxSteps,MaxDiag(-1=preset),EdgeFormat(0 default,1 RG8,2 RGBA8,3 B5G6R5 with the tier in B,4 RGBA8 with the tier in B; Adaptive only),Preset(0 Low..3 Ultra),TierRule(0 fixed,1 preset-relative),MetaClear(0 default no per-frame tier-target clear,1 cleared; Adaptive only),MetaProbe(0 normal,1 tier written not read,2 no tier target),EdgeThreshold(-1 preset; Adaptive only)\r\n");
             for(const auto& m:m_modes)tool.ReportAddRowValues({"mode",Describe(m)});
             tool.ReportAddText("timing columns: type,mode,run,metric,samples,mean_ms,median_ms,p95_ms,p99_ms,stddev_ms,slowest_one_percent_equivalent_fps\r\n");
             tool.ReportAddText("metric@still: timeline phases 0-60 and 181-239; metric@moving: phases 61-180.\r\n");

@@ -78,8 +78,9 @@ namespace VertexAsylum
             int TierRule = 0;                   // 0 = fixed Steps0..Diag1; 1 = preset-relative (1/4, 1/2, preset)
             bool ClearMeta = false;             // true clears the tier target every frame (full-target dumps; SMAAAdaptiveTierConfig::clearMeta)
             int MetaProbe = 0;                  // research cost probe of the tier target (SMAAAdaptiveTierConfig::metaProbe)
+            float EdgeThreshold = -1.0f;        // Adaptive edge detection threshold, < 0 = preset (SMAAAdaptiveTierConfig::threshold)
             bool operator==( const AdaptiveResearch & o ) const { return T1 == o.T1 && T2 == o.T2 && Steps0 == o.Steps0 && Diag0 == o.Diag0 && Steps1 == o.Steps1 && Diag1 == o.Diag1 && EdgeFormat == o.EdgeFormat
-                && MaxSteps == o.MaxSteps && MaxDiag == o.MaxDiag && CountSearch == o.CountSearch && TierRule == o.TierRule && ClearMeta == o.ClearMeta && MetaProbe == o.MetaProbe; }
+                && MaxSteps == o.MaxSteps && MaxDiag == o.MaxDiag && CountSearch == o.CountSearch && TierRule == o.TierRule && ClearMeta == o.ClearMeta && MetaProbe == o.MetaProbe && EdgeThreshold == o.EdgeThreshold; }
             bool operator!=( const AdaptiveResearch & o ) const { return !( *this == o ); }
         };
     protected:
