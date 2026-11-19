@@ -30,18 +30,20 @@ PRESETS = ('SMAA_PRESET_LOW', 'SMAA_PRESET_MEDIUM', 'SMAA_PRESET_HIGH', 'SMAA_PR
 
 def parse(line):
     f = line.split()
-    assert 11 <= len(f) <= 16, line
+    assert 11 <= len(f) <= 18, line
     n, a, t1, t2, s0, d0, s1, d1, ms, md, fmt = f[:11]
     preset = int(f[11]) if len(f) > 11 else 3
     rule = int(f[12]) if len(f) > 12 else 0
     clear = int(f[13]) if len(f) > 13 else 0
     probe = int(f[14]) if len(f) > 14 else 0
     thr = float(f[15]) if len(f) > 15 else -1.0
+    blo = int(f[16]) if len(f) > 16 else -1
+    bhi = int(f[17]) if len(f) > 17 else -1
     assert thr <= 1.0 and (thr < 0 or int(a)) and (int(fmt) < 3 or int(a)), line
     assert 0 <= preset <= 3 and rule in (0, 1) and (rule == 0 or int(a)), line
     assert clear in (0, 1) and probe in (0, 1, 2) and (probe == 0 or int(a)), line
     return dict(name=n, adaptive=int(a), T1=float(t1), T2=float(t2), S0=int(s0), D0=int(d0), S1=int(s1), D1=int(d1),
-                MaxSteps=int(ms), MaxDiag=int(md), EdgeFormat=int(fmt), Preset=preset, TierRule=rule, MetaClear=clear, MetaProbe=probe, EdgeThreshold=thr)
+                MaxSteps=int(ms), MaxDiag=int(md), EdgeFormat=int(fmt), Preset=preset, TierRule=rule, MetaClear=clear, MetaProbe=probe, EdgeThreshold=thr, BinLo=blo, BinHi=bhi)
 
 
 def macros(m, count):
@@ -60,6 +62,8 @@ def macros(m, count):
         if m.get('EdgeThreshold', -1.0) >= 0:
             import numpy as np
             d.append(f"SMAA_RESEARCH_THRESHOLD={float(np.float32(m['EdgeThreshold'])):.9g}")
+            if m.get('BinLo', -1) >= 0:
+                d += [f"SMAA_RESEARCH_THRESHOLD_BIN_LO={m['BinLo']}", f"SMAA_RESEARCH_THRESHOLD_BIN_HI={m['BinHi']}"]
         import numpy as np
         f32 = lambda v: float(np.float32(v))
         if f32(m['T1']) != f32(SHIPPED['T1']): d.append(f"SMAA_ADAPTIVE_T1={f32(m['T1']):.9g}")

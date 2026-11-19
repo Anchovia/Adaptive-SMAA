@@ -167,7 +167,7 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     // Tier sweep values. The shipped defaults add no macro, so their bytecode is unchanged.
     // tierText must outlive the CreateTechnique calls below (they copy the strings).
     std::vector<std::string> tierText;
-    tierText.reserve(16);  // every add() below must fit, or earlier c_str() pointers move (at most 13 today)
+    tierText.reserve(20);  // every add() below must fit, or earlier c_str() pointers move (at most 15 today)
     auto add = [&](const char *name, const std::string &value) {
         tierText.push_back(value);
         D3D_SHADER_MACRO macro = { name, tierText.back().c_str() };
@@ -181,6 +181,10 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     if (adaptiveSearch && tier.threshold >= 0.0f) {
         char b[32]; snprintf(b, sizeof(b), "%.9g", tier.threshold);
         add("SMAA_RESEARCH_THRESHOLD", b);
+        if (tier.thresholdBinLo >= 0) {
+            add("SMAA_RESEARCH_THRESHOLD_BIN_LO", std::to_string(tier.thresholdBinLo));
+            add("SMAA_RESEARCH_THRESHOLD_BIN_HI", std::to_string(tier.thresholdBinHi));
+        }
     }
     // Research: the tier rides in the edge target (B5G6R5 or RGBA8), so no R8 tier target is made below.
     const bool tierInEdgesRequested = edgeFormatOverride == SMAAEdgeFormat::B5G6R5Tier || edgeFormatOverride == SMAAEdgeFormat::RGBA8Tier;

@@ -324,10 +324,19 @@
 #endif
 
 // Research override (experiment/adaptive-edge-threshold): edge detection threshold of Adaptive SMAA.
-// Unset by default, so the presets are unchanged.
-#if defined(SMAA_RESEARCH_THRESHOLD)
+// Unset by default, so the presets are unchanged. With SMAA_RESEARCH_THRESHOLD_BIN_LO/HI the raised
+// threshold applies only to pixels whose finalDelta (luma levels) lies in that bin; see the luma edge
+// detection below.
+#if defined(SMAA_RESEARCH_THRESHOLD) && !defined(SMAA_RESEARCH_THRESHOLD_BIN_LO)
 #undef SMAA_THRESHOLD
 #define SMAA_THRESHOLD SMAA_RESEARCH_THRESHOLD
+#endif
+#if defined(SMAA_RESEARCH_THRESHOLD) && defined(SMAA_RESEARCH_THRESHOLD_BIN_LO)
+// A pixel of the bin keeps its stencil and writes zero edges, which the weights and blending passes
+// treat like an absent edge (the edge target is cleared to zero and the weights of a zero edge are zero).
+#define SMAA_RESEARCH_BIN_THRESHOLD(edges, delta, finalDelta)     if (round(finalDelta * 255.0) >= SMAA_RESEARCH_THRESHOLD_BIN_LO && round(finalDelta * 255.0) <= SMAA_RESEARCH_THRESHOLD_BIN_HI)         edges *= step(SMAA_RESEARCH_THRESHOLD, delta)
+#else
+#define SMAA_RESEARCH_BIN_THRESHOLD(edges, delta, finalDelta)
 #endif
 
 // Research overrides (experiment/adaptive-tier-validation): one search length for every edge
@@ -822,6 +831,7 @@ SMAA_EDGE_OUTPUT SMAALumaRawEdgeDetectionPS(float2 texcoord,
 
     // Local contrast adaptation:
     edges.xy *= step(finalDelta, SMAA_LOCAL_CONTRAST_ADAPTATION_FACTOR * delta.xy);
+    SMAA_RESEARCH_BIN_THRESHOLD(edges.xy, delta.xy, finalDelta);
 
     return SMAAEncodeEdgeOutput(edges, finalDelta);
 }
@@ -881,6 +891,7 @@ SMAA_EDGE_OUTPUT SMAALumaEdgeDetectionPS(float2 texcoord,
 
     // Local contrast adaptation:
     edges.xy *= step(finalDelta, SMAA_LOCAL_CONTRAST_ADAPTATION_FACTOR * delta.xy);
+    SMAA_RESEARCH_BIN_THRESHOLD(edges.xy, delta.xy, finalDelta);
 
     return SMAAEncodeEdgeOutput(edges, finalDelta);
 }

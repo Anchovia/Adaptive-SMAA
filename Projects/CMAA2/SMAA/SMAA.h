@@ -115,8 +115,12 @@ struct SMAAAdaptiveTierConfig {
     int metaProbe = 0;
     // Research: edge detection threshold for Adaptive search (SMAA_RESEARCH_THRESHOLD); < 0 keeps the preset value.
     float threshold = -1.0f;
+    // With thresholdBinLo >= 0 the raised threshold applies only to pixels whose finalDelta, in luma levels,
+    // lies in [thresholdBinLo, thresholdBinHi] (SMAA_RESEARCH_THRESHOLD_BIN_LO/HI).
+    int thresholdBinLo = -1, thresholdBinHi = -1;
     bool operator==(const SMAAAdaptiveTierConfig &o) const { return t1 == o.t1 && t2 == o.t2 && steps0 == o.steps0 && diag0 == o.diag0 && steps1 == o.steps1 && diag1 == o.diag1
-        && maxSteps == o.maxSteps && maxDiag == o.maxDiag && countSearch == o.countSearch && presetRelative == o.presetRelative && clearMeta == o.clearMeta && metaProbe == o.metaProbe && threshold == o.threshold; }
+        && maxSteps == o.maxSteps && maxDiag == o.maxDiag && countSearch == o.countSearch && presetRelative == o.presetRelative && clearMeta == o.clearMeta && metaProbe == o.metaProbe && threshold == o.threshold
+        && thresholdBinLo == o.thresholdBinLo && thresholdBinHi == o.thresholdBinHi; }
     bool operator!=(const SMAAAdaptiveTierConfig &o) const { return !(*this == o); }
 };
 // Edge render target format; Default keeps the original choice (RGBA8 only with an NVIDIA adapter desc).
