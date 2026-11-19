@@ -7,10 +7,11 @@ warnings as errors, and fails if any configuration would not compile in the appl
 
 usage: check_adaptive_tier_modes.py <mode list file> [--count]
 
-Mode lines: name adaptive T1 T2 S0 D0 S1 D1 MaxSteps MaxDiag EdgeFormat [Preset [TierRule [MetaClear [MetaProbe]]]]
+Mode lines: name adaptive T1 T2 S0 D0 S1 D1 MaxSteps MaxDiag EdgeFormat [Preset [TierRule [MetaClear [MetaProbe [SharedEnds]]]]]
 (Preset 0 Low..3 Ultra, default 3; TierRule 1 = preset-relative lower tiers; MetaClear 0 (default)
 skips the per-frame tier-target clear, 1 clears it; Adaptive only, no shader change; MetaProbe 1/2
-add SMAA_RESEARCH_META_CONSTANT / also SMAA_RESEARCH_META_NO_OUTPUT, Adaptive only).
+add SMAA_RESEARCH_META_CONSTANT / also SMAA_RESEARCH_META_NO_OUTPUT, Adaptive only; EdgeFormat 3/4 add
+SMAA_ADAPTIVE_TIER_IN_EDGES and SharedEnds 1 adds SMAA_ADAPTIVE_SHARED_ENDS, Adaptive only).
 """
 import subprocess, sys
 from pathlib import Path
@@ -28,16 +29,18 @@ PRESETS = ('SMAA_PRESET_LOW', 'SMAA_PRESET_MEDIUM', 'SMAA_PRESET_HIGH', 'SMAA_PR
 
 def parse(line):
     f = line.split()
-    assert 11 <= len(f) <= 15, line
+    assert 11 <= len(f) <= 16, line
     n, a, t1, t2, s0, d0, s1, d1, ms, md, fmt = f[:11]
     preset = int(f[11]) if len(f) > 11 else 3
     rule = int(f[12]) if len(f) > 12 else 0
     clear = int(f[13]) if len(f) > 13 else 0
     probe = int(f[14]) if len(f) > 14 else 0
+    shared = int(f[15]) if len(f) > 15 else 0
+    assert shared in (0, 1) and (shared == 0 or int(a)) and (int(fmt) < 3 or int(a)), line
     assert 0 <= preset <= 3 and rule in (0, 1) and (rule == 0 or int(a)), line
     assert clear in (0, 1) and probe in (0, 1, 2) and (probe == 0 or int(a)), line
     return dict(name=n, adaptive=int(a), T1=float(t1), T2=float(t2), S0=int(s0), D0=int(d0), S1=int(s1), D1=int(d1),
-                MaxSteps=int(ms), MaxDiag=int(md), EdgeFormat=int(fmt), Preset=preset, TierRule=rule, MetaClear=clear, MetaProbe=probe)
+                MaxSteps=int(ms), MaxDiag=int(md), EdgeFormat=int(fmt), Preset=preset, TierRule=rule, MetaClear=clear, MetaProbe=probe, SharedEnds=shared)
 
 
 def macros(m, count):
@@ -52,6 +55,8 @@ def macros(m, count):
         d.append('SMAA_ADAPTIVE_SEARCH=1')
         if m.get('MetaProbe', 0) >= 1: d.append('SMAA_RESEARCH_META_CONSTANT=1')
         if m.get('MetaProbe', 0) >= 2: d.append('SMAA_RESEARCH_META_NO_OUTPUT=1')
+        if m['EdgeFormat'] in (3, 4): d.append('SMAA_ADAPTIVE_TIER_IN_EDGES=1')
+        if m.get('SharedEnds', 0): d.append('SMAA_ADAPTIVE_SHARED_ENDS=1')
         import numpy as np
         f32 = lambda v: float(np.float32(v))
         if f32(m['T1']) != f32(SHIPPED['T1']): d.append(f"SMAA_ADAPTIVE_T1={f32(m['T1']):.9g}")
