@@ -5,11 +5,12 @@ param(
     [string]$OutputRoot='D:\SMAAResearchCaptures\c31',
     [int]$TimeoutSeconds=2400,
     [int]$MinIdleSeconds=60,
-    [int]$WaitForIdleMinutes=30
+    [int]$WaitForIdleMinutes=30,
+    [string]$Root=''    # another worktree whose CMAA2.exe, settings and AutoBench folder to use (default: this one)
 )
 # One clean CMAA2 process per command for the improved SMAA demo validation harness
 # (Projects/CMAA2/ImprovedSmaaValidation.inl). Capture runs in a hidden window, the other modes in a visible one.
-# Preconditions: no CMAA2 process, idle GPU (P8), no user input for MinIdleSeconds.
+# Preconditions: no CMAA2 process, idle GPU (P8), no user input for MinIdleSeconds (waits while any of them fails).
 # Postconditions: exit code 0, no CMAA2 process left, and a new AutoBench report with Aggregate PASS and no
 # FAIL row (Capture, Showcase), the three saved screens (Screens) or the key test below (Keys). Screens and Keys
 # run without AutoBench.
@@ -18,7 +19,7 @@ param(
 # demo window can come to the front, and sends a key only while the foreground window belongs to the started
 # process; otherwise it stops without sending.
 $ErrorActionPreference='Stop'
-$root=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$root=if($Root){(Resolve-Path $Root).Path}else{(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path}
 $exe=Join-Path $root 'Projects\CMAA2\CMAA2.exe'
 $output=Join-Path $OutputRoot $Label
 if(Test-Path -LiteralPath $output){throw "Output already exists: $output"}
@@ -44,16 +45,28 @@ public static class ImpIdle {
 }
 '@
 
-if(@(Get-Process CMAA2 -ErrorAction SilentlyContinue).Count){throw 'Existing CMAA2 process; no new run started'}
+# Start only when no CMAA2 process is open, there has been no user input for $needIdle seconds and the GPU is idle
+# (P8). A CMAA2 process (for example the user's demo), recent input or a busy GPU sends the run back to waiting, and
+# the CMAA2 check is repeated after the idle wait and after the P8 wait, so a run never starts next to another CMAA2.
+# Only running out of WaitForIdleMinutes stops the run.
 $lockTimeoutMs=[ImpIdle]::ForegroundLockTimeoutMs()
 $needIdle=if($Mode -eq 'Keys'){[math]::Max($MinIdleSeconds,[math]::Ceiling($lockTimeoutMs/1000)+10)}else{$MinIdleSeconds}
 $deadline=(Get-Date).AddMinutes($WaitForIdleMinutes)
-while(($idle=[ImpIdle]::Seconds()) -lt $needIdle){
-    if((Get-Date) -gt $deadline){throw "User input $([math]::Round($idle,1)) s ago; not starting"}
-    Start-Sleep -Seconds 10
+$waitReason='not checked yet'
+$cmaa2Open={@(Get-Process CMAA2 -ErrorAction SilentlyContinue).Count -ne 0}
+while($true){
+    if((Get-Date) -gt $deadline){throw "Not starting after $WaitForIdleMinutes min: $waitReason"}
+    if(& $cmaa2Open){$waitReason='a CMAA2 process is open';Start-Sleep -Seconds 10;continue}
+    if(($idle=[ImpIdle]::Seconds()) -lt $needIdle){$waitReason="user input $([math]::Round($idle,1)) s ago";Start-Sleep -Seconds 10;continue}
+    if(& $cmaa2Open){$waitReason='a CMAA2 process is open';continue}
+    # The GPU can stay above P8 for a while after the previous run; wait up to 90 s.
+    $p8Until=(Get-Date).AddSeconds(90)
+    do{$gpu=@(& nvidia-smi --query-gpu=name,driver_version,pstate,utilization.gpu,memory.used --format=csv,noheader); if($LASTEXITCODE -eq 0 -and $gpu[0] -match ', P8,'){break}; Start-Sleep -Seconds 5}while((Get-Date) -lt $p8Until)
+    if($LASTEXITCODE -ne 0 -or $gpu[0] -notmatch ', P8,'){$waitReason="GPU not idle: $gpu";continue}
+    if(& $cmaa2Open){$waitReason='a CMAA2 process is open';continue}
+    if(($idle=[ImpIdle]::Seconds()) -lt $needIdle){$waitReason='user input during the GPU wait';continue}
+    break
 }
-$gpu=@(& nvidia-smi --query-gpu=name,driver_version,pstate,utilization.gpu,memory.used --format=csv,noheader)
-if($LASTEXITCODE -ne 0 -or $gpu[0] -notmatch ', P8,'){throw "GPU is not idle (P8): $gpu"}
 $gpuProcesses=@(& nvidia-smi)
 
 # Window and start scene: windowed 1920x1061 client area, AA None until the harness (or the T key) selects one.

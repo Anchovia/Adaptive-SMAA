@@ -1,7 +1,7 @@
 """Runs the remaining captures for the T2x-R + off-screen history checks in order, one clean CMAA2 process each.
 
 Each capture goes through run_improved_smaa_validation.ps1 (no CMAA2 process, GPU P8, no user input for 60 s before it
-starts; it waits up to --wait minutes for that). After each capture the results are verified and frames that are
+starts; while any of them fails, including another CMAA2 being open, it waits, up to --wait minutes). After each capture the results are verified and frames that are
 byte-identical to existing references are removed with a hash manifest, because D: has little free space.
   1. b616dbc timeline reference, Minecraft (validation/improved-smaa-demo-offscreen-history build): keep AT-*.
   2. Combined build timeline, Bistro and Minecraft (this branch): verify_t2xr_offscreen.py, then remove SMAA 1X and
@@ -73,7 +73,8 @@ def main():
     m = SCENES['minecraft']
     # 1. b616dbc timeline reference for Minecraft
     if not (D / 'c35/ref-b616-m/run.json').is_file():
-        capture(REF, ['-Mode', 'Capture', '-Scene', 'minecraft', '-Label', 'ref-b616-m', '-OutputRoot', str(D / 'c35'), '-WaitForIdleMinutes', a.wait])
+        # This branch's runner (waits while any CMAA2 is open) drives the b616dbc build in its own worktree, which stays untouched.
+        capture(V1, ['-Mode', 'Capture', '-Root', str(REF), '-Scene', 'minecraft', '-Label', 'ref-b616-m', '-OutputRoot', str(D / 'c35'), '-WaitForIdleMinutes', a.wait])
     r = root_of('c35/ref-b616-m', 'minecraft')
     run([py, prune, '--capture', r, '--c29-spatial', D / m['s29'], '--c29-temporal', D / m['t29'], '--c30', D / m['c30'], '--modes', o_off,
          '--manifest', DOC1 / 'pruned-c35-minecraft.json'])
