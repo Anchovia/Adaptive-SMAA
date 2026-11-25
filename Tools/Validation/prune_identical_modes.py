@@ -20,11 +20,14 @@ def main():
     ap = argparse.ArgumentParser()
     for k in ('capture', 'c29-spatial', 'c29-temporal', 'c30', 'manifest'):
         ap.add_argument('--' + k, required=True)
+    ap.add_argument('--modes', help='comma-separated subset of the modes below (default: all twelve)')
     a = ap.parse_args()
     cap, s29, t29, c30 = map(Path, (a.capture, a.c29_spatial, a.c29_temporal, a.c30))
     pairs = {'O-1X': s29 / 'O-1X', 'O-High': s29 / 'O-High', 'O-Medium': s29 / 'O-Medium', 'O-Low': s29 / 'O-Low',
              'AT-Ultra': t29 / FINAL, 'AT-High': c30 / 'AT-High', 'AT-Medium': c30 / 'AT-Medium', 'AT-Low': c30 / 'AT-Low',
              'ATOff-Ultra': s29 / 'A-1X', 'ATOff-High': s29 / 'A-High', 'ATOff-Medium': s29 / 'A-Medium', 'ATOff-Low': s29 / 'A-Low'}
+    if a.modes:
+        pairs = {m: pairs[m] for m in a.modes.split(',')}
     manifest = {'capture': str(cap), 'modes': {}}
     for mode, ref in pairs.items():
         rows = []
