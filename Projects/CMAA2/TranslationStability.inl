@@ -43,6 +43,8 @@ static void TranslationSetPose(CMAA2Sample& sample,const vaVector3& pos,const va
 // the frame before them (fixed60: every motion frame). Modes: Off (Temporal off =
 // Adaptive SMAA 1X), On (Cross5, the demo), Fixed08, Official1Tap, WeightDebug (Cross5 weights as colour), SSRef (the
 // demo's SuperSampleReference at the same pose). The app tick uses the same dt as the camera.
+// If the window stops being 1920x1061, the size is set back and the current segment restarts from its still frames
+// (more than five restarts of one segment during its saved frames fail the run).
 class BenchItemTranslationStability : public AutoBenchToolWorkItem {
     struct Mode {const char *name; bool ssref,temporal; int variant;};
     struct Cond {std::string name; std::vector<float> dt; float mean; int saveFrom;};
@@ -50,7 +52,9 @@ class BenchItemTranslationStability : public AutoBenchToolWorkItem {
                                {"WeightDebug",false,true,3},{"SSRef",true,false,0}};
     std::vector<Cond> m_conds;
     bool m_minecraft,m_vertical,m_yaw,m_velocityDump,m_started=false,m_poseReady=false,m_done=false,m_failed=false,m_rendered=false;
-    int m_mode=0,m_cond=0,m_frame=0;
+    int m_mode=0,m_cond=0,m_frame=0,m_restarts=0;
+    bool m_restart=false;
+    size_t m_cameraLogMark=0;
     static const int c_pre=30;
     double m_lastProgress=0;float m_startTime;float m_time=0.0f;
     std::wstring m_output,m_dtPath;
@@ -85,6 +89,7 @@ class BenchItemTranslationStability : public AutoBenchToolWorkItem {
         s->SetTemporalEnabled(c.temporal);s->SetResolveVariant(c.variant);s->ResetTemporalHistory();
         TranslationSetPose(m_parent,m_startPos,m_startOri);
         m_frame=-c_pre;m_rendered=false;m_keyboard=TranslationKeyboard();m_pos=m_startPos;m_time=0.0f;
+        if(m_mode==0)m_cameraLogMark=m_cameraLog.size();
         m_lastProgress=m_parent.GetApplication().GetTimeFromStart();
     }
     void Finish(AutoBenchTool& tool) {
@@ -131,9 +136,12 @@ public:
                 vaStringTools::Format("%.5f %.5f %.5f %.5f",m_startOri.x,m_startOri.y,m_startOri.z,m_startOri.w),
                 vaStringTools::Format("right %.5f %.5f %.5f",m_right.x,m_right.y,m_right.z),vaStringTools::Format("up %.5f %.5f %.5f",m_up.x,m_up.y,m_up.z)});
             Configure();
+        }else if(m_restart) {
+            m_restart=false;if(m_mode==0)m_cameraLog.resize(m_cameraLogMark);
+            Configure();
         }else if(++m_frame>Count()) {
             if(++m_mode==int(m_modes.size())){m_mode=0;if(++m_cond==int(m_conds.size())){Finish(tool);return;}}
-            Configure();
+            m_restarts=0;Configure();
         }
         const Cond& c=m_conds[m_cond];
         const float dt=m_frame<=0?c.mean:c.dt[m_frame-1];
@@ -154,6 +162,12 @@ public:
         if(m_done)return;m_rendered=true;
         if(!m_poseReady)return;
         const auto& c=m_modes[m_mode];auto s=m_parent.GetSMAA();
+        if(color->GetSizeX()!=1920||color->GetSizeY()!=1061) {
+            tool.ReportAddRowValues({"window_resized",m_conds[m_cond].name,c.name,std::to_string(m_frame),std::to_string(color->GetSizeX()),std::to_string(color->GetSizeY()),"RESTART"});
+            const_cast<vaApplicationBase&>(m_parent.GetApplication()).SetWindowClientAreaSize(vaVector2i(1920,1061));
+            if(m_frame>=0&&++m_restarts>5){m_failed=true;tool.ReportAddRowValues({"failed_size",m_conds[m_cond].name,c.name,std::to_string(m_frame),"FAIL"});}
+            m_restart=true;return;
+        }
         bool ok=m_parent.Settings().CurrentAAOption==(c.ssref?CMAA2Sample::AAType::SuperSampleReference:CMAA2Sample::AAType::SMAA_AdaptiveTemporal);
         if(!c.ssref)ok=ok&&s->GetAdaptiveSearch()&&s->GetSelectedTemporal()==c.temporal&&s->GetResolveVariant()==c.variant&&((s->GetPresentedOutputOverride()!=nullptr)==c.temporal);
         if(color->GetSizeX()!=1920||color->GetSizeY()!=1061)ok=false;
