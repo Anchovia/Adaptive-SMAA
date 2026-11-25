@@ -7,6 +7,9 @@
 //     SMAA Adaptive + Temporal (Switch-T2xR-AT) or SMAA 1X (Switch-T2xR-O1X) at frame 90 and back to T2x-R at frame
 //     150; AT-Reset90 (history restarted at frame 90, frames 90..149 saved) and T2xR-Reset150 (history restarted at
 //     frame 150, frames 150..239 saved) as their references.
+//     If the window stops being 1920x1061 (a display or desktop change while the PC was idle), the harness sets the size
+//     back and restarts the current mode from its warm-up, so no frame of the wrong size is kept; more than five restarts
+//     of one mode during its saved frames fail the run.
 //   -improvedSmaaShowcase "<bistro|minecraft> <output dir>": UI shown, SMAA Adaptive + Temporal (then
 //     SMAA 1X for comparison) at Ultra while the flythrough moves from play time 2.0 at normal speed. Saves
 //     the displayed back buffer with the UI and the final colour at frames 0, 60, 120, 180 and 239.
@@ -16,7 +19,8 @@ class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
     struct Mode {const char *name; AA aa; int preset; Kind kind; int saveFrom, saveTo;};
     std::vector<Mode> m_modes;
     bool m_showcase,m_minecraft,m_started=false,m_done=false,m_failed=false,m_rendered=false;
-    int m_slot=0,m_frame=-60;
+    int m_slot=0,m_frame=-60,m_restarts=0;
+    bool m_restart=false;
     double m_lastProgress=0;
     std::wstring m_output;
     const Mode& Current() const {return m_modes[m_slot];}
@@ -76,10 +80,10 @@ public:
         }else {
             if(!m_rendered){if(now-m_lastProgress>90){m_failed=true;tool.ReportAddText("Render-readiness timeout.\r\n");Finish(tool);}return;}
             m_rendered=false;m_lastProgress=now;
-            ++m_frame;
-            if(m_frame>=240) {
+            if(m_restart){m_restart=false;Configure();}
+            else if(++m_frame>=240) {
                 if(++m_slot==int(m_modes.size())){Finish(tool);return;}
-                Configure();
+                m_restarts=0;Configure();
             }
         }
         const int phase=m_frame<0?0:m_frame%240;
@@ -95,6 +99,12 @@ public:
     void OnRender(AutoBenchTool&) override {}
     void OnRenderComparePoint(AutoBenchTool& tool,vaImageCompareTool&,vaRenderDeviceContext& ctx,const shared_ptr<vaTexture>& color,shared_ptr<vaPostProcess>&) override {
         if(m_done)return;m_rendered=true;const auto s=m_parent.GetSMAA();const auto& c=Current();
+        if(color->GetSizeX()!=1920||color->GetSizeY()!=1061) {
+            tool.ReportAddRowValues({"window_resized",c.name,std::to_string(m_frame),std::to_string(color->GetSizeX()),std::to_string(color->GetSizeY()),"RESTART"});
+            const_cast<vaApplicationBase&>(m_parent.GetApplication()).SetWindowClientAreaSize(vaVector2i(1920,1061));
+            if(m_frame>=0&&++m_restarts>5){m_failed=true;tool.ReportAddRowValues({"failed_size",c.name,std::to_string(m_frame),"FAIL"});}
+            m_restart=true;return;
+        }
         const AA aa=AaAt(m_frame);
         const bool improved=aa==AA::SMAA_AdaptiveTemporal,temporal=improved&&TemporalAt(m_frame),t2xR=aa==AA::SMAA_T2xR;
         const vaVector2 jitter=s->GetTemporalJitterOffset();

@@ -76,7 +76,8 @@ def main():
         # This branch's runner (waits while any CMAA2 is open) drives the b616dbc build in its own worktree, which stays untouched.
         capture(V1, ['-Mode', 'Capture', '-Root', str(REF), '-Scene', 'minecraft', '-Label', 'ref-b616-m', '-OutputRoot', str(D / 'c35'), '-WaitForIdleMinutes', a.wait])
     r = root_of('c35/ref-b616-m', 'minecraft')
-    run([py, prune, '--capture', r, '--c29-spatial', D / m['s29'], '--c29-temporal', D / m['t29'], '--c30', D / m['c30'], '--modes', o_off,
+    if not (DOC1 / 'pruned-c35-minecraft.json').is_file():
+      run([py, prune, '--capture', r, '--c29-spatial', D / m['s29'], '--c29-temporal', D / m['t29'], '--c30', D / m['c30'], '--modes', o_off,
          '--manifest', DOC1 / 'pruned-c35-minecraft.json'])
     for extra in ('AT-Toggle', 'AT-Reset150'):
         shutil.rmtree(r / extra, ignore_errors=True)
@@ -92,7 +93,8 @@ def main():
         if not json.loads(out.read_text(encoding='utf-8'))['required_checks_pass']:
             log(f'required checks failed for {scene}')
             sys.exit(1)
-        run([py, prune, '--capture', cap, '--c29-spatial', D / s['s29'], '--c29-temporal', D / s['t29'], '--c30', D / s['c30'], '--modes', o_off,
+        if not (DOC1 / f'pruned-c36-{scene}.json').is_file():
+          run([py, prune, '--capture', cap, '--c29-spatial', D / s['s29'], '--c29-temporal', D / s['t29'], '--c30', D / s['c30'], '--modes', o_off,
              '--manifest', DOC1 / f'pruned-c36-{scene}.json'])
     # 3. the seven c33 translation paths with the combined build
     DOC2.mkdir(parents=True, exist_ok=True)
