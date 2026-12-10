@@ -1,5 +1,7 @@
 # velocity ping-pong으로 (c) 비용 줄이기
 
+> **최신 결과 기준 문서는 이 문서가 아니다 (2026-12-11 표시).** Adaptive SMAA(1% 단계), 선택 경로 + (c') Cross5, 최종 조합(A+선택 경로+Cross5)의 최신 품질·시간·구현·결정 상태는 `Deliverables/SMAA-Paper-Reference-Summary-ko.md`(2026-12-09, 작업 폴더 `C:/Users/USER/Desktop/research`, Git에 넣지 않음)를 따른다. 이 문서의 수치나 서술과 다르면 그 문서가 우선이다.
+
 브랜치 `experiment/selected-history-velocity-pingpong`의 기반 커밋은 거르기 실험 브랜치의 끝 `2bbef55`다. 기존 (c)를 같은 프로세스에서 비교해야 하므로 그 브랜치 위에서 시작했다. 따라서 `experiment/selected-history-rejection`의 거르기 (a)(b)(c) 코드와 하니스, 분석 도구를 그대로 물려받는다. push하지 않았다. 2026-11-20에 구현, 품질 캡처와 분석, GPU 시간 측정을 했다. Adaptive와의 결합은 하지 않았다.
 
 ## 관련 브랜치
