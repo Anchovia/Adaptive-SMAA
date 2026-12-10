@@ -1,5 +1,7 @@
 # Adaptive 1% 단계 + 선택 경로 + (c') Cross5 정리 브랜치
 
+> **최신 결과 기준 문서는 이 문서가 아니다 (2026-12-11 표시).** Adaptive SMAA(1% 단계), 선택 경로 + (c') Cross5, 최종 조합(A+선택 경로+Cross5)의 최신 품질·시간·구현·결정 상태는 `Deliverables/SMAA-Paper-Reference-Summary-ko.md`(2026-12-09, 작업 폴더 `C:/Users/USER/Desktop/research`, Git에 넣지 않음)를 따른다. 이 문서의 수치나 서술과 다르면 그 문서가 우선이다.
+
 브랜치 `tooling/adaptive-selected-cross5-minimal`은 `baseline/selected-temporal`(b6c3ebc)에서 분기했다. 최종 조합으로 추천된 Adaptive 1% 단계 + 선택 경로 + (c') Cross5에 필요한 코드만 기준선 위에 넣은 정리 구현이다. 결합 브랜치 `experiment/adaptive-selected-cross5`에 함께 있던 거르기 (a)(b)(c), (c'), Keep, Footprint12, 19번 변형과 `PreviousDepthUnpack` 칸은 넣지 않았다. 2026-11-20에 만들었고 push하지 않았다. `-R`은 계속 camera/depth reprojection만 뜻한다.
 
 ## 관련 브랜치
