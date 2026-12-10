@@ -1,5 +1,7 @@
 # 22번: 정지 중 원본 T2X-R, 이동 중 선택 경로
 
+> **최신 결과 기준 문서는 이 문서가 아니다 (2026-12-11 표시).** Adaptive SMAA(1% 단계), 선택 경로 + (c') Cross5, 최종 조합(A+선택 경로+Cross5)의 최신 품질·시간·구현·결정 상태는 `Deliverables/SMAA-Paper-Reference-Summary-ko.md`(2026-12-09, 작업 폴더 `C:/Users/USER/Desktop/research`, Git에 넣지 않음)를 따른다. 이 문서의 수치나 서술과 다르면 그 문서가 우선이다.
+
 브랜치 `experiment/case22-still-t2x-switch`는 `baseline/selected-temporal`(b6c3ebc)에서 분기했다. 공간 처리는 Original SMAA다. 8-case 행렬의 구성이 아니라 선택 경로의 정지 화면 품질 저하를 줄일 수 있는지 보는 별도 비교 구성이다. `-R`은 계속 camera/depth reprojection만 뜻한다.
 
 ## 동작
