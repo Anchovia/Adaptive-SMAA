@@ -1,5 +1,7 @@
 # (c') 1px 세로 선 고치기: history가 읽는 범위에서 이전 velocity 판정
 
+> **최신 결과 기준 문서는 이 문서가 아니다 (2026-12-11 표시).** Adaptive SMAA(1% 단계), 선택 경로 + (c') Cross5, 최종 조합(A+선택 경로+Cross5)의 최신 품질·시간·구현·결정 상태는 `Deliverables/SMAA-Paper-Reference-Summary-ko.md`(2026-12-09, 작업 폴더 `C:/Users/USER/Desktop/research`, Git에 넣지 않음)를 따른다. 이 문서의 수치나 서술과 다르면 그 문서가 우선이다.
+
 브랜치 `experiment/selected-history-velocity-footprint`의 기반 커밋은 velocity ping-pong 브랜치의 끝 `f927d1a`다. (c)와 (c')를 같은 프로세스에서 다시 찍어 비교해야 하므로 코디네이터의 지시대로 그 브랜치 위에서 시작했다. 따라서 거르기 (a)(b)(c)와 (c')(`a74af64`) 코드에 의존한다. 2026-11-20에 구현, 품질 캡처, 분석과 nearest 확대 검사를 했다. 품질 결과를 보고한 뒤 허락을 받아 Smoke와 Benchmark로 GPU 시간을 쟀다(Profile은 하지 않았다). push하지 않았고 Adaptive와의 결합도 하지 않았다. 작업 중 PC가 재시작되어 커밋 전 수정 5개 파일이 남은 상태에서 이어서 했다. 남은 파일은 의도한 내용과 같았다.
 
 ## 관련 브랜치
