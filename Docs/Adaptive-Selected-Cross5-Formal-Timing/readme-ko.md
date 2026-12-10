@@ -1,5 +1,7 @@
 # 최종 조합 정식 시간 측정 (전체 화면 1920×1080)
 
+> **최신 결과 기준 문서는 이 문서가 아니다 (2026-12-11 표시).** Adaptive SMAA(1% 단계), 선택 경로 + (c') Cross5, 최종 조합(A+선택 경로+Cross5)의 최신 품질·시간·구현·결정 상태는 `Deliverables/SMAA-Paper-Reference-Summary-ko.md`(2026-12-09, 작업 폴더 `C:/Users/USER/Desktop/research`, Git에 넣지 않음)를 따른다. 이 문서의 수치나 서술과 다르면 그 문서가 우선이다.
+
 브랜치 `validation/adaptive-selected-cross5-formal-timing`은 정리 브랜치 `tooling/adaptive-selected-cross5-minimal`의 `60bae94`에서 분기했다. 지금까지의 시간은 모두 숨김 창에서 잰 engineering 값이었다. 보고서에 쓸 정식(formal) 값을 얻으려고 정리 브랜치의 실행 파일 구성으로 다섯 mode를 화면에 띄운 상태에서 쟀다. 사용자가 화면 조건을 전체 화면 1920×1080으로 정했다. 2026-11-21에 쟀고 push하지 않았다. 렌더러와 셰이더는 바꾸지 않았다(SMAA 폴더는 `60bae94`와 같다). `-R`은 계속 camera/depth reprojection만 뜻한다.
 
 ## 관련 브랜치
