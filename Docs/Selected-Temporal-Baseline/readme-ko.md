@@ -1,5 +1,7 @@
 # 선택적 temporal 기준선 두 가지
 
+> **최신 결과 기준 문서는 이 문서가 아니다 (2026-12-11 표시).** Adaptive SMAA(1% 단계), 선택 경로 + (c') Cross5, 최종 조합(A+선택 경로+Cross5)의 최신 품질·시간·구현·결정 상태는 `Deliverables/SMAA-Paper-Reference-Summary-ko.md`(2026-12-09, 작업 폴더 `C:/Users/USER/Desktop/research`, Git에 넣지 않음)를 따른다. 이 문서의 수치나 서술과 다르면 그 문서가 우선이다.
+
 2026-11-07부터 ⑱ 대신 아래 두 구성을 기준선으로 쓴다. 둘 다 브랜치 `baseline/selected-temporal`에 있고 `vaSMAAWrapper::ApplyTemporalRoute`로 고른다. ⑱은 `baseline/selected-temporal-case18`에 그대로 보존한다. `-R`은 계속 camera/depth reprojection만 뜻한다.
 
 | 기준선 | 경로 값 | 하니스 모드 이름 |
