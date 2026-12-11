@@ -14,7 +14,7 @@ public:
 private:
     using Route=vaSMAAWrapper::TemporalRoute;
     using Filter=vaSMAAWrapper::SelectedHistoryFilter;
-    struct Mode {const char *name; Route route; Filter filter=Filter::None; bool spatial=false; bool adaptive=false; int stillFrames=0; bool reference=false;};
+    struct Mode {const char *name; Route route; Filter filter=Filter::None; bool spatial=false; bool adaptive=false; int stillFrames=0; bool reference=false; bool motionGuard=false; bool clamp=false;};
     std::vector<Mode> m_modes;
     Phase m_phase;
     Stress m_stress;
@@ -31,7 +31,7 @@ private:
         const auto c=Current();auto s=m_parent.GetSMAA();
         s->CleanupTemporaryResources();
         m_parent.Settings().CurrentAAOption=c.reference?CMAA2Sample::AAType::SuperSampleReference:c.spatial?CMAA2Sample::AAType::SMAA:CMAA2Sample::AAType::SMAA_T2x_Reprojected;
-        s->SetSelectedHistoryFilter(c.filter);s->SetAdaptiveSearch(c.adaptive);s->SetStillT2XStage(c.stillFrames);
+        s->SetSelectedHistoryFilter(c.filter);s->SetAdaptiveSearch(c.adaptive);s->SetStillT2XStage(c.stillFrames);s->SetStillT2XMotionGuard(c.motionGuard);s->SetStillT2XNeighborhoodClamp(c.clamp);
         if(!c.spatial&&!c.reference)s->ApplyTemporalRoute(c.route);
         s->ResetTemporalHistory();m_frame=Capturing()?-60:-300;
         m_samples.clear();m_rendered=false;m_lastProgress=m_lastTick=m_parent.GetApplication().GetTimeFromStart();
@@ -70,14 +70,20 @@ public:
         static const char *sel="ABL-ET2X-R-PreviousRawEdge-CatmullRomRGB-Fixed080-EncodedGamma2Blend+OPT-NeighborhoodNoDepth+PresentHistory+NoVelocityAlpha";
         static const std::string names[]={sel,std::string(sel)+"+HistoryVelocityPingPongCross5",
             std::string("A-")+sel,std::string("A-")+sel+"+HistoryVelocityPingPongCross5",
-            std::string("A-")+sel+"+HistoryVelocityPingPongCross5+StillT2XStage1",std::string("A-")+sel+"+HistoryVelocityPingPongCross5+StillT2XStage4"};
+            std::string("A-")+sel+"+HistoryVelocityPingPongCross5+StillT2XStage1",std::string("A-")+sel+"+HistoryVelocityPingPongCross5+StillT2XStage4",
+            std::string("A-")+sel+"+HistoryVelocityPingPongCross5+StillT2X1Guard",
+            std::string("A-")+sel+"+HistoryVelocityPingPongCross5+StillT2X1GuardClamp"};
         // SMAA 1X and the Original selected-route modes are in the c28 capture of the base branch; this
         // branch captures and times native case 4 and the final combination (both bridge to c28) and the
-        // two still-stage variants.
+        // still-stage variants (wait 1 or 4 still frames; wait 1 with the motion guard, and also with the
+        // 3x3 clamp of the previous colour). The last two names are short so that capture paths stay
+        // within MAX_PATH (StillT2X1Guard = StillT2XStage1 + motion guard, Clamp = 3x3 clamp).
         m_modes.push_back({"O-T2X-R",Route::NativeT2XR});
         m_modes.push_back({names[3].c_str(),Route::Selected,Filter::VelocityPingPongCross5,false,true});
         m_modes.push_back({names[4].c_str(),Route::Selected,Filter::VelocityPingPongCross5,false,true,1});
         m_modes.push_back({names[5].c_str(),Route::Selected,Filter::VelocityPingPongCross5,false,true,4});
+        m_modes.push_back({names[6].c_str(),Route::Selected,Filter::VelocityPingPongCross5,false,true,1,false,true});
+        m_modes.push_back({names[7].c_str(),Route::Selected,Filter::VelocityPingPongCross5,false,true,1,false,true,true});
         m_sceneName=StressScene()?CMAA2Sample::GetSMAATemporalStressScenarioName(stress):(minecraft?"minecraft":"bistro");
         // 2x resolution, 3x3 grid, 8x MSAA, no history: a spatial reference proxy, not temporal ground truth.
         if(StressScene())m_modes.push_back({"SS-Reference",Route::NativeT2XR,Filter::None,false,false,0,true});
@@ -94,7 +100,7 @@ public:
             auto& app=const_cast<vaApplicationBase&>(m_parent.GetApplication());app.SetVsync(false);app.SetFramerateLimit(0);
             tool.ReportStart();
             tool.ReportAddRowValues({"presentation_timeline","240","60","120","60","60fps","2.0"});
-            tool.ReportAddText("Still-phase T2x stage harness: native case4, Adaptive (Ultra 1% tiers, RGBA8 edge target) + selected route + (c') Cross5, and the same with the still-phase T2x stage after 1 and 4 still frames.\r\n");
+            tool.ReportAddText("Still-phase T2x stage harness: native case4, Adaptive (Ultra 1% tiers, RGBA8 edge target) + selected route + (c') Cross5, and the same with the still-phase T2x stage after 1 and 4 still frames, and after 1 with the motion guard (no blend on the first moving frame), with and without the 3x3 clamp of the previous colour.\r\n");
             if(StressScene())tool.ReportAddText("Scene: SMAA Temporal Stress Test, scenario "+m_sceneName+"\r\nUltra; fixed60; procedural state at time frame/60 s (ca89855 timeline); camera fixed unless the scenario moves it; native paired pattern On; camera/depth reprojection only, object motion vectors not connected. SS-Reference: 2x resolution, 3x3 grid, 8x MSAA, no history.\r\n");
             else tool.ReportAddText(std::string("Scene: ")+(m_minecraft?"minecraft":"bistro")+"\r\nUltra; fixed60; still60/move120/still60 from play time 2.0; native paired pattern On; case17 pattern Off; camera/depth reprojection only.\r\n");
             static const char *phases[]={"Capture: RGB PNG every frame; production shaders only; no diagnostics.\r\n",
@@ -143,7 +149,7 @@ public:
     void OnRender(AutoBenchTool&) override {}
     void OnRenderComparePoint(AutoBenchTool& tool,vaImageCompareTool&,vaRenderDeviceContext& ctx,const shared_ptr<vaTexture>& color,shared_ptr<vaPostProcess>&) override {
         if(m_done)return;m_rendered=true;const auto s=m_parent.GetSMAA();const auto c=Current();
-        bool ok=s->GetSelectedHistoryFilter()==c.filter&&s->GetAdaptiveSearch()==c.adaptive&&s->GetStillT2XStage()==c.stillFrames;
+        bool ok=s->GetSelectedHistoryFilter()==c.filter&&s->GetAdaptiveSearch()==c.adaptive&&s->GetStillT2XStage()==c.stillFrames&&s->GetStillT2XMotionGuard()==c.motionGuard&&s->GetStillT2XNeighborhoodClamp()==c.clamp;
         const bool stage=s->LastFrameUsedStillT2XStage();
         const auto jitter=s->GetLastTemporalProjectionOffset();
         if(c.reference)ok=m_parent.Settings().CurrentAAOption==CMAA2Sample::AAType::SuperSampleReference;
@@ -152,7 +158,7 @@ public:
             ok=ok&&m_parent.Settings().CurrentAAOption==CMAA2Sample::AAType::SMAA_T2x_Reprojected&&s->GetTemporalModeEnabled()&&s->GetTemporalReprojectionEnabled();
             ok=ok&&s->IsTemporalRoute(c.route);
             ok=ok&&((s->GetPresentedOutputOverride()!=nullptr)==(c.route!=Route::NativeT2XR));
-            ok=ok&&(!stage||c.stillFrames>0);
+            ok=ok&&(!stage||c.stillFrames>0)&&(!s->LastFrameSkippedStillT2XBlend()||(stage&&c.motionGuard));
             const bool jittered=c.route==Route::NativeT2XR||stage;
             ok=ok&&(jittered?(abs(jitter.x)==.25f&&abs(jitter.y)==.25f):(jitter.x==0&&jitter.y==0));
         }
@@ -160,9 +166,9 @@ public:
         if(color->GetSizeX()!=1920||color->GetSizeY()!=1061){ok=false;tool.ReportAddRowValues({"failed_size",c.name,std::to_string(m_frame),std::to_string(color->GetSizeX()),std::to_string(color->GetSizeY()),"FAIL"});}
         if(!ok)tool.ReportAddRowValues({"failed_state",c.name,std::to_string(m_frame),"FAIL"});
         m_failed=m_failed||!ok;if(!Capturing()||m_frame<0)return;
-        tool.ReportAddRowValues({"mode_check",c.name,std::to_string(m_frame),vaStringTools::Format("%.6f",jitter.x),vaStringTools::Format("%.6f",jitter.y),c.reference?"reference":stage?"still_t2x_stage":"no_stage",ok?"PASS":"FAIL"});
+        tool.ReportAddRowValues({"mode_check",c.name,std::to_string(m_frame),vaStringTools::Format("%.6f",jitter.x),vaStringTools::Format("%.6f",jitter.y),c.reference?"reference":stage?(s->LastFrameSkippedStillT2XBlend()?"still_t2x_stage_guarded":"still_t2x_stage"):"no_stage",ok?"PASS":"FAIL"});
         const auto dir=m_output+vaStringTools::SimpleWiden(c.name)+L"/";vaFileTools::EnsureDirectoryExists(dir);
-        if(!color->SaveToPNGFile(ctx,dir+vaStringTools::SimpleWiden(vaStringTools::Format("frame_%05d.png",m_frame))))m_failed=true;
+        if(!color->SaveToPNGFile(ctx,dir+vaStringTools::SimpleWiden(vaStringTools::Format("frame_%05d.png",m_frame)))){m_failed=true;tool.ReportAddRowValues({"failed_png",c.name,std::to_string(m_frame),"FAIL"});}
     }
     bool IsDone(AutoBenchTool&) const override {return m_done;}
     float GetProgress() const override {return float(m_slot)/float(m_modes.size());}

@@ -4,7 +4,7 @@
    commit (experiment/adaptive-selected-cross5 4a26f7c), Original and Adaptive, four presets, with and
    without reprojection (selected-route shaders with reprojection only). The branch only adds an entry
    point, so nothing else may change.
-2. The new SelectedStillT2XStagePS compiles in the same combinations.
+2. The new SelectedStillT2XStagePS and SelectedStillT2XStageClampPS compile in the same combinations.
 
 The macros follow SMAA::SMAA and the profiles of vaSMAAWrapperDX11::CreateTechnique, as in
 audit_adaptive_selected_cross5_shaders.py.
@@ -28,7 +28,7 @@ SELECTED += [(T, e, 'ps_5_0') for e in ('SelectedNeighborhoodPS', 'SelectedResol
                                         'SelectedNeighborhoodVelocityAlphaPS', 'SelectedResolveVelocityPingPongPS',
                                         'SelectedResolveVelocityPingPongKeepPS', 'SelectedResolveVelocityCross5PS',
                                         'SelectedResolveVelocityFootprint12PS')]
-NEW = [(T, 'SelectedStillT2XStagePS', 'ps_5_0')]
+NEW = [(T, 'SelectedStillT2XStagePS', 'ps_5_0'), (T, 'SelectedStillT2XStageClampPS', 'ps_5_0')]
 PRESETS = ['LOW', 'MEDIUM', 'HIGH', 'ULTRA']
 
 

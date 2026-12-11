@@ -1,4 +1,4 @@
-"""Small-ROI nearest-neighbour sheets (x6) for direct pixel inspection; rows reference/T2X-R/final/stage1/stage4
+"""Small-ROI nearest-neighbour sheets (x6) for direct pixel inspection; rows reference/T2X-R/final/stage1/guard/clamp
 (or a comma-separated list as the 12th argument); rows whose folder is missing are left out.
 usage: still_t2x_stage_zoom.py <scene> <run dir> <out dir> <name> <x0> <y0> <first frame> [count=6] [w=64] [h=44] [z=6]
 """
@@ -12,7 +12,7 @@ n = int(sys.argv[8]) if len(sys.argv) > 8 else 6
 w = int(sys.argv[9]) if len(sys.argv) > 9 else 64
 h = int(sys.argv[10]) if len(sys.argv) > 10 else 44
 z = int(sys.argv[11]) if len(sys.argv) > 11 else 6
-rows = sys.argv[12].split(',') if len(sys.argv) > 12 else ['reference', 'T2X-R', 'final', 'stage1', 'stage4']
+rows = sys.argv[12].split(',') if len(sys.argv) > 12 else ['reference', 'T2X-R', 'final', 'stage1', 'guard', 'clamp']
 rows = [r for r in rows if r == 'reference' or (run / C37[r]).is_dir()]
 S = Image.new('RGB', (70 + n * (w * z + 4), 16 + len(rows) * (h * z + 4)), 'white')
 D = ImageDraw.Draw(S)

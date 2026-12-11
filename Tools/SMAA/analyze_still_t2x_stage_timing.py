@@ -20,7 +20,8 @@ def ci(v):
 
 SEL = 'ABL-ET2X-R-PreviousRawEdge-CatmullRomRGB-Fixed080-EncodedGamma2Blend+OPT-NeighborhoodNoDepth+PresentHistory+NoVelocityAlpha'
 FINAL = 'A-' + SEL + '+HistoryVelocityPingPongCross5'
-SHORT = {'O-T2X-R': 'T2X-R', FINAL: 'final', FINAL + '+StillT2XStage1': 'stage1', FINAL + '+StillT2XStage4': 'stage4'}
+SHORT = {'O-T2X-R': 'T2X-R', FINAL: 'final', FINAL + '+StillT2XStage1': 'stage1', FINAL + '+StillT2XStage4': 'stage4',
+         FINAL + '+StillT2X1Guard': 'guard', FINAL + '+StillT2X1GuardClamp': 'clamp'}
 METRICS = ['SMAA', 'SMAA/still', 'SMAA/moving', 'WholeFrame', 'WholeFrame/still', 'WholeFrame/moving',
            'SR_Resolve', 'SR_Resolve/still', 'SR_StillT2XStage/still', 'SF_Spatial', 'SR_CameraVelocity', 'WallFrame']
 
@@ -42,7 +43,7 @@ def main():
                     aggregate = r[0]
         text = open(path, encoding='utf-8', errors='replace').read()
         res = {'report': path, 'aggregate_pass': 'Aggregate: PASS' in text, 'modes': {}}
-        for mode in ('T2X-R', 'final', 'stage1', 'stage4'):
+        for mode in ('T2X-R', 'final', 'stage1', 'stage4', 'guard', 'clamp'):
             m = {}
             for metric in METRICS:
                 v = runs.get((mode, metric))
@@ -52,7 +53,7 @@ def main():
                              'p95_ms_mean': statistics.mean(p95[(mode, metric)])}
             res['modes'][mode] = m
         for base in ('final', 'T2X-R'):
-            for mode in ('stage1', 'stage4', 'final'):
+            for mode in ('stage1', 'stage4', 'guard', 'clamp', 'final'):
                 if mode == base or mode not in res['modes'] or not res['modes'][mode]:
                     continue
                 d = {}

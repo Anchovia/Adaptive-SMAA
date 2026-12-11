@@ -7,6 +7,8 @@ the previous frame at frames 61..180):
   stage N     stage and jitter +-0.25 at frames N+1..61 and N+181..239, else jitter 0 and no stage
               (the decision of a frame is made at the end of the previous one, so frame 61, the first
               moving frame, still has the stage)
+  StillT2X1Guard(Clamp)  stage 1 with the motion guard: frame 61 is jittered but skips the blend
+              (still_t2x_stage_guarded); the 3x3 clamp does not change the route
 usage: check_still_t2x_stage_routes.py <results.csv> [--stress]   (--stress: camera fixed for all 240 frames)
 """
 import csv, json, sys
@@ -18,11 +20,14 @@ def expected(name, f, stress):
         return True, 'no_stage'
     if name == 'SS-Reference':
         return None
-    n = 1 if name.endswith('StillT2XStage1') else 4 if name.endswith('StillT2XStage4') else 0
+    guard = name.endswith('+StillT2X1Guard') or name.endswith('+StillT2X1GuardClamp')
+    base = name.rsplit('+', 1)[0] + '+StillT2XStage1' if guard else name
+    n = 1 if base.endswith('StillT2XStage1') else 4 if base.endswith('StillT2XStage4') else 0
     if n == 0:
         return False, 'no_stage'
     stage = f >= n + 1 if stress else (n + 1 <= f <= 61 or f >= n + 181)
-    return stage, 'still_t2x_stage' if stage else 'no_stage'
+    label = ('still_t2x_stage_guarded' if guard and not stress and f == 61 else 'still_t2x_stage') if stage else 'no_stage'
+    return stage, label
 
 
 def main():
@@ -51,9 +56,10 @@ def main():
             zero = float(r[3]) == 0 and float(r[4]) == 0
             if not ((jittered if e[0] else zero) and r[5] == e[1]):
                 bad.append((f, r[3:6]))
-        stages = [f for f in range(240) if f in frames and frames[f][5] == 'still_t2x_stage']
+        stages = [f for f in range(240) if f in frames and frames[f][5].startswith('still_t2x_stage')]
+        guarded = [f for f in range(240) if f in frames and frames[f][5] == 'still_t2x_stage_guarded']
         out[name] = {'frames': len(frames), 'mismatch': len(bad), 'first_mismatches': bad[:5],
-                     'stage_frames': f'{len(stages)} ({stages[0]}..{stages[-1]})' if stages else '0'}
+                     'stage_frames': f'{len(stages)} ({stages[0]}..{stages[-1]})' if stages else '0', 'guarded_frames': guarded}
     print(json.dumps(out, indent=1))
     sys.exit(0 if all(v['mismatch'] == 0 and v['frames'] == 240 for v in out.values()) else 1)
 
