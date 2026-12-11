@@ -76,6 +76,12 @@ namespace VertexAsylum
         bool                        m_lastFrameStillStage           = false;    // the last drawn frame used them
         int                         m_stillFrames                   = 0;
         int                         m_stillFramesToJitter           = 1;
+        // Motion guard: the jitter of a frame is chosen before its camera is compared, so the first frame
+        // after the camera starts moving is still jittered. With the guard, that frame skips the two-frame
+        // blend (the selected resolve runs on its jittered spatial colour as on a moving frame).
+        bool                        m_stillMotionGuard              = false;
+        bool                        m_lastFrameStillBlendSkipped    = false;
+        bool                        m_stillNeighborhoodClamp        = false;    // clamp the previous colour of the blend to the current 3x3
         vaVector2                   m_lastTemporalProjectionOffset  = vaVector2(0,0);
 
         //bool                        m_debugShowEdges;
@@ -136,7 +142,12 @@ namespace VertexAsylum
             if(m_stillT2XStage!=enabled||(enabled&&m_stillFramesToJitter!=framesToJitter)){m_stillT2XStage=enabled;if(enabled)m_stillFramesToJitter=framesToJitter;ResetTemporalHistory();}
         }
         int GetStillT2XStage() const {return m_stillT2XStage?m_stillFramesToJitter:0;}
+        void SetStillT2XMotionGuard(bool enabled) {if(m_stillMotionGuard!=enabled){m_stillMotionGuard=enabled;ResetTemporalHistory();}}
+        bool GetStillT2XMotionGuard() const {return m_stillMotionGuard;}
+        void SetStillT2XNeighborhoodClamp(bool enabled) {if(m_stillNeighborhoodClamp!=enabled){m_stillNeighborhoodClamp=enabled;ResetTemporalHistory();}}
+        bool GetStillT2XNeighborhoodClamp() const {return m_stillNeighborhoodClamp;}
         bool LastFrameUsedStillT2XStage() const {return m_lastFrameStillStage;}
+        bool LastFrameSkippedStillT2XBlend() const {return m_lastFrameStillBlendSkipped;}
         // frame 0/S0 uses SMAA jitter (+0.25, -0.25), while frame 1/S1 uses
         // (-0.25, +0.25) in clip space. vaCameraBase::SetSubpixelOffset flips
         // Y while applying it to the projection matrix.

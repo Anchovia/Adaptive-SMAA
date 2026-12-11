@@ -532,6 +532,7 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
             if( stillStage && !velocityPingPong )
             { VA_LOG_ERROR("The still-phase T2x stage needs the (c') velocity ping-pong"); return vaDrawResultFlags::UnspecifiedError; }
             const bool stillStageFrame = stillStage && m_stillJitter;
+            bool stillBlendSkipped = false;
             if( stillStage )
             {
                 for( shared_ptr<vaTexture> * texture : { &m_stillPreviousSpatial, &m_stillStabilized } )
@@ -582,12 +583,14 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
                 // Still-phase T2x stage: the two-frame blend replaces the spatial colour as the resolve
                 // input and as the next history outside the selection.
                 ID3D11ShaderResourceView * resolveCurrentSRV = currentSpatialSRV;
-                if( stillStageFrame )
+                // Motion guard: the camera moved since the last frame (still count 0), so skip the blend.
+                stillBlendSkipped = stillStageFrame && m_stillMotionGuard && m_stillFrames == 0;
+                if( stillStageFrame && !stillBlendSkipped )
                 {
                     vaScopeTimer stageTimer("SR_StillT2XStage", &deviceContext);
                     ID3D11ShaderResourceView * previousSpatialSRV = m_stillPreviousSpatialValid ? m_stillPreviousSpatial->SafeCast<vaTextureDX11*>( )->GetSRV( ) : currentSpatialSRV;
                     m_smaa->stillT2XStage( dx11Context, currentSpatialSRV, previousSpatialSRV, velocitySRV, m_previousVelocity->SafeCast<vaTextureDX11*>( )->GetSRV( ),
-                        nextHistoryRTV, m_stillStabilized->SafeCast<vaTextureDX11*>( )->GetRTV( ) );
+                        nextHistoryRTV, m_stillStabilized->SafeCast<vaTextureDX11*>( )->GetRTV( ), m_stillNeighborhoodClamp );
                     resolveCurrentSRV = m_stillStabilized->SafeCast<vaTextureDX11*>( )->GetSRV( );
                 }
                 if( m_selectedTemporal )
@@ -618,6 +621,7 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
                 m_stillJitter = m_stillFrames >= (std::max)( 1, m_stillFramesToJitter );
             }
             m_lastFrameStillStage = stillStageFrame;
+            m_lastFrameStillBlendSkipped = stillBlendSkipped;
             m_temporalHistoryValid = true;
             m_smaa->nextFrame( );
             AdvanceTemporalFrame( );
@@ -754,7 +758,7 @@ SMAATechniqueInterface* vaSMAAWrapperDX11::CreateTechnique( const char * _name, 
         tech->VS->CreateShaderAndILFromFile(shaderFileName,vsVersion,edge?"DX10_SMAAEdgeDetectionVS":neighborhood?"DX10_SMAANeighborhoodBlendingVS":"DX10_SMAAResolveVS",inputElements,shaderMacros,true);
         tech->PS->CreateShaderFromFile(L"SMAA/SelectedTemporal.hlsl","ps_5_0",name,shaderMacros,true);
         // The still-phase T2x stage covers the whole screen and ignores the stencil.
-        const bool fullScreen=name=="SelectedStillT2XStagePS";
+        const bool fullScreen=name=="SelectedStillT2XStagePS"||name=="SelectedStillT2XStageClampPS";
         tech->DSS=edge?m_DisableDepthReplaceStencil:(neighborhood||fullScreen)?m_DisableDepthNoStencil:m_DisableDepthUseStencil;
         tech->BS=m_NoBlending;
         for(int i=0;i<4;++i)tech->BlendFactor[i]=0;

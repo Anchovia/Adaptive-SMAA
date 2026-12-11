@@ -198,17 +198,33 @@ SELECTED_RESOLVE_VELOCITY_PINGPONG(SelectedResolveVelocityPingPongKeepPS, v)
 // the native SMAA resolve (O-T2X-R); its velocity weight 0.5 * saturate(1 - sqrt(||v| - |vp||) * scale)
 // comes from the (c') velocity ping-pong (one texel) instead of the 8-bit packed alpha. Writes the
 // next history (shown outside the selection) and the input of the selected resolve.
-void SelectedStillT2XStagePS(float4 p : SV_POSITION, float2 uv : TEXCOORD0,
-                             out float4 history : SV_TARGET0, out float4 stabilized : SV_TARGET1) {
-    float4 current = SMAASamplePoint(colorTex, uv);
-    float2 v = velocityTex.SampleLevel(PointSampler, uv, 0).rg;
-    float2 vp = previousVelocityTex.SampleLevel(PointSampler, uv - v, 0).rg;
-    if (any(abs(vp) > 0.5 * SELECTED_VELOCITY_UNKNOWN)) vp = float2(0.0, 0.0);
-    float weight = 0.5 * saturate(1.0 - sqrt(abs(length(v) - length(vp))) * SMAA_REPROJECTION_WEIGHT_SCALE);
-    float4 previous = SMAASamplePoint(colorTexPrev, uv - v);
-    history = float4(lerp(current.rgb, previous.rgb, weight), current.a);
-    stabilized = history;
+// The Clamp variant first clamps the previous colour to the per-channel min/max of the current spatial
+// 3x3 neighbourhood (as resolve filter (a)), against ghosts of objects that move under a still camera
+// (the camera-only velocity is zero there).
+#define SELECTED_STILL_T2X_STAGE(NAME, CLAMP)                                                           \
+void NAME(float4 p : SV_POSITION, float2 uv : TEXCOORD0,                                               \
+          out float4 history : SV_TARGET0, out float4 stabilized : SV_TARGET1) {                       \
+    float4 current = SMAASamplePoint(colorTex, uv);                                                    \
+    float2 v = velocityTex.SampleLevel(PointSampler, uv, 0).rg;                                        \
+    float2 vp = previousVelocityTex.SampleLevel(PointSampler, uv - v, 0).rg;                           \
+    if (any(abs(vp) > 0.5 * SELECTED_VELOCITY_UNKNOWN)) vp = float2(0.0, 0.0);                         \
+    float weight = 0.5 * saturate(1.0 - sqrt(abs(length(v) - length(vp))) * SMAA_REPROJECTION_WEIGHT_SCALE); \
+    float4 previous = SMAASamplePoint(colorTexPrev, uv - v);                                           \
+    if (CLAMP) {                                                                                       \
+        int2 pixel = int2(p.xy), last = int2(SMAA_RT_METRICS.zw) - 1;                                  \
+        float3 lo = current.rgb, hi = current.rgb;                                                     \
+        [unroll] for (int y = -1; y <= 1; ++y)                                                         \
+            [unroll] for (int x = -1; x <= 1; ++x) {                                                   \
+                float3 n = colorTex.Load(int3(clamp(pixel + int2(x, y), int2(0, 0), last), 0)).rgb;    \
+                lo = min(lo, n); hi = max(hi, n);                                                      \
+            }                                                                                          \
+        previous.rgb = clamp(previous.rgb, lo, hi);                                                    \
+    }                                                                                                  \
+    history = float4(lerp(current.rgb, previous.rgb, weight), current.a);                              \
+    stabilized = history;                                                                              \
 }
+SELECTED_STILL_T2X_STAGE(SelectedStillT2XStagePS, false)
+SELECTED_STILL_T2X_STAGE(SelectedStillT2XStageClampPS, true)
 
 // (c') footprint variants: the speed difference of (c') is taken as the largest one over a set of
 // previous-velocity texels around historyUV instead of the single texel under it. The weight formula,
