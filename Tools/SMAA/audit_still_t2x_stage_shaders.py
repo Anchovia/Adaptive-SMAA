@@ -4,12 +4,14 @@
    commit (experiment/adaptive-selected-cross5 4a26f7c), Original and Adaptive, four presets, with and
    without reprojection (selected-route shaders with reprojection only). The branch only adds an entry
    point, so nothing else may change.
-2. The new SelectedStillT2XStagePS and SelectedStillT2XStageClampPS compile in the same combinations.
+2. The new SelectedStillT2XStagePS, SelectedStillT2XStageClampPS and SelectedStillT2XStageDepthPS compile in
+   the same combinations. With --stage-base, the stage entry points that already exist at that commit (the
+   guard branch e64affa has the first two) must also compile to the same DXBC as there.
 
 The macros follow SMAA::SMAA and the profiles of vaSMAAWrapperDX11::CreateTechnique, as in
 audit_adaptive_selected_cross5_shaders.py.
 
-usage: audit_still_t2x_stage_shaders.py --base 4a26f7c --out <json>
+usage: audit_still_t2x_stage_shaders.py --base 4a26f7c [--stage-base e64affa] --out <json>
 """
 import argparse, hashlib, json, subprocess, tempfile
 from pathlib import Path
@@ -28,7 +30,8 @@ SELECTED += [(T, e, 'ps_5_0') for e in ('SelectedNeighborhoodPS', 'SelectedResol
                                         'SelectedNeighborhoodVelocityAlphaPS', 'SelectedResolveVelocityPingPongPS',
                                         'SelectedResolveVelocityPingPongKeepPS', 'SelectedResolveVelocityCross5PS',
                                         'SelectedResolveVelocityFootprint12PS')]
-NEW = [(T, 'SelectedStillT2XStagePS', 'ps_5_0'), (T, 'SelectedStillT2XStageClampPS', 'ps_5_0')]
+NEW = [(T, 'SelectedStillT2XStagePS', 'ps_5_0'), (T, 'SelectedStillT2XStageClampPS', 'ps_5_0'),
+       (T, 'SelectedStillT2XStageDepthPS', 'ps_5_0')]
 PRESETS = ['LOW', 'MEDIUM', 'HIGH', 'ULTRA']
 
 
@@ -59,6 +62,7 @@ def compile_(src, file, entry, profile, out, preset, reprojection, adaptive):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--base', required=True)
+    ap.add_argument('--stage-base')
     ap.add_argument('--out', required=True)
     a = ap.parse_args()
     head_src = ROOT / 'Projects/CMAA2/SMAA'
@@ -66,6 +70,8 @@ def main():
     with tempfile.TemporaryDirectory() as t:
         tmp = Path(t)
         base_src = extract(a.base, tmp / 'base')
+        stage_src = extract(a.stage_base, tmp / 'stage') if a.stage_base else None
+        stage_text = (stage_src / T).read_text(encoding='utf-8') if stage_src else ''
         for adaptive in (False, True):
             for file, entry, profile in CORE + SELECTED:
                 for reprojection in ((True,) if file == T else (False, True)):
@@ -78,14 +84,23 @@ def main():
                 for reprojection in (False, True):
                     for preset in PRESETS:
                         h, eh = compile_(head_src, file, entry, profile, tmp / 'n.o', preset, reprojection, adaptive)
-                        new_rows.append({'entry': entry, 'adaptive': adaptive, 'reprojection': reprojection, 'preset': preset,
-                                         'head': h, 'compiled': h is not None, 'error': eh})
+                        row = {'entry': entry, 'adaptive': adaptive, 'reprojection': reprojection, 'preset': preset,
+                               'head': h, 'compiled': h is not None, 'error': eh}
+                        if stage_src and entry in stage_text:
+                            sb, esb = compile_(stage_src, file, entry, profile, tmp / 's.o', preset, reprojection, adaptive)
+                            row.update(stage_base=sb, same_as_stage_base=h is not None and h == sb)
+                            row['error'] = row['error'] or esb
+                        new_rows.append(row)
     same = sum(r['same'] for r in rows)
     compiled = sum(r['compiled'] for r in new_rows)
-    result = {'base': a.base, 'fxc': str(FXC), 'unchanged': f'{same}/{len(rows)}', 'new_compiled': f'{compiled}/{len(new_rows)}',
-              'pass': same == len(rows) and compiled == len(new_rows), 'rows': rows, 'new_rows': new_rows}
+    staged = [r for r in new_rows if 'same_as_stage_base' in r]
+    stage_same = sum(r['same_as_stage_base'] for r in staged)
+    result = {'base': a.base, 'stage_base': a.stage_base, 'fxc': str(FXC), 'unchanged': f'{same}/{len(rows)}',
+              'new_compiled': f'{compiled}/{len(new_rows)}', 'stage_unchanged': f'{stage_same}/{len(staged)}',
+              'pass': same == len(rows) and compiled == len(new_rows) and stage_same == len(staged), 'rows': rows, 'new_rows': new_rows}
     Path(a.out).write_text(json.dumps(result, indent=1), encoding='utf-8')
-    print('unchanged', result['unchanged'], 'new compiled', result['new_compiled'], 'PASS' if result['pass'] else 'FAIL')
+    print('unchanged', result['unchanged'], 'new compiled', result['new_compiled'], 'stage unchanged', result['stage_unchanged'],
+          'PASS' if result['pass'] else 'FAIL')
     for r in rows + new_rows:
         if r['error']:
             print(r['entry'], r['preset'], r['error'][:300])

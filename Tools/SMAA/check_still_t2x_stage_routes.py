@@ -11,6 +11,7 @@ the previous frame at frames 61..180):
               (still_t2x_stage_guarded); the 3x3 clamp does not change the route
   StillT2X<N>Now  immediate decision: the jitter follows the frame's own camera, so the stage runs on
               frames N..60 and N+180..239 (camera equal to the previous frame for N frames)
+  StillT2X<N>NowDepth  the same with the depth gate (the route is that of StillT2X<N>Now)
 usage: check_still_t2x_stage_routes.py <results.csv> [--stress]   (--stress: camera fixed for all 240 frames)
 """
 import csv, json, sys
@@ -23,6 +24,8 @@ def expected(name, f, stress):
     if name == 'SS-Reference':
         return None
     guard = name.endswith('+StillT2X1Guard') or name.endswith('+StillT2X1GuardClamp')
+    if name.endswith('NowDepth'):
+        name = name[:-len('Depth')]
     now = name.endswith('Now')
     if now:
         n = int(name[-4])
