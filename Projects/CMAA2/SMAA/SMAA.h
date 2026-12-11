@@ -174,14 +174,15 @@ class SMAA {
          * With neighborhoodClamp the previous colour is first clamped to the current 3x3 min/max. With
          * depth and previousDepth (and the reprojection constants in b1) the depth gate runs instead; with
          * depthMinus1 and depthMinus3 as well the same-phase gate runs (previousDepth is then the depth two
-         * frames back).
+         * frames back). With depthLast too the 3x3 test against it runs as well (PhaseHybrid).
          */
         void stillT2XStage(ID3D11DeviceContext *context, ID3D11ShaderResourceView *current,
             ID3D11ShaderResourceView *previous, ID3D11ShaderResourceView *velocity,
             ID3D11ShaderResourceView *previousVelocity, ID3D11RenderTargetView *nextHistory,
             ID3D11RenderTargetView *stabilized, bool neighborhoodClamp=false,
             ID3D11ShaderResourceView *depth=nullptr, ID3D11ShaderResourceView *previousDepth=nullptr,
-            ID3D11ShaderResourceView *depthMinus1=nullptr, ID3D11ShaderResourceView *depthMinus3=nullptr);
+            ID3D11ShaderResourceView *depthMinus1=nullptr, ID3D11ShaderResourceView *depthMinus3=nullptr,
+            ID3D11ShaderResourceView *depthLast=nullptr);
 
         void reproject(ID3D11DeviceContext * context,
                        ID3D11ShaderResourceView *currentSRV,
@@ -352,6 +353,7 @@ class SMAA {
         SMAATechniqueInterface *selectedStillT2XStageClampTechnique; // the same with the 3x3 clamp of the previous colour
         SMAATechniqueInterface *selectedStillT2XStageDepthTechnique; // the same with the depth gate
         SMAATechniqueInterface *selectedStillT2XStagePhaseDepthTechnique; // the same with the same-phase depth gate
+        SMAATechniqueInterface *selectedStillT2XStagePhaseHybridTechnique; // the same plus the 3x3 test against the last depth
         SMAATechniqueInterface *        resolveTechnique;
         SMAATechniqueInterface *        separateTechnique;
 

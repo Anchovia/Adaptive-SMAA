@@ -223,7 +223,11 @@ bool SelectedStillDepthNear(float current, float previous) {
 // same still run yet, so that test passes.
 Texture2D<float> stillDepthMinus1Tex : register(t13);
 Texture2D<float> stillDepthMinus3Tex : register(t14);
-#define SELECTED_STILL_T2X_STAGE(NAME, CLAMP, DEPTH_GATE, PHASE_GATE)                                   \
+// The PhaseHybrid variant adds the 3x3 test of the DepthGate variant against the last frame's depth
+// (t15) while a same-phase test is missing, i.e. on the first three stage frames of a still run. The
+// C++ side picks it only on those frames; afterwards the PhaseDepth variant runs.
+Texture2D<float> stillDepthLastTex : register(t15);
+#define SELECTED_STILL_T2X_STAGE(NAME, CLAMP, DEPTH_GATE, PHASE_GATE, FALLBACK)                        \
 void NAME(float4 p : SV_POSITION, float2 uv : TEXCOORD0,                                               \
           out float4 history : SV_TARGET0, out float4 stabilized : SV_TARGET1) {                       \
     float4 current = SMAASamplePoint(colorTex, uv);                                                    \
@@ -260,13 +264,26 @@ void NAME(float4 p : SV_POSITION, float2 uv : TEXCOORD0,                        
             || !SelectedStillDepthNear(stillDepthMinus1Tex.Load(c), stillDepthMinus3Tex.Load(c)))      \
             weight = 0.0;                                                                              \
     }                                                                                                  \
+    if (FALLBACK) {                                                                                    \
+        int2 pixel = int2(p.xy), last = int2(SMAA_RT_METRICS.zw) - 1;                                  \
+        float depth = depthTex.Load(int3(pixel, 0)).r;                                                 \
+        bool match = SelectedStillDepthNear(depth, stillDepthLastTex.Load(int3(pixel, 0)));            \
+        [branch] if (!match) {                                                                         \
+            [unroll] for (int y = -1; y <= 1; ++y)                                                     \
+                [unroll] for (int x = -1; x <= 1; ++x)                                                 \
+                    match = match || SelectedStillDepthNear(depth,                                     \
+                        stillDepthLastTex.Load(int3(clamp(pixel + int2(x, y), int2(0, 0), last), 0))); \
+        }                                                                                              \
+        if (!match) weight = 0.0;                                                                      \
+    }                                                                                                  \
     history = float4(lerp(current.rgb, previous.rgb, weight), current.a);                              \
     stabilized = history;                                                                              \
 }
-SELECTED_STILL_T2X_STAGE(SelectedStillT2XStagePS, false, false, false)
-SELECTED_STILL_T2X_STAGE(SelectedStillT2XStageClampPS, true, false, false)
-SELECTED_STILL_T2X_STAGE(SelectedStillT2XStageDepthPS, false, true, false)
-SELECTED_STILL_T2X_STAGE(SelectedStillT2XStagePhaseDepthPS, false, false, true)
+SELECTED_STILL_T2X_STAGE(SelectedStillT2XStagePS, false, false, false, false)
+SELECTED_STILL_T2X_STAGE(SelectedStillT2XStageClampPS, true, false, false, false)
+SELECTED_STILL_T2X_STAGE(SelectedStillT2XStageDepthPS, false, true, false, false)
+SELECTED_STILL_T2X_STAGE(SelectedStillT2XStagePhaseDepthPS, false, false, true, false)
+SELECTED_STILL_T2X_STAGE(SelectedStillT2XStagePhaseHybridPS, false, false, true, true)
 
 // (c') footprint variants: the speed difference of (c') is taken as the largest one over a set of
 // previous-velocity texels around historyUV instead of the single texel under it. The weight formula,

@@ -259,6 +259,7 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     selectedStillT2XStageClampTechnique=techniqueManagerInterface->CreateTechnique("SelectedStillT2XStageClampPS",defines);
     selectedStillT2XStageDepthTechnique=techniqueManagerInterface->CreateTechnique("SelectedStillT2XStageDepthPS",defines);
     selectedStillT2XStagePhaseDepthTechnique=techniqueManagerInterface->CreateTechnique("SelectedStillT2XStagePhaseDepthPS",defines);
+    selectedStillT2XStagePhaseHybridTechnique=techniqueManagerInterface->CreateTechnique("SelectedStillT2XStagePhaseHybridPS",defines);
     resolveTechnique = techniqueManagerInterface->CreateTechnique("Resolve", defines);
     separateTechnique = techniqueManagerInterface->CreateTechnique("Separate", defines);
 
@@ -442,7 +443,8 @@ void SMAA::stillT2XStage(ID3D11DeviceContext *context, ID3D11ShaderResourceView 
     ID3D11ShaderResourceView *previousVelocity, ID3D11RenderTargetView *nextHistory,
     ID3D11RenderTargetView *stabilized, bool neighborhoodClamp,
     ID3D11ShaderResourceView *depth, ID3D11ShaderResourceView *previousDepth,
-    ID3D11ShaderResourceView *depthMinus1, ID3D11ShaderResourceView *depthMinus3) {
+    ID3D11ShaderResourceView *depthMinus1, ID3D11ShaderResourceView *depthMinus3,
+    ID3D11ShaderResourceView *depthLast) {
     SaveViewportsScope saveViewport(context);
     SaveRenderTargetsScope saveRenderTargets(context);
     SaveInputLayoutScope saveInputLayout(context);
@@ -456,6 +458,7 @@ void SMAA::stillT2XStage(ID3D11DeviceContext *context, ID3D11ShaderResourceView 
     context->PSSetShaderResources(12, 1, &previousVelocity);
     const bool depthGate = depth != nullptr && previousDepth != nullptr;
     const bool phaseGate = depthGate && depthMinus1 != nullptr && depthMinus3 != nullptr;
+    const bool hybrid = phaseGate && depthLast != nullptr;
     if (depthGate) {
         texturesInterface->SetResource_depthTex(context, depth);
         context->PSSetShaderResources(11, 1, &previousDepth);
@@ -464,7 +467,9 @@ void SMAA::stillT2XStage(ID3D11DeviceContext *context, ID3D11ShaderResourceView 
         context->PSSetShaderResources(13, 1, &depthMinus1);
         context->PSSetShaderResources(14, 1, &depthMinus3);
     }
-    (phaseGate ? selectedStillT2XStagePhaseDepthTechnique : depthGate ? selectedStillT2XStageDepthTechnique
+    if (hybrid)
+        context->PSSetShaderResources(15, 1, &depthLast);
+    (hybrid ? selectedStillT2XStagePhaseHybridTechnique : phaseGate ? selectedStillT2XStagePhaseDepthTechnique : depthGate ? selectedStillT2XStageDepthTechnique
         : neighborhoodClamp ? selectedStillT2XStageClampTechnique : selectedStillT2XStageTechnique)->ApplyStates(context);
     ID3D11RenderTargetView *targets[2] = {nextHistory, stabilized};
     context->OMSetRenderTargets(2, targets, nullptr);
@@ -483,6 +488,8 @@ void SMAA::stillT2XStage(ID3D11DeviceContext *context, ID3D11ShaderResourceView 
         context->PSSetShaderResources(13, 1, &none);
         context->PSSetShaderResources(14, 1, &none);
     }
+    if (hybrid)
+        context->PSSetShaderResources(15, 1, &none);
 }
 
 void SMAA::reproject(ID3D11DeviceContext * context,
