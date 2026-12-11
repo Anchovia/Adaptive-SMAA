@@ -698,7 +698,9 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
                 dx11Context->CopyResource( m_previousDepth->SafeCast<vaTextureDX11*>( )->GetResource( ), optionalDepth->SafeCast<vaTextureDX11*>( )->GetResource( ) );
                 m_previousDepthValid = true;
             }
-            if( stillPhaseGate )
+            // The tests read only depths of stage frames of the current still run (and the frame before
+            // the first one), all copied in a row, so frames earlier in a still run or moving are not copied.
+            if( stillPhaseGate && m_stillFrames >= (std::max)( 1, m_stillFramesToJitter ) - 1 )
             {
                 vaScopeTimer depthCopyTimer("SR_PreviousDepthCopy", &deviceContext);
                 dx11Context->CopyResource( m_stillDepthRing[m_stillDepthRingNext]->SafeCast<vaTextureDX11*>( )->GetResource( ), optionalDepth->SafeCast<vaTextureDX11*>( )->GetResource( ) );
