@@ -1,0 +1,50 @@
+{
+ "purpose": "Bistro capture with the build before (F5BD09653A198F0F) and after (B1FD00981EECFF34) porting the procedural stress scene (487f5c9); same source otherwise",
+ "before": "D:\\SMAAResearchCaptures\\c37\\sj\\capture\\bistro\\20261212_050654",
+ "after": "D:\\SMAAResearchCaptures\\c37\\sj2\\capture\\bistro\\20261212_051250",
+ "modes": {
+  "A-ABL-ET2X-R-PreviousRawEdge-CatmullRomRGB-Fixed080-EncodedGamma2Blend+OPT-NeighborhoodNoDepth+PresentHistory+NoVelocityAlpha+HistoryVelocityPingPongCross5": {
+   "equal_frames": 240,
+   "frames": 240
+  },
+  "A-ABL-ET2X-R-PreviousRawEdge-CatmullRomRGB-Fixed080-EncodedGamma2Blend+OPT-NeighborhoodNoDepth+PresentHistory+NoVelocityAlpha+HistoryVelocityPingPongCross5+StillT2XStage1": {
+   "equal_frames": 240,
+   "frames": 240
+  },
+  "A-ABL-ET2X-R-PreviousRawEdge-CatmullRomRGB-Fixed080-EncodedGamma2Blend+OPT-NeighborhoodNoDepth+PresentHistory+NoVelocityAlpha+HistoryVelocityPingPongCross5+StillT2XStage4": {
+   "equal_frames": 240,
+   "frames": 240
+  },
+  "O-T2X-R": {
+   "equal_frames": 240,
+   "frames": 240
+  }
+ },
+ "repeat_run_20261212_052500": {
+  "note": "Bistro, build F7686A53 (motion guard added, failed only on the over-long guard folder path); the four existing modes against the first run",
+  "equal_frames": {
+   "ryVelocityPingPongCross5": 240,
+   "ongCross5+StillT2XStage1": 240,
+   "ongCross5+StillT2XStage4": 240,
+   "O-T2X-R": 240
+  }
+ },
+ "object_motion_repeat": {
+  "note": "object-motion stress capture of build F649542D (guard + clamp) with short root D:/SMAA37/om (run 20261212_055210); against the same build run 20261212_053501 (clamp folder failed on MAX_PATH, 262 chars; deleted after this check) and the parent build B1FD run 20261212_051548",
+  "equal_frames_vs_20261212_053501": {
+   "O-T2X-R": 240,
+   "final": 240,
+   "stage1": 240,
+   "stage4": 240,
+   "guard": 240,
+   "SS-Reference": 240
+  },
+  "equal_frames_vs_20261212_051548": {
+   "O-T2X-R": 240,
+   "final": 240,
+   "stage1": 240,
+   "stage4": 240,
+   "SS-Reference": 240
+  }
+ }
+}
