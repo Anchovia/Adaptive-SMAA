@@ -88,6 +88,10 @@ namespace VertexAsylum
         bool                        m_stillImmediate                = false;
         bool                        m_stillPrepared                 = false;    // PrepareStillJitter() ran for this frame
         bool                        m_stillDecisionMismatch         = false;    // the last Draw() disagreed with the decision
+        // Depth gate (with the immediate decision): skip the blend where the depth changed under the
+        // still camera, i.e. where an object moved (see SelectedStillT2XStageDepthPS).
+        bool                        m_stillDepthGate                = false;
+        bool                        m_lastFrameStillDepthGate       = false;    // the last stage frame ran the gate
         vaVector2                   m_lastTemporalProjectionOffset  = vaVector2(0,0);
 
         //bool                        m_debugShowEdges;
@@ -157,6 +161,9 @@ namespace VertexAsylum
         void SetStillT2XImmediate(bool enabled) {if(m_stillImmediate!=enabled){m_stillImmediate=enabled;ResetTemporalHistory();}}
         bool GetStillT2XImmediate() const {return m_stillImmediate;}
         bool LastFrameStillDecisionMismatch() const {return m_stillDecisionMismatch;}
+        void SetStillT2XDepthGate(bool enabled) {if(m_stillDepthGate!=enabled){m_stillDepthGate=enabled;ResetTemporalHistory();}}
+        bool GetStillT2XDepthGate() const {return m_stillDepthGate;}
+        bool LastFrameRanStillT2XDepthGate() const {return m_lastFrameStillDepthGate;}
         // Immediate decision (see m_stillImmediate); a no-op otherwise.
         virtual void                PrepareStillJitter( const vaCameraBase & ) { }
         // frame 0/S0 uses SMAA jitter (+0.25, -0.25), while frame 1/S1 uses

@@ -105,6 +105,7 @@ namespace VertexAsylum
         shared_ptr<vaTexture>       m_temporalVelocity              = nullptr;
         shared_ptr<vaTexture>       m_presentedOutput;              // selected route: this frame's next history
         shared_ptr<vaTexture>       m_previousDepth;                // history rejection (b): the previous frame's raw depth
+        bool                        m_previousDepthValid            = false;    // it holds the last drawn frame's depth
         shared_ptr<vaTexture>       m_previousVelocity;             // history rejection (c'): the previous frame's velocity (ping-pong with m_temporalVelocity)
         shared_ptr<vaTexture>       m_stillPreviousSpatial;         // still-phase T2x stage: the previous frame's spatial colour (ping-pong with m_feedbackCurrentSpatial)
         shared_ptr<vaTexture>       m_stillStabilized;              // still-phase T2x stage: two-frame blend, input of the selected resolve
@@ -335,6 +336,7 @@ void vaSMAAWrapperDX11::ResetTemporalHistory( )
     m_temporalHistoryValid = false;
     m_previousViewProjValid = false;
     m_stillPreviousSpatialValid = false;
+    m_previousDepthValid = false;
     if( m_smaa != nullptr )
         m_smaa->resetFrame( );
 
@@ -542,7 +544,11 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
                 dx11Context->ClearRenderTargetView( m_temporalVelocity->SafeCast<vaTextureDX11*>( )->GetRTV( ), unknown );
             }
             const bool depthFilter = historyFilter == SelectedHistoryFilter::PreviousDepth;
-            if( depthFilter )
+            // The still-stage depth gate keeps the previous depth the same way.
+            const bool stillDepthGate = m_selectedTemporal && m_stillT2XStage && m_stillDepthGate;
+            if( stillDepthGate && !m_stillImmediate )
+            { VA_LOG_ERROR("The still-stage depth gate needs the immediate decision"); return vaDrawResultFlags::UnspecifiedError; }
+            if( depthFilter || stillDepthGate )
             {
                 if( optionalDepth == nullptr || optionalDepth->GetSRVFormat( ) != vaResourceFormat::R32_FLOAT
                     || optionalDepth->GetSizeX( ) != inputColor->GetSizeX( ) || optionalDepth->GetSizeY( ) != inputColor->GetSizeY( ) )
@@ -553,6 +559,7 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
                         1, 1, 1, vaResourceBindSupportFlags::ShaderResource, vaResourceAccessFlags::Default, optionalDepth->GetSRVFormat( ),
                         vaResourceFormat::Unknown, vaResourceFormat::Unknown, vaResourceFormat::Unknown, vaTextureFlags::None, optionalDepth->GetContentsType( ) );
                     m_temporalHistoryValid = false;     // the new copy holds no previous frame yet
+                    m_previousDepthValid = false;
                 }
             }
             // Still-phase T2x stage: this frame was rendered with the paired jitter when the end of the
@@ -562,6 +569,7 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
             { VA_LOG_ERROR("The still-phase T2x stage needs the (c') velocity ping-pong"); return vaDrawResultFlags::UnspecifiedError; }
             const bool stillStageFrame = stillStage && m_stillJitter;
             bool stillBlendSkipped = false;
+            bool stillDepthGateRan = false;
             if( stillStage )
             {
                 for( shared_ptr<vaTexture> * texture : { &m_stillPreviousSpatial, &m_stillStabilized } )
@@ -618,8 +626,16 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
                 {
                     vaScopeTimer stageTimer("SR_StillT2XStage", &deviceContext);
                     ID3D11ShaderResourceView * previousSpatialSRV = m_stillPreviousSpatialValid ? m_stillPreviousSpatial->SafeCast<vaTextureDX11*>( )->GetSRV( ) : currentSpatialSRV;
+                    // Depth gate: needs this frame's depth and a previous depth from the last drawn frame.
+                    stillDepthGateRan = stillDepthGate && m_previousDepthValid;
+                    if( stillDepthGateRan && !depthFilter )
+                        m_reprojectionConstantsBuffer.GetBuffer()->SafeCast<vaConstantBufferDX11*>()->SetToAPISlot( deviceContext, 1 );
                     m_smaa->stillT2XStage( dx11Context, currentSpatialSRV, previousSpatialSRV, velocitySRV, m_previousVelocity->SafeCast<vaTextureDX11*>( )->GetSRV( ),
-                        nextHistoryRTV, m_stillStabilized->SafeCast<vaTextureDX11*>( )->GetRTV( ), m_stillNeighborhoodClamp );
+                        nextHistoryRTV, m_stillStabilized->SafeCast<vaTextureDX11*>( )->GetRTV( ), m_stillNeighborhoodClamp,
+                        stillDepthGateRan ? optionalDepth->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr,
+                        stillDepthGateRan ? m_previousDepth->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr );
+                    if( stillDepthGateRan && !depthFilter )
+                        m_reprojectionConstantsBuffer.GetBuffer()->SafeCast<vaConstantBufferDX11*>()->UnsetFromAPISlot( deviceContext, 1 );
                     resolveCurrentSRV = m_stillStabilized->SafeCast<vaTextureDX11*>( )->GetSRV( );
                 }
                 if( m_selectedTemporal )
@@ -634,8 +650,12 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
             }
             // (b): this frame's raw depth is the next frame's previous depth (resolveSelected has
             // already unbound it from t6).
-            if( depthFilter )
+            if( depthFilter || stillDepthGate )
+            {
+                vaScopeTimer depthCopyTimer("SR_PreviousDepthCopy", &deviceContext);
                 dx11Context->CopyResource( m_previousDepth->SafeCast<vaTextureDX11*>( )->GetResource( ), optionalDepth->SafeCast<vaTextureDX11*>( )->GetResource( ) );
+                m_previousDepthValid = true;
+            }
             // (c'): this frame's velocity becomes the previous one; the next frame writes the other texture.
             if( velocityPingPong )
                 std::swap( m_temporalVelocity, m_previousVelocity );
@@ -653,6 +673,7 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
             }
             m_lastFrameStillStage = stillStageFrame;
             m_lastFrameStillBlendSkipped = stillBlendSkipped;
+            m_lastFrameStillDepthGate = stillDepthGateRan;
             m_temporalHistoryValid = true;
             m_smaa->nextFrame( );
             AdvanceTemporalFrame( );
@@ -789,7 +810,7 @@ SMAATechniqueInterface* vaSMAAWrapperDX11::CreateTechnique( const char * _name, 
         tech->VS->CreateShaderAndILFromFile(shaderFileName,vsVersion,edge?"DX10_SMAAEdgeDetectionVS":neighborhood?"DX10_SMAANeighborhoodBlendingVS":"DX10_SMAAResolveVS",inputElements,shaderMacros,true);
         tech->PS->CreateShaderFromFile(L"SMAA/SelectedTemporal.hlsl","ps_5_0",name,shaderMacros,true);
         // The still-phase T2x stage covers the whole screen and ignores the stencil.
-        const bool fullScreen=name=="SelectedStillT2XStagePS"||name=="SelectedStillT2XStageClampPS";
+        const bool fullScreen=name=="SelectedStillT2XStagePS"||name=="SelectedStillT2XStageClampPS"||name=="SelectedStillT2XStageDepthPS";
         tech->DSS=edge?m_DisableDepthReplaceStencil:(neighborhood||fullScreen)?m_DisableDepthNoStencil:m_DisableDepthUseStencil;
         tech->BS=m_NoBlending;
         for(int i=0;i<4;++i)tech->BlendFactor[i]=0;

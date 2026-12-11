@@ -201,7 +201,21 @@ SELECTED_RESOLVE_VELOCITY_PINGPONG(SelectedResolveVelocityPingPongKeepPS, v)
 // The Clamp variant first clamps the previous colour to the per-channel min/max of the current spatial
 // 3x3 neighbourhood (as resolve filter (a)), against ghosts of objects that move under a still camera
 // (the camera-only velocity is zero there).
-#define SELECTED_STILL_T2X_STAGE(NAME, CLAMP)                                                           \
+// The DepthGate variant (with the immediate decision only, so the unjittered camera equals the previous
+// frame's) skips the blend where no previous depth in the 3x3 around the pixel matches the current
+// depth: an object moved there under the still camera. The 3x3 search covers the shift between the two
+// jitter phases; view depths and tolerances as in the (b) gate, the centre is tested first.
+bool SelectedStillDepthNear(float current, float previous) {
+    if (current == previous)
+        return true;
+    float unpackMul = g_SMAAReprojection.PreviousDepthUnpack.x, unpackAdd = g_SMAAReprojection.PreviousDepthUnpack.y;
+    float currentDenominator = unpackAdd - current, previousDenominator = unpackAdd - previous;
+    if (abs(currentDenominator) <= 1.0e-8 || abs(previousDenominator) <= 1.0e-8)
+        return false;
+    float currentView = unpackMul / currentDenominator, previousView = unpackMul / previousDenominator;
+    return abs(previousView - currentView) <= SELECTED_DEPTH_ABSOLUTE_TOLERANCE + SELECTED_DEPTH_RELATIVE_TOLERANCE * currentView;
+}
+#define SELECTED_STILL_T2X_STAGE(NAME, CLAMP, DEPTH_GATE)                                               \
 void NAME(float4 p : SV_POSITION, float2 uv : TEXCOORD0,                                               \
           out float4 history : SV_TARGET0, out float4 stabilized : SV_TARGET1) {                       \
     float4 current = SMAASamplePoint(colorTex, uv);                                                    \
@@ -220,11 +234,24 @@ void NAME(float4 p : SV_POSITION, float2 uv : TEXCOORD0,                        
             }                                                                                          \
         previous.rgb = clamp(previous.rgb, lo, hi);                                                    \
     }                                                                                                  \
+    if (DEPTH_GATE) {                                                                                  \
+        int2 pixel = int2(p.xy), last = int2(SMAA_RT_METRICS.zw) - 1;                                  \
+        float depth = depthTex.Load(int3(pixel, 0)).r;                                                 \
+        bool match = SelectedStillDepthNear(depth, previousDepthTex.Load(int3(pixel, 0)));             \
+        [branch] if (!match) {                                                                         \
+            [unroll] for (int y = -1; y <= 1; ++y)                                                     \
+                [unroll] for (int x = -1; x <= 1; ++x)                                                 \
+                    match = match || SelectedStillDepthNear(depth,                                     \
+                        previousDepthTex.Load(int3(clamp(pixel + int2(x, y), int2(0, 0), last), 0)));  \
+        }                                                                                              \
+        if (!match) weight = 0.0;                                                                      \
+    }                                                                                                  \
     history = float4(lerp(current.rgb, previous.rgb, weight), current.a);                              \
     stabilized = history;                                                                              \
 }
-SELECTED_STILL_T2X_STAGE(SelectedStillT2XStagePS, false)
-SELECTED_STILL_T2X_STAGE(SelectedStillT2XStageClampPS, true)
+SELECTED_STILL_T2X_STAGE(SelectedStillT2XStagePS, false, false)
+SELECTED_STILL_T2X_STAGE(SelectedStillT2XStageClampPS, true, false)
+SELECTED_STILL_T2X_STAGE(SelectedStillT2XStageDepthPS, false, true)
 
 // (c') footprint variants: the speed difference of (c') is taken as the largest one over a set of
 // previous-velocity texels around historyUV instead of the single texel under it. The weight formula,

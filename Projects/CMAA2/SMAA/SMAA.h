@@ -171,12 +171,14 @@ class SMAA {
          * Still-phase T2x stage of the selected route (no stencil): full-screen two-frame blend of the
          * current and the previous spatial frame, point-sampled at uv - velocity with the native weight
          * from the (c') velocity ping-pong. Writes the next history and the input of resolveSelected().
-         * With neighborhoodClamp the previous colour is first clamped to the current 3x3 min/max.
+         * With neighborhoodClamp the previous colour is first clamped to the current 3x3 min/max. With
+         * depth and previousDepth (and the reprojection constants in b1) the depth gate runs instead.
          */
         void stillT2XStage(ID3D11DeviceContext *context, ID3D11ShaderResourceView *current,
             ID3D11ShaderResourceView *previous, ID3D11ShaderResourceView *velocity,
             ID3D11ShaderResourceView *previousVelocity, ID3D11RenderTargetView *nextHistory,
-            ID3D11RenderTargetView *stabilized, bool neighborhoodClamp=false);
+            ID3D11RenderTargetView *stabilized, bool neighborhoodClamp=false,
+            ID3D11ShaderResourceView *depth=nullptr, ID3D11ShaderResourceView *previousDepth=nullptr);
 
         void reproject(ID3D11DeviceContext * context,
                        ID3D11ShaderResourceView *currentSRV,
@@ -345,6 +347,7 @@ class SMAA {
         SMAATechniqueInterface *selectedNeighborhoodVelocityAlphaTechnique, *selectedFilterResolveTechniques[7]; // history rejection (a)(b)(c)(c')(c' Keep, Cross5, Footprint12)
         SMAATechniqueInterface *selectedStillT2XStageTechnique; // still-phase T2x stage
         SMAATechniqueInterface *selectedStillT2XStageClampTechnique; // the same with the 3x3 clamp of the previous colour
+        SMAATechniqueInterface *selectedStillT2XStageDepthTechnique; // the same with the depth gate
         SMAATechniqueInterface *        resolveTechnique;
         SMAATechniqueInterface *        separateTechnique;
 
