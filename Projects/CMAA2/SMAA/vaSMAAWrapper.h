@@ -82,6 +82,12 @@ namespace VertexAsylum
         bool                        m_stillMotionGuard              = false;
         bool                        m_lastFrameStillBlendSkipped    = false;
         bool                        m_stillNeighborhoodClamp        = false;    // clamp the previous colour of the blend to the current 3x3
+        // Immediate decision: the app calls PrepareStillJitter() with the frame's camera before it reads
+        // the jitter, so the still count and the jitter follow this frame's camera (no frame of delay).
+        // Draw() checks that its own camera comparison agrees.
+        bool                        m_stillImmediate                = false;
+        bool                        m_stillPrepared                 = false;    // PrepareStillJitter() ran for this frame
+        bool                        m_stillDecisionMismatch         = false;    // the last Draw() disagreed with the decision
         vaVector2                   m_lastTemporalProjectionOffset  = vaVector2(0,0);
 
         //bool                        m_debugShowEdges;
@@ -148,6 +154,11 @@ namespace VertexAsylum
         bool GetStillT2XNeighborhoodClamp() const {return m_stillNeighborhoodClamp;}
         bool LastFrameUsedStillT2XStage() const {return m_lastFrameStillStage;}
         bool LastFrameSkippedStillT2XBlend() const {return m_lastFrameStillBlendSkipped;}
+        void SetStillT2XImmediate(bool enabled) {if(m_stillImmediate!=enabled){m_stillImmediate=enabled;ResetTemporalHistory();}}
+        bool GetStillT2XImmediate() const {return m_stillImmediate;}
+        bool LastFrameStillDecisionMismatch() const {return m_stillDecisionMismatch;}
+        // Immediate decision (see m_stillImmediate); a no-op otherwise.
+        virtual void                PrepareStillJitter( const vaCameraBase & ) { }
         // frame 0/S0 uses SMAA jitter (+0.25, -0.25), while frame 1/S1 uses
         // (-0.25, +0.25) in clip space. vaCameraBase::SetSubpixelOffset flips
         // Y while applying it to the projection matrix.
@@ -158,6 +169,8 @@ namespace VertexAsylum
         }
 
         // An explicit reset (first frame, mode, scene, camera cut, resize) also restarts the still count.
+        // It keeps m_stillPrepared: a reset inside Draw() (resources recreated) after PrepareStillJitter()
+        // leaves the count at 0, which Draw()'s own comparison (no valid previous camera) agrees with.
         virtual void                ResetTemporalHistory( )             { m_temporalFrameIndex = 0; m_stillJitter = false; m_stillFrames = 0; }
 
         // Applies SMAA to currently selected render target using provided inputs

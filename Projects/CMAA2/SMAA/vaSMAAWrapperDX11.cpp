@@ -135,6 +135,8 @@ namespace VertexAsylum
                                                 const shared_ptr<vaTexture> & optionalDepth = nullptr, const vaCameraBase * optionalCamera = nullptr ) override;
         virtual void                    CleanupTemporaryResources( ) override;
         virtual void                    ResetTemporalHistory( ) override;
+        virtual void                    PrepareStillJitter( const vaCameraBase & camera ) override;
+        bool                            SameAsPreviousViewProj( const vaMatrix4x4 & viewProj ) const;
         virtual shared_ptr<vaTexture>   GetPresentedOutputOverride( ) const override { return m_presentedOutput; }
 
     private:
@@ -301,6 +303,32 @@ void vaSMAAWrapperDX11::CleanupTemporaryResources( )
     ResetTemporalHistory( );
 }
 
+// Still-phase stage: element-wise comparison with the last drawn frame's unjittered view-projection
+// (relative 1e-6), the test of the still count.
+bool vaSMAAWrapperDX11::SameAsPreviousViewProj( const vaMatrix4x4 & viewProj ) const
+{
+    bool same = m_previousViewProjValid;
+    for( int r = 0; r < 4 && same; r++ )
+        for( int c = 0; c < 4 && same; c++ )
+            same = fabsf( viewProj.m[r][c] - m_previousViewProj.m[r][c] ) <= 1e-6f * (std::max)( 1.0f, fabsf( m_previousViewProj.m[r][c] ) );
+    return same;
+}
+
+// Immediate decision: the unjittered view-projection is built as Draw() builds it from its camera.
+void vaSMAAWrapperDX11::PrepareStillJitter( const vaCameraBase & camera )
+{
+    if( !(m_selectedTemporal && m_stillT2XStage && m_stillImmediate) )
+        return;
+    vaCameraBase unjitteredCamera = camera;
+    vaVector2 zeroJitter( 0.0f, 0.0f );
+    unjitteredCamera.SetSubpixelOffset( zeroJitter );
+    unjitteredCamera.Tick( 0.0f, false );
+    const vaMatrix4x4 viewProj = unjitteredCamera.GetViewMatrix( ) * unjitteredCamera.GetProjMatrix( );
+    m_stillFrames = SameAsPreviousViewProj( viewProj ) ? m_stillFrames + 1 : 0;
+    m_stillJitter = m_stillFrames >= (std::max)( 1, m_stillFramesToJitter );
+    m_stillPrepared = true;
+}
+
 void vaSMAAWrapperDX11::ResetTemporalHistory( )
 {
     vaSMAAWrapper::ResetTemporalHistory( );
@@ -460,13 +488,14 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
         }
 
         // Still-phase T2x stage: count consecutive frames whose unjittered camera equals the previous frame's.
+        // With the immediate decision PrepareStillJitter() has counted this frame already; check it.
         if( m_selectedTemporal && m_stillT2XStage )
         {
-            bool same = m_previousViewProjValid;
-            for( int r = 0; r < 4 && same; r++ )
-                for( int c = 0; c < 4 && same; c++ )
-                    same = fabsf( currentUnjitteredViewProj.m[r][c] - m_previousViewProj.m[r][c] ) <= 1e-6f * (std::max)( 1.0f, fabsf( m_previousViewProj.m[r][c] ) );
-            m_stillFrames = same ? m_stillFrames + 1 : 0;
+            const bool same = SameAsPreviousViewProj( currentUnjitteredViewProj );
+            if( m_stillImmediate )
+                m_stillDecisionMismatch = !m_stillPrepared || same != (m_stillFrames > 0);
+            else
+                m_stillFrames = same ? m_stillFrames + 1 : 0;
         }
 
         m_previousViewProj = currentUnjitteredViewProj;
@@ -618,7 +647,9 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
             {
                 std::swap( m_feedbackCurrentSpatial, m_stillPreviousSpatial );
                 m_stillPreviousSpatialValid = true;
-                m_stillJitter = m_stillFrames >= (std::max)( 1, m_stillFramesToJitter );
+                // The immediate decision sets the jitter again before the next frame is drawn.
+                m_stillJitter = !m_stillImmediate && m_stillFrames >= (std::max)( 1, m_stillFramesToJitter );
+                m_stillPrepared = false;
             }
             m_lastFrameStillStage = stillStageFrame;
             m_lastFrameStillBlendSkipped = stillBlendSkipped;
