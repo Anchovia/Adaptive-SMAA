@@ -9,6 +9,8 @@ the previous frame at frames 61..180):
               moving frame, still has the stage)
   StillT2X1Guard(Clamp)  stage 1 with the motion guard: frame 61 is jittered but skips the blend
               (still_t2x_stage_guarded); the 3x3 clamp does not change the route
+  StillT2X<N>Now  immediate decision: the jitter follows the frame's own camera, so the stage runs on
+              frames N..60 and N+180..239 (camera equal to the previous frame for N frames)
 usage: check_still_t2x_stage_routes.py <results.csv> [--stress]   (--stress: camera fixed for all 240 frames)
 """
 import csv, json, sys
@@ -21,6 +23,11 @@ def expected(name, f, stress):
     if name == 'SS-Reference':
         return None
     guard = name.endswith('+StillT2X1Guard') or name.endswith('+StillT2X1GuardClamp')
+    now = name.endswith('Now')
+    if now:
+        n = int(name[-4])
+        stage = f >= n if stress else (n <= f <= 60 or f >= n + 180)
+        return stage, 'still_t2x_stage' if stage else 'no_stage'
     base = name.rsplit('+', 1)[0] + '+StillT2XStage1' if guard else name
     n = 1 if base.endswith('StillT2XStage1') else 4 if base.endswith('StillT2XStage4') else 0
     if n == 0:
