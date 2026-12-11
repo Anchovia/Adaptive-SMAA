@@ -67,6 +67,15 @@ namespace VertexAsylum
         bool                        m_velocityInEdgePass            = false;
         SelectedHistoryFilter       m_selectedHistoryFilter         = SelectedHistoryFilter::None;
         bool                        m_adaptiveSearch                = false;  // Adaptive SMAA spatial search
+        // Still-phase T2x stage on the selected route (needs the (c') velocity ping-pong): once the
+        // unjittered camera has stayed the same for m_stillFramesToJitter consecutive frames, the next
+        // frames use the native paired T2x jitter and a full-screen two-frame blend that runs before
+        // the edge-selective resolve. Moving frames are drawn as without the stage.
+        bool                        m_stillT2XStage                 = false;
+        bool                        m_stillJitter                   = false;    // paired jitter and T2x stage of the next frame
+        bool                        m_lastFrameStillStage           = false;    // the last drawn frame used them
+        int                         m_stillFrames                   = 0;
+        int                         m_stillFramesToJitter           = 1;
         vaVector2                   m_lastTemporalProjectionOffset  = vaVector2(0,0);
 
         //bool                        m_debugShowEdges;
@@ -121,16 +130,24 @@ namespace VertexAsylum
         // Adaptive SMAA (contrast-tiered search lengths) for SMAA 1X and every temporal route.
         void SetAdaptiveSearch(bool enabled) {m_adaptiveSearch=enabled;}
         bool GetAdaptiveSearch() const {return m_adaptiveSearch;}
+        // framesToJitter 0 turns the still-phase T2x stage off.
+        void SetStillT2XStage(int framesToJitter) {
+            const bool enabled=framesToJitter>0;
+            if(m_stillT2XStage!=enabled||(enabled&&m_stillFramesToJitter!=framesToJitter)){m_stillT2XStage=enabled;if(enabled)m_stillFramesToJitter=framesToJitter;ResetTemporalHistory();}
+        }
+        int GetStillT2XStage() const {return m_stillT2XStage?m_stillFramesToJitter:0;}
+        bool LastFrameUsedStillT2XStage() const {return m_lastFrameStillStage;}
         // frame 0/S0 uses SMAA jitter (+0.25, -0.25), while frame 1/S1 uses
         // (-0.25, +0.25) in clip space. vaCameraBase::SetSubpixelOffset flips
         // Y while applying it to the projection matrix.
         vaVector2                   GetTemporalJitterOffset( ) const
         {
-            if(m_selectedTemporal)return vaVector2(0,0);
+            if(m_selectedTemporal&&!(m_stillT2XStage&&m_stillJitter))return vaVector2(0,0);
             return (m_temporalFrameIndex == 0)? vaVector2( 0.25f, 0.25f ) : vaVector2( -0.25f, -0.25f );
         }
 
-        virtual void                ResetTemporalHistory( )             { m_temporalFrameIndex = 0; }
+        // An explicit reset (first frame, mode, scene, camera cut, resize) also restarts the still count.
+        virtual void                ResetTemporalHistory( )             { m_temporalFrameIndex = 0; m_stillJitter = false; m_stillFrames = 0; }
 
         // Applies SMAA to currently selected render target using provided inputs
         virtual vaDrawResultFlags   Draw( vaRenderDeviceContext & deviceContext, const shared_ptr<vaTexture> & inputColor, const shared_ptr<vaTexture> & optionalInLuma = nullptr,

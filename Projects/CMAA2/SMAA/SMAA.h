@@ -167,6 +167,16 @@ class SMAA {
             int filter=0, ID3D11ShaderResourceView *depth=nullptr, ID3D11ShaderResourceView *previousDepth=nullptr,
             ID3D11ShaderResourceView *previousVelocity=nullptr);
 
+        /**
+         * Still-phase T2x stage of the selected route (no stencil): full-screen two-frame blend of the
+         * current and the previous spatial frame, point-sampled at uv - velocity with the native weight
+         * from the (c') velocity ping-pong. Writes the next history and the input of resolveSelected().
+         */
+        void stillT2XStage(ID3D11DeviceContext *context, ID3D11ShaderResourceView *current,
+            ID3D11ShaderResourceView *previous, ID3D11ShaderResourceView *velocity,
+            ID3D11ShaderResourceView *previousVelocity, ID3D11RenderTargetView *nextHistory,
+            ID3D11RenderTargetView *stabilized);
+
         void reproject(ID3D11DeviceContext * context,
                        ID3D11ShaderResourceView *currentSRV,
                        ID3D11ShaderResourceView *previousSRV,
@@ -332,6 +342,7 @@ class SMAA {
         SMAATechniqueInterface *selectedEdgeTechniques[2][4]; // [velocity in the edge pass][input]
         SMAATechniqueInterface *selectedNeighborhoodTechnique, *selectedResolveTechnique, *selectedSeedResolveTechnique;
         SMAATechniqueInterface *selectedNeighborhoodVelocityAlphaTechnique, *selectedFilterResolveTechniques[7]; // history rejection (a)(b)(c)(c')(c' Keep, Cross5, Footprint12)
+        SMAATechniqueInterface *selectedStillT2XStageTechnique; // still-phase T2x stage
         SMAATechniqueInterface *        resolveTechnique;
         SMAATechniqueInterface *        separateTechnique;
 

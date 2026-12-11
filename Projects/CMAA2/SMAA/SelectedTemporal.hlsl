@@ -191,6 +191,25 @@ float4 name(float4 p : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {        
 SELECTED_RESOLVE_VELOCITY_PINGPONG(SelectedResolveVelocityPingPongPS, float2(0.0, 0.0))
 SELECTED_RESOLVE_VELOCITY_PINGPONG(SelectedResolveVelocityPingPongKeepPS, v)
 
+// Still-phase T2x stage (experiment/still-jitter-t2x-stage). While the camera is still, the route
+// renders with the native paired T2x jitter, and this full-screen pass blends this frame's and the
+// previous frame's spatial colour before the edge-selective resolve, so pixels outside the selection
+// show the two-sample average instead of the jitter. Point-sampled previous frame and linear blend as
+// the native SMAA resolve (O-T2X-R); its velocity weight 0.5 * saturate(1 - sqrt(||v| - |vp||) * scale)
+// comes from the (c') velocity ping-pong (one texel) instead of the 8-bit packed alpha. Writes the
+// next history (shown outside the selection) and the input of the selected resolve.
+void SelectedStillT2XStagePS(float4 p : SV_POSITION, float2 uv : TEXCOORD0,
+                             out float4 history : SV_TARGET0, out float4 stabilized : SV_TARGET1) {
+    float4 current = SMAASamplePoint(colorTex, uv);
+    float2 v = velocityTex.SampleLevel(PointSampler, uv, 0).rg;
+    float2 vp = previousVelocityTex.SampleLevel(PointSampler, uv - v, 0).rg;
+    if (any(abs(vp) > 0.5 * SELECTED_VELOCITY_UNKNOWN)) vp = float2(0.0, 0.0);
+    float weight = 0.5 * saturate(1.0 - sqrt(abs(length(v) - length(vp))) * SMAA_REPROJECTION_WEIGHT_SCALE);
+    float4 previous = SMAASamplePoint(colorTexPrev, uv - v);
+    history = float4(lerp(current.rgb, previous.rgb, weight), current.a);
+    stabilized = history;
+}
+
 // (c') footprint variants: the speed difference of (c') is taken as the largest one over a set of
 // previous-velocity texels around historyUV instead of the single texel under it. The weight formula,
 // the unknown rule (zero) and the history sample stay those of (c'). Texels are loaded with the
