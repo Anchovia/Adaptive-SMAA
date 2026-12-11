@@ -5,7 +5,7 @@
    without reprojection (selected-route shaders with reprojection only). The branch only adds an entry
    point, so nothing else may change.
 2. The new SelectedStillT2XStagePS, SelectedStillT2XStageClampPS, SelectedStillT2XStageDepthPS and
-   SelectedStillT2XStagePhaseDepthPS compile in
+   SelectedStillT2XStagePhaseDepthPS (and SelectedStillT2XStagePhaseHybridPS) compile in
    the same combinations. With --stage-base, the stage entry points that already exist at that commit (the
    guard branch e64affa has the first two) must also compile to the same DXBC as there.
 
@@ -32,7 +32,8 @@ SELECTED += [(T, e, 'ps_5_0') for e in ('SelectedNeighborhoodPS', 'SelectedResol
                                         'SelectedResolveVelocityPingPongKeepPS', 'SelectedResolveVelocityCross5PS',
                                         'SelectedResolveVelocityFootprint12PS')]
 NEW = [(T, 'SelectedStillT2XStagePS', 'ps_5_0'), (T, 'SelectedStillT2XStageClampPS', 'ps_5_0'),
-       (T, 'SelectedStillT2XStageDepthPS', 'ps_5_0'), (T, 'SelectedStillT2XStagePhaseDepthPS', 'ps_5_0')]
+       (T, 'SelectedStillT2XStageDepthPS', 'ps_5_0'), (T, 'SelectedStillT2XStagePhaseDepthPS', 'ps_5_0'),
+       (T, 'SelectedStillT2XStagePhaseHybridPS', 'ps_5_0')]
 PRESETS = ['LOW', 'MEDIUM', 'HIGH', 'ULTRA']
 
 

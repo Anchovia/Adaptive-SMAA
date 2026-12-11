@@ -15,6 +15,7 @@ the previous frame at frames 61..180):
   StillT2X<N>NowPhase  the same with the same-phase depth gate; its phase_check rows give the depth tests
               of each stage frame (-1 on other frames): with still count s (frames whose camera equals the previous one, this
               frame included) the test of frames t and t-2 needs s-2 >= N and that of t-1 and t-3 s-3 >= N
+  StillT2X<N>NowHybrid  the same-phase gate plus the 3x3 fallback (same route and phase_check rows)
 usage: check_still_t2x_stage_routes.py <results.csv> [--stress]   (--stress: camera fixed for all 240 frames)
 """
 import csv, json, sys
@@ -27,8 +28,9 @@ def expected(name, f, stress):
     if name == 'SS-Reference':
         return None
     guard = name.endswith('+StillT2X1Guard') or name.endswith('+StillT2X1GuardClamp')
-    if name.endswith('NowDepth') or name.endswith('NowPhase'):
-        name = name[:-len('Depth')]
+    for suffix in ('Depth', 'Phase', 'Hybrid'):
+        if name.endswith('Now' + suffix):
+            name = name[:-len(suffix)]
     now = name.endswith('Now')
     if now:
         n = int(name[-4])
@@ -80,8 +82,8 @@ def main():
                 bad.append((f, r[3:6]))
         stages = [f for f in range(240) if f in frames and frames[f][5].startswith('still_t2x_stage')]
         guarded = [f for f in range(240) if f in frames and frames[f][5] == 'still_t2x_stage_guarded']
-        if name.endswith('NowPhase'):
-            n = int(name[-9])
+        if name.endswith('NowPhase') or name.endswith('NowHybrid'):
+            n = int(name.rsplit('StillT2X', 1)[1][0])
             for f in range(240):
                 s = still_count(f, stress)
                 want = (int(s - 2 >= n) + int(s - 3 >= n)) if s >= n else -1     # -1: no stage frame

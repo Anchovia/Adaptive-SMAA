@@ -21,7 +21,7 @@ ROIS = {
 }
 WINDOWS = {'motion-start': range(58, 64), 'moving': range(120, 126), 'stop': range(179, 185),
            'stop4': range(183, 189), 'settled': range(230, 236)}
-ROWS = ['reference', 'T2X-R', 'final', 'stage1', 'guard', 'clamp', 'now1', 'now2', 'depth', 'phase']
+ROWS = ['reference', 'T2X-R', 'final', 'stage1', 'guard', 'clamp', 'now1', 'now2', 'depth', 'phase', 'hybrid']
 Z = 4
 
 
