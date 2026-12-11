@@ -9,6 +9,7 @@ Modes
   clamp             guard + 3x3 clamp of the previous colour in the blend
   now1, now2        immediate decision (the jitter follows the frame's own camera) after 1 / 2 still frames
   depth             now2 + depth gate (no blend where the depth changed under the still camera)
+  phase             now2 + same-phase depth gate (depths two frames apart, same jitter)
 Reference: supersample spatial reference (2x resolution, 3x3 grid, 8xMSAA, no history), c20-ref.
 
 Per frame and mode:
@@ -41,12 +42,13 @@ SEL = 'ABL-ET2X-R-PreviousRawEdge-CatmullRomRGB-Fixed080-EncodedGamma2Blend+OPT-
 FINAL = 'A-' + SEL + '+HistoryVelocityPingPongCross5'
 C37 = {'T2X-R': 'O-T2X-R', 'final': FINAL, 'stage1': FINAL + '+StillT2XStage1', 'stage4': FINAL + '+StillT2XStage4',
        'guard': FINAL + '+StillT2X1Guard', 'clamp': FINAL + '+StillT2X1GuardClamp',
-       'now1': FINAL + '+StillT2X1Now', 'now2': FINAL + '+StillT2X2Now', 'depth': FINAL + '+StillT2X2NowDepth'}
+       'now1': FINAL + '+StillT2X1Now', 'now2': FINAL + '+StillT2X2Now', 'depth': FINAL + '+StillT2X2NowDepth',
+       'phase': FINAL + '+StillT2X2NowPhase'}
 C28 = {'bistro': ROOT / 'c28/ac/capture/bistro/20261120_210101', 'minecraft': ROOT / 'c28/ac/capture/minecraft/20261120_210421'}
 REF = {'bistro': ROOT / 'c20-adaptive-20261107/c20-ref/reference/bistro/20261107_172725/SS-Reference',
        'minecraft': ROOT / 'c20-adaptive-20261107/c20-ref/reference/minecraft/20261107_172823/SS-Reference'}
-MODES = ['O-1X', 'A-1X', 'T2X-R', 'final', 'stage1', 'stage4', 'guard', 'clamp', 'now1', 'now2', 'depth']
-SPATIAL = {'O-1X': 'O-1X', 'A-1X': 'A-1X', 'T2X-R': 'O-1X', 'final': 'A-1X', 'stage1': 'A-1X', 'stage4': 'A-1X', 'guard': 'A-1X', 'clamp': 'A-1X', 'now1': 'A-1X', 'now2': 'A-1X', 'depth': 'A-1X'}
+MODES = ['O-1X', 'A-1X', 'T2X-R', 'final', 'stage1', 'stage4', 'guard', 'clamp', 'now1', 'now2', 'depth', 'phase']
+SPATIAL = {'O-1X': 'O-1X', 'A-1X': 'A-1X', 'T2X-R': 'O-1X', 'final': 'A-1X', 'stage1': 'A-1X', 'stage4': 'A-1X', 'guard': 'A-1X', 'clamp': 'A-1X', 'now1': 'A-1X', 'now2': 'A-1X', 'depth': 'A-1X', 'phase': 'A-1X'}
 PHASES = {'still_before': range(5, 60), 'moving': range(60, 180), 'transition': range(180, 210), 'settled': range(220, 240)}
 REGIONS = ['flat', 'sub', 'edge']
 T_FLAT, T_EDGE, GHOST = 2.0, 0.05 * 255, 24.0

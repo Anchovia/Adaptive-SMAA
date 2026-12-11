@@ -12,6 +12,9 @@ the previous frame at frames 61..180):
   StillT2X<N>Now  immediate decision: the jitter follows the frame's own camera, so the stage runs on
               frames N..60 and N+180..239 (camera equal to the previous frame for N frames)
   StillT2X<N>NowDepth  the same with the depth gate (the route is that of StillT2X<N>Now)
+  StillT2X<N>NowPhase  the same with the same-phase depth gate; its phase_check rows give the depth tests
+              of each stage frame (-1 on other frames): with still count s (frames whose camera equals the previous one, this
+              frame included) the test of frames t and t-2 needs s-2 >= N and that of t-1 and t-3 s-3 >= N
 usage: check_still_t2x_stage_routes.py <results.csv> [--stress]   (--stress: camera fixed for all 240 frames)
 """
 import csv, json, sys
@@ -24,7 +27,7 @@ def expected(name, f, stress):
     if name == 'SS-Reference':
         return None
     guard = name.endswith('+StillT2X1Guard') or name.endswith('+StillT2X1GuardClamp')
-    if name.endswith('NowDepth'):
+    if name.endswith('NowDepth') or name.endswith('NowPhase'):
         name = name[:-len('Depth')]
     now = name.endswith('Now')
     if now:
@@ -40,9 +43,16 @@ def expected(name, f, stress):
     return stage, label
 
 
+def still_count(f, stress):
+    if stress:
+        return f
+    return f if f <= 60 else 0 if f <= 180 else f - 180
+
+
 def main():
     path, stress = sys.argv[1], '--stress' in sys.argv
     rows = defaultdict(dict)
+    phase = defaultdict(dict)
     with open(path, encoding='utf-8', errors='replace') as fh:
         for r in csv.reader(fh):
             r = [x.strip() for x in r]
@@ -50,6 +60,8 @@ def main():
                 r.pop()
             if r and r[0] == 'mode_check':
                 rows[r[1]][int(r[2])] = r
+            if r and r[0] == 'phase_check':
+                phase[r[1]][int(r[2])] = int(r[3])
     out = {}
     for name, frames in rows.items():
         bad = []
@@ -68,6 +80,13 @@ def main():
                 bad.append((f, r[3:6]))
         stages = [f for f in range(240) if f in frames and frames[f][5].startswith('still_t2x_stage')]
         guarded = [f for f in range(240) if f in frames and frames[f][5] == 'still_t2x_stage_guarded']
+        if name.endswith('NowPhase'):
+            n = int(name[-9])
+            for f in range(240):
+                s = still_count(f, stress)
+                want = (int(s - 2 >= n) + int(s - 3 >= n)) if s >= n else -1     # -1: no stage frame
+                if phase[name].get(f) != want:
+                    bad.append((f, 'phase tests', phase[name].get(f), want))
         out[name] = {'frames': len(frames), 'mismatch': len(bad), 'first_mismatches': bad[:5],
                      'stage_frames': f'{len(stages)} ({stages[0]}..{stages[-1]})' if stages else '0', 'guarded_frames': guarded}
     print(json.dumps(out, indent=1))

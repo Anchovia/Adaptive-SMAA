@@ -1,6 +1,6 @@
 """Object-motion stress scene (camera fixed, a dark occluder slides and a rotor turns 1.2 rev/s) for the
 still-phase T2x stage. Modes from one capture: O-T2X-R (case 4), final (A + selected + Cross5), stage1,
-stage4, guard (stage1 + motion guard), clamp (guard + 3x3 clamp), now1/now2 (immediate decision), depth (now2 + depth gate) and the supersample reference (2x, 3x3 grid, 8xMSAA, no history).
+stage4, guard (stage1 + motion guard), clamp (guard + 3x3 clamp), now1/now2 (immediate decision), depth (now2 + depth gate), phase (now2 + same-phase depth gate) and the supersample reference (2x, 3x3 grid, 8xMSAA, no history).
 ROIs are the fractions of the July stress analyzer at 1920x1061 (as in the case 22 check, c22_stress.py).
 Averages skip f0-5 (history start; stage4 starts at f5). Modes whose folder is missing are left out.
 usage: analyze_still_t2x_stage_stress.py <capture run dir> <out json> <sheet dir>
@@ -16,7 +16,7 @@ FINAL = 'A-' + SEL + '+HistoryVelocityPingPongCross5'
 MODES = {'T2X-R': 'O-T2X-R', 'final': FINAL, 'stage1': FINAL + '+StillT2XStage1', 'stage4': FINAL + '+StillT2XStage4',
          'guard': FINAL + '+StillT2X1Guard', 'clamp': FINAL + '+StillT2X1GuardClamp',
          'now1': FINAL + '+StillT2X1Now', 'now2': FINAL + '+StillT2X2Now', 'depth': FINAL + '+StillT2X2NowDepth',
-         'ref': 'SS-Reference'}
+         'phase': FINAL + '+StillT2X2NowPhase', 'ref': 'SS-Reference'}
 W, H = 1920, 1061
 FR = {'occluder_path': (0.30, 0.45, 0.70, 0.73), 'rotor': (0.30, 0.24, 0.46, 0.48)}
 ROIS = {k: (round(a * W), round(b * H), round(c * W), round(d * H)) for k, (a, b, c, d) in FR.items()}
@@ -37,7 +37,7 @@ def main():
     assert {'ref', 'final'} <= set(have)
     keys = [k for k in have if k != 'ref']
     acc = {k: {'mse': [], 'roi': {n: [] for n in ROIS}, 'adj': {n: [] for n in ROIS}, 'ghost': {n: [] for n in ROIS}} for k in keys}
-    same = {k: [] for k in ('stage1', 'stage4', 'guard', 'clamp', 'now1', 'now2', 'depth') if k in have}
+    same = {k: [] for k in ('stage1', 'stage4', 'guard', 'clamp', 'now1', 'now2', 'depth', 'phase') if k in have}
     prev = {}
     for f in range(240):
         ref = rgb(cap / MODES['ref'] / f'frame_{f:05d}.png')
@@ -69,7 +69,7 @@ def main():
         print(k, json.dumps(v))
     for k, v in res['stage_equal_final_frames'].items():
         print(k, 'equal to final at', v[:8], '...', len(v))
-    rows = [r for r in ('ref', 'T2X-R', 'final', 'stage1', 'clamp', 'now2', 'depth') if r in have]
+    rows = [r for r in ('ref', 'T2X-R', 'final', 'stage1', 'clamp', 'now2', 'depth', 'phase') if r in have]
     for n, box in ROIS.items():
         for frames in (range(2, 8), range(100, 106)):
             w, h = box[2] - box[0], box[3] - box[1]
