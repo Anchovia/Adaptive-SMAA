@@ -92,6 +92,10 @@ namespace VertexAsylum
         // still camera, i.e. where an object moved (see SelectedStillT2XStageDepthPS).
         bool                        m_stillDepthGate                = false;
         bool                        m_lastFrameStillDepthGate       = false;    // the last stage frame ran the gate
+        // Same-phase depth gate (with the immediate decision): compares depths of the same jitter phase,
+        // two frames apart (see SelectedStillT2XStagePhaseDepthPS).
+        bool                        m_stillPhaseDepthGate           = false;
+        int                         m_lastFrameStillPhaseTests      = -1;       // tests of the last stage frame (0..2), -1 none
         vaVector2                   m_lastTemporalProjectionOffset  = vaVector2(0,0);
 
         //bool                        m_debugShowEdges;
@@ -164,6 +168,9 @@ namespace VertexAsylum
         void SetStillT2XDepthGate(bool enabled) {if(m_stillDepthGate!=enabled){m_stillDepthGate=enabled;ResetTemporalHistory();}}
         bool GetStillT2XDepthGate() const {return m_stillDepthGate;}
         bool LastFrameRanStillT2XDepthGate() const {return m_lastFrameStillDepthGate;}
+        void SetStillT2XPhaseDepthGate(bool enabled) {if(m_stillPhaseDepthGate!=enabled){m_stillPhaseDepthGate=enabled;ResetTemporalHistory();}}
+        bool GetStillT2XPhaseDepthGate() const {return m_stillPhaseDepthGate;}
+        int LastFrameStillPhaseTests() const {return m_lastFrameStillPhaseTests;}
         // Immediate decision (see m_stillImmediate); a no-op otherwise.
         virtual void                PrepareStillJitter( const vaCameraBase & ) { }
         // frame 0/S0 uses SMAA jitter (+0.25, -0.25), while frame 1/S1 uses

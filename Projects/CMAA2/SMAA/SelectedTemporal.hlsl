@@ -215,7 +215,15 @@ bool SelectedStillDepthNear(float current, float previous) {
     float currentView = unpackMul / currentDenominator, previousView = unpackMul / previousDenominator;
     return abs(previousView - currentView) <= SELECTED_DEPTH_ABSOLUTE_TOLERANCE + SELECTED_DEPTH_RELATIVE_TOLERANCE * currentView;
 }
-#define SELECTED_STILL_T2X_STAGE(NAME, CLAMP, DEPTH_GATE)                                               \
+// The PhaseDepth variant compares depths of the same jitter phase instead: the frame two back was
+// rendered with the same jitter and camera, so a static surface gives the same depth there, thin
+// geometry that only one phase hits included. The blend is skipped where this frame's depth differs
+// from the frame two back, or the last frame's (whose colour the blend takes) differs from the frame
+// three back. The C++ side binds this frame's depth for a test whose frames are not stage frames of the
+// same still run yet, so that test passes.
+Texture2D<float> stillDepthMinus1Tex : register(t13);
+Texture2D<float> stillDepthMinus3Tex : register(t14);
+#define SELECTED_STILL_T2X_STAGE(NAME, CLAMP, DEPTH_GATE, PHASE_GATE)                                   \
 void NAME(float4 p : SV_POSITION, float2 uv : TEXCOORD0,                                               \
           out float4 history : SV_TARGET0, out float4 stabilized : SV_TARGET1) {                       \
     float4 current = SMAASamplePoint(colorTex, uv);                                                    \
@@ -246,12 +254,19 @@ void NAME(float4 p : SV_POSITION, float2 uv : TEXCOORD0,                        
         }                                                                                              \
         if (!match) weight = 0.0;                                                                      \
     }                                                                                                  \
+    if (PHASE_GATE) {                                                                                  \
+        int3 c = int3(int2(p.xy), 0);                                                                  \
+        if (!SelectedStillDepthNear(depthTex.Load(c).r, previousDepthTex.Load(c))                      \
+            || !SelectedStillDepthNear(stillDepthMinus1Tex.Load(c), stillDepthMinus3Tex.Load(c)))      \
+            weight = 0.0;                                                                              \
+    }                                                                                                  \
     history = float4(lerp(current.rgb, previous.rgb, weight), current.a);                              \
     stabilized = history;                                                                              \
 }
-SELECTED_STILL_T2X_STAGE(SelectedStillT2XStagePS, false, false)
-SELECTED_STILL_T2X_STAGE(SelectedStillT2XStageClampPS, true, false)
-SELECTED_STILL_T2X_STAGE(SelectedStillT2XStageDepthPS, false, true)
+SELECTED_STILL_T2X_STAGE(SelectedStillT2XStagePS, false, false, false)
+SELECTED_STILL_T2X_STAGE(SelectedStillT2XStageClampPS, true, false, false)
+SELECTED_STILL_T2X_STAGE(SelectedStillT2XStageDepthPS, false, true, false)
+SELECTED_STILL_T2X_STAGE(SelectedStillT2XStagePhaseDepthPS, false, false, true)
 
 // (c') footprint variants: the speed difference of (c') is taken as the largest one over a set of
 // previous-velocity texels around historyUV instead of the single texel under it. The weight formula,
