@@ -251,6 +251,7 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     selectedNeighborhoodTechnique   = techniqueManagerInterface->CreateTechnique("SelectedNeighborhoodPS", defines);
     selectedSeedResolveTechnique    = techniqueManagerInterface->CreateTechnique("SelectedSeedResolvePS", defines);
     selectedCross5ResolveTechnique  = techniqueManagerInterface->CreateTechnique("SelectedResolveVelocityCross5PS", defines);
+    fusedReprojectionNeighborhoodTechnique = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS", defines) : nullptr;
     selectedNeighborhoodStillTechniques[0] = techniqueManagerInterface->CreateTechnique("SelectedNeighborhoodStillPhasePS", defines);
     selectedNeighborhoodStillTechniques[1] = techniqueManagerInterface->CreateTechnique("SelectedNeighborhoodStillPhaseDepthUncheckedPS", defines);
 
@@ -283,7 +284,7 @@ void SMAA::go(ID3D11DeviceContext * context,
               ID3D11DepthStencilView *dsv,
               Input input,
               Mode mode,
-              int pass, const SelectedTemporalTargets *selected) {
+              int pass, const SelectedTemporalTargets *selected, const FusedResolveTargets *fused) {
 //    HRESULT hr;
 
     if( !orderDetected )
@@ -297,6 +298,7 @@ void SMAA::go(ID3D11DeviceContext * context,
 
     assert(((mode == MODE_SMAA_1X  || mode == MODE_SMAA_T2X) &&  pass == 0) ||
            ((mode == MODE_SMAA_S2X || mode == MODE_SMAA_4X)  && (pass == 0  || pass == 1)));
+    assert(fused == nullptr || (selected == nullptr && mode == MODE_SMAA_T2X && fusedReprojectionNeighborhoodTechnique != nullptr));
 
     // Save the state:
     SaveViewportsScope saveViewport(context);
@@ -374,7 +376,7 @@ void SMAA::go(ID3D11DeviceContext * context,
     texturesInterface->SetResource_edgesTex(context, *edgesRT);
     blendingWeightsCalculationPass(context, dsv, mode, subsampleIndex);
     texturesInterface->SetResource_blendTex(context, *blendRT);
-    neighborhoodBlendingPass(context, dstRTV, dsv, selected);
+    neighborhoodBlendingPass(context, dstRTV, dsv, selected, fused);
 
     // Reset external inputs, to avoid warnings:
     // V(colorTexGammaVariable->SetResource(nullptr));
@@ -674,7 +676,8 @@ void SMAA::blendingWeightsCalculationPass(ID3D11DeviceContext * context, ID3D11D
 }
 
 
-void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderTargetView *dstRTV, ID3D11DepthStencilView *dsv, const SelectedTemporalTargets *selected) {
+void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderTargetView *dstRTV, ID3D11DepthStencilView *dsv, const SelectedTemporalTargets *selected,
+                                    const FusedResolveTargets *fused) {
     //HRESULT hr;
 
     // PerfEventScope perfEvent(L"SMAA: Neighborhood Blending Pass");
@@ -684,7 +687,7 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
     const int still = (selected && selected->stillPrevious) ? selected->stillVariant : 0;
     assert( (selected == nullptr || (selected->stillPrevious != nullptr) == (selected->stillVariant != 0)) && still >= 0 && still <= 2 );
     assert( (still == 1) == (selected && selected->stillPrevious2 != nullptr) && (still == 2) == (selected && selected->stillDepth != nullptr && selected->stillPreviousDepth != nullptr) );
-    (still ? selectedNeighborhoodStillTechniques[still - 1] : selected ? selectedNeighborhoodTechnique : neighborhoodBlendingTechnique)->ApplyStates( context );
+    (still ? selectedNeighborhoodStillTechniques[still - 1] : selected ? selectedNeighborhoodTechnique : fused ? fusedReprojectionNeighborhoodTechnique : neighborhoodBlendingTechnique)->ApplyStates( context );
     // Replaced still frame: the previous spatial frame (t4), then the spatial frame t-2 (t13) or the two depths (t14, t15).
     ID3D11ShaderResourceView *stillViews[3] = { still ? selected->stillPrevious2 : nullptr, still ? selected->stillDepth : nullptr, still ? selected->stillPreviousDepth : nullptr };
     if( still )
@@ -693,11 +696,17 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
         context->PSSetShaderResources( 13, 3, stillViews );
     }
 
+    // Fused T2x-R: the previous spatial frame for the resolve; the resolved colour is the first output, the spatial frame the second.
+    if( fused )
+        texturesInterface->SetResource_colorTexPrev( context, fused->previous );
+
     // Do the final pass! (selected route: also to the next history)
-    ID3D11RenderTargetView *targets[2] = {dstRTV, selected ? selected->nextHistory : nullptr};
-    context->OMSetRenderTargets(selected ? 2 : 1, targets, dsv);
+    ID3D11RenderTargetView *targets[2] = {fused ? fused->output : dstRTV, selected ? selected->nextHistory : fused ? dstRTV : nullptr};
+    context->OMSetRenderTargets((selected || fused) ? 2 : 1, targets, dsv);
     triangle->draw( context );
     context->OMSetRenderTargets(0, nullptr, nullptr);
+    if( fused )
+        texturesInterface->SetResource_colorTexPrev( context, nullptr );
     if( still )
     {
         stillViews[0] = stillViews[1] = stillViews[2] = nullptr;

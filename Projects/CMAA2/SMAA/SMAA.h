@@ -121,6 +121,13 @@ class SMAA {
             ID3D11ShaderResourceView *stillDepth = nullptr, *stillPreviousDepth = nullptr; // Variant 2: scene depth of frames t and t-1.
         };
 
+        // T2x-R with the resolve in the neighborhood pass (SMAA built with reprojection, MODE_SMAA_T2X): go() writes the
+        // spatial frame to dstRTV as usual and the resolved colour to output.
+        struct FusedResolveTargets {
+            ID3D11RenderTargetView *output;         // Resolved colour (what reproject() would write).
+            ID3D11ShaderResourceView *previous;     // The previous spatial frame (valid history).
+        };
+
         /**
          * Mandatory input textures varies depending on 'input':
          *    INPUT_LUMA:
@@ -155,7 +162,8 @@ class SMAA {
                 Input input, // Selects the input for edge detection.
                 Mode mode=MODE_SMAA_1X, // Selects the SMAA mode.
                 int pass=0, // Selects the S2x or 4x pass (either 0 or 1).
-                const SelectedTemporalTargets *selected=nullptr); // Selected temporal route; null is original SMAA.
+                const SelectedTemporalTargets *selected=nullptr, // Selected temporal route; null is original SMAA.
+                const FusedResolveTargets *fused=nullptr); // T2x-R with the resolve in the neighborhood pass.
 
         /**
          * Temporal resolve of the selected route, gated by the stencil written in the
@@ -294,7 +302,8 @@ class SMAA {
         void loadSearchTex();
         void edgesDetectionPass(ID3D11DeviceContext * context, ID3D11DepthStencilView *dsv, Input input, const SelectedTemporalTargets *selected=nullptr);
         void blendingWeightsCalculationPass(ID3D11DeviceContext * context, ID3D11DepthStencilView *dsv, Mode mode, int subsampleIndex);
-        void neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderTargetView *dstRTV, ID3D11DepthStencilView *dsv, const SelectedTemporalTargets *selected=nullptr);
+        void neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderTargetView *dstRTV, ID3D11DepthStencilView *dsv, const SelectedTemporalTargets *selected=nullptr,
+                                      const FusedResolveTargets *fused=nullptr);
 
         ID3D11Device *device;
         int width, height;
@@ -337,6 +346,7 @@ class SMAA {
         SMAATechniqueInterface *        separateTechnique;
         SMAATechniqueInterface *        selectedEdgeTechniques[4];  // [input]
         SMAATechniqueInterface *        selectedNeighborhoodTechnique, *selectedSeedResolveTechnique, *selectedCross5ResolveTechnique;
+        SMAATechniqueInterface *        fusedReprojectionNeighborhoodTechnique;    // only with reprojection
         SMAATechniqueInterface *        selectedNeighborhoodStillTechniques[2]; // replaced still frames: [stillVariant - 1]
 
         SMAATechniqueInterface * msaaOrderRenderTechnique;

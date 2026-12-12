@@ -48,7 +48,7 @@ void vaSMAAWrapper::UIPanelDraw( )
     {
         ImGui::Checkbox( "Temporal", &m_settings.TemporalEnabled );
         if( m_settings.TemporalEnabled )
-            ImGuiEx_Combo( "Temporal method", (int&)m_settings.TemporalMethod, { string("T2x"), string("T2x-R"), string("Improved") } );
+            ImGuiEx_Combo( "Temporal method", (int&)m_settings.TemporalMethod, { string("T2x"), string("T2x-R"), string("Improved"), string("T2x-R Fast") } );
     }
 
     //ImGui::Checkbox( "Show edges", &m_debugShowEdges );
@@ -63,12 +63,14 @@ void vaSMAAWrapper::SetTemporalAvailable( bool available )
     const bool enabled      = available && m_settings.TemporalEnabled;
     const bool selected     = enabled && m_settings.TemporalMethod == Temporal::Selected;
     const bool nativeT2x    = enabled && !selected;
-    const bool reprojection = enabled && m_settings.TemporalMethod == Temporal::T2xReprojected;
-    if( selected == m_selectedTemporal && nativeT2x == m_nativeT2x && reprojection == m_nativeReprojection )
+    const bool fused        = enabled && m_settings.TemporalMethod == Temporal::T2xReprojectedFast;
+    const bool reprojection = enabled && (m_settings.TemporalMethod == Temporal::T2xReprojected || fused);
+    if( selected == m_selectedTemporal && nativeT2x == m_nativeT2x && reprojection == m_nativeReprojection && fused == m_fusedResolve )
         return;
     m_selectedTemporal      = selected;
     m_nativeT2x             = nativeT2x;
     m_nativeReprojection    = reprojection;
+    m_fusedResolve          = fused;
     ReleaseTemporalTextures( );
     ResetTemporalHistory( );
 }

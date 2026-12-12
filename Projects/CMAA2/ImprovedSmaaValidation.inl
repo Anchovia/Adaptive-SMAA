@@ -27,6 +27,10 @@
 // the aborting thread's return addresses (relative to the module base) to abort_stack.txt in the working folder.
 // Symbolize with llvm-symbolizer --obj=CMAA2.exe --relative-address.
 #include <csignal>
+#include <deque>
+#include <map>
+#include <cmath>
+#include <algorithm>
 static void ImprovedSmaaAbortStack(const char *why) {
     void *frames[62];const USHORT count=CaptureStackBackTrace(0,62,frames,nullptr);
     FILE *file=nullptr;if(fopen_s(&file,"abort_stack.txt","a")!=0||file==nullptr)return;
@@ -41,8 +45,9 @@ static void ImprovedSmaaInstallAbortStack() {
 }
 
 class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
-    // temporal: -1 off, else vaSMAAWrapper::Temporal (0 T2x, 1 T2x Reprojected, 2 Selected + Cross5)
-    struct Mode {const char *name; CMAA2Sample::AAType aa; int preset; int temporal=-1;};
+    // temporal: -1 off, else vaSMAAWrapper::Temporal (0 T2x, 1 T2x Reprojected, 2 Selected + Cross5, 3 T2x-R Fast)
+    // noSkip: T2x-R Fast with the velocity pass on every frame (validation only).
+    struct Mode {const char *name; CMAA2Sample::AAType aa; int preset; int temporal=-1; bool noSkip=false;};
     std::vector<Mode> m_modes;
     bool m_showcase,m_minecraft,m_s2x,m_micro=false,m_started=false,m_done=false,m_failed=false,m_rendered=false;
     // -improvedSmaaMicro: yaw per frame, the base pose and whether it has been taken from the flythrough.
@@ -62,6 +67,7 @@ class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
         s->GetSettings().Preset=(vaSMAAWrapper::Preset)c.preset;
         s->GetSettings().TemporalEnabled=c.temporal>=0;
         if(c.temporal>=0)s->GetSettings().TemporalMethod=(vaSMAAWrapper::Temporal)c.temporal;
+        s->SetFusedStillSkipDisabled(c.noSkip);
         m_parent.Settings().CurrentAAOption=c.aa;
         s->ResetTemporalHistory();m_frame=-60;m_rendered=false;
         m_lastProgress=m_parent.GetApplication().GetTimeFromStart();
@@ -78,7 +84,8 @@ public:
             m_frames=480;
             m_modes={{"SS-REF",AA::SuperSampleReference,vaSMAAWrapper::PRESET_ULTRA},{"O-1X",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA},
                      {"O-T2X",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,0},{"O-T2X-R",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,1},
-                     {"O-SEL",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,2},{"A-SEL",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,2}};
+                     {"O-SEL",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,2},{"A-SEL",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,2},
+                     {"O-FR",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3},{"A-FR",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3}};
             // vaCameraControllerFreeFlight at 1000 FPS (deltaTime 0.001): rotation speed 0.5, 0.005 rad per unit,
             // smoothing rate 200, yaw rounded to 5 decimals.
             const float perCount=0.5f*0.005f,share=vaMath::TimeIndependentLerpF(0.001f,200.0f);
@@ -111,7 +118,9 @@ public:
                  // spatial x temporal at Ultra: O = SMAA, A = SMAA Adaptive; T2X, T2X-R, SEL = the three Temporal methods
                  {"O-T2X",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,0},{"O-T2X-R",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,1},{"O-SEL",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,2},
                  {"A-T2X",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,0},{"A-T2X-R",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,1},{"A-SEL",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,2},
-                 {"A-SEL-High",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_HIGH,2},{"A-SEL-Medium",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_MEDIUM,2},{"A-SEL-Low",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_LOW,2}};
+                 {"A-SEL-High",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_HIGH,2},{"A-SEL-Medium",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_MEDIUM,2},{"A-SEL-Low",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_LOW,2},
+                 // T2x-R Fast (fused resolve, still frames without the velocity pass) and the fused resolve alone
+                 {"O-FR",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3},{"O-FR-NS",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3,true},{"A-FR",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3}};
     }
     void Tick(AutoBenchTool& tool,float) override {
         const double now=m_parent.GetApplication().GetTimeFromStart();
@@ -164,17 +173,18 @@ public:
     void OnRender(AutoBenchTool&) override {}
     void OnRenderComparePoint(AutoBenchTool& tool,vaImageCompareTool&,vaRenderDeviceContext& ctx,const shared_ptr<vaTexture>& color,shared_ptr<vaPostProcess>&) override {
         if(m_done)return;m_rendered=true;const auto s=m_parent.GetSMAA();const auto& c=Current();
-        const bool improved=c.temporal==2,native=c.temporal==0||c.temporal==1,adaptive=c.aa==CMAA2Sample::AAType::SMAA_Adaptive;
+        const bool improved=c.temporal==2,native=c.temporal==0||c.temporal==1||c.temporal==3,adaptive=c.aa==CMAA2Sample::AAType::SMAA_Adaptive;
+        const bool skips=improved||(c.temporal==3&&!c.noSkip);   // the velocity pass is skipped on frames with the previous frame's camera
         bool ok=m_parent.Settings().CurrentAAOption==c.aa&&s->GetSettings().Preset==c.preset
             &&s->GetAdaptiveSearch()==adaptive&&s->GetTemporalActive()==(c.temporal>=0)&&((s->GetPresentedOutputOverride()!=nullptr)==improved);
         // T2x and T2x Reprojected jitter every frame, warm-up included.
-        if(native)ok=ok&&s->LastFrameCameraJittered()&&!s->LastFrameVelocitySkipped()&&s->LastFrameStillVariant()==0;
+        if(native)ok=ok&&s->LastFrameCameraJittered()&&(skips||!s->LastFrameVelocitySkipped())&&s->LastFrameStillVariant()==0;
         // Still phase of the capture timeline: the camera equals the previous frame's in phases 1..60 and 181..239.
         // k counts those frames after the reset or the stop: the jitter starts at k = 1 (the second such frame), the
         // first two replaced frames test the depth (variant 2) and the later ones compare colours (variant 1).
         if(!m_showcase&&m_frame>=0&&c.aa!=CMAA2Sample::AAType::SuperSampleReference) {
             const bool same=SameCamera(m_frame);const int k=StillRun(m_frame)-1;const bool stage=improved&&same&&k>=1;
-            ok=ok&&s->LastFrameVelocitySkipped()==(improved&&same)&&s->LastFrameCameraJittered()==(stage||native)&&s->LastFrameStillVariant()==(stage?(k>=3?1:2):0);
+            ok=ok&&s->LastFrameVelocitySkipped()==(skips&&same)&&s->LastFrameCameraJittered()==(stage||native)&&s->LastFrameStillVariant()==(stage?(k>=3?1:2):0);
         }
         if(color->GetSizeX()!=1920||color->GetSizeY()!=1061){ok=false;tool.ReportAddRowValues({"failed_size",c.name,std::to_string(m_frame),std::to_string(color->GetSizeX()),std::to_string(color->GetSizeY()),"FAIL"});}
         if(!ok)tool.ReportAddRowValues({"failed_state",c.name,std::to_string(m_frame),"FAIL"});
@@ -190,12 +200,136 @@ public:
     float GetProgress() const override {return float(m_slot)/float(m_modes.size());}
 };
 
+// -improvedSmaaSmoke / -improvedSmaaBenchmark "<bistro|minecraft> <output dir>": GPU time of the AA (profiler scope
+// SMAA, velocity pass included) and of the whole frame on the capture timeline (fixed 60 Hz, still 60 / move 120 /
+// still 60 frames from play time 2.0, history reset every 240 frames). Each measured frame's own GPU result is read by
+// frame ID 6 frames later (x: metrics). After a 30 s precondition each mode renders 300 warm-up frames and 240 (Smoke,
+// 1 run) or 4,800 (Benchmark, 6 runs, mode order reversed every other run) measured frames. No PNG; UI hidden.
+class BenchItemImprovedSmaaTiming : public AutoBenchToolWorkItem {
+    struct Mode {const char *name; CMAA2Sample::AAType aa; int temporal; bool noSkip=false;};
+    std::vector<Mode> m_modes;
+    bool m_minecraft,m_started=false,m_done=false,m_failed=false,m_rendered=false;
+    std::deque<std::pair<int64,int>> m_pending;   // measured frames not read yet: (frame ID, harness frame)
+    int m_slot=0,m_frame=-300,m_run=0,m_measureFrames,m_repeats,m_width=-1,m_height=-1,m_fullscreen=-1;
+    double m_until=0,m_lastProgress=0;
+    std::map<std::string,std::vector<double>> m_samples;
+    const Mode& Current() const {return m_modes[m_run%2?m_modes.size()-1-m_slot:m_slot];}
+    static bool MovingPhase(int phase) {return phase>=61&&phase<=180;}
+    static const vaNestedProfilerNode* Node(const char *name) {auto p=vaProfiler::GetInstancePtr();return p?p->FindNode(name):nullptr;}
+    static int64 CurrentFrameID() {auto n=Node("WholeFrame");return n&&n->GetGPUTimer()?n->GetGPUTimer()->GetCurrentFrameID():-1;}
+    void Configure() {
+        const auto& c=Current();auto s=m_parent.GetSMAA();
+        s->CleanupTemporaryResources();
+        s->GetSettings().Preset=vaSMAAWrapper::PRESET_ULTRA;
+        s->GetSettings().TemporalEnabled=c.temporal>=0;
+        if(c.temporal>=0)s->GetSettings().TemporalMethod=(vaSMAAWrapper::Temporal)c.temporal;
+        s->SetFusedStillSkipDisabled(c.noSkip);
+        m_parent.Settings().CurrentAAOption=c.aa;
+        s->ResetTemporalHistory();m_frame=-300;m_samples.clear();m_pending.clear();m_rendered=false;
+        m_lastProgress=m_parent.GetApplication().GetTimeFromStart();
+    }
+    void DrainExact() {
+        const int64 now=CurrentFrameID();
+        while(!m_pending.empty()&&m_pending.front().first<=now-6) {
+            const int64 id=m_pending.front().first;const int ph=m_pending.front().second%240;m_pending.pop_front();
+            for(const char *name:{"WholeFrame","SMAA"}) {
+                const auto node=Node(name);double t=0;
+                const bool found=node&&node->GetGPUTimer()&&node->GetGPUTimer()->GetFrameTime(id,t);
+                if(!found||!std::isfinite(t)||t<0)m_failed=true;
+                const std::string x=std::string("x:")+name;t*=1000.0;
+                m_samples[x].push_back(t);m_samples[x+(MovingPhase(ph)?"/moving":"/still")].push_back(t);
+            }
+        }
+    }
+    void Summarize(AutoBenchTool& tool,const std::string& metric,std::vector<double> v) {
+        const size_t expected=metric.find('/')==std::string::npos?size_t(m_measureFrames):size_t(m_measureFrames/2);
+        if(v.size()!=expected){m_failed=true;tool.ReportAddRowValues({"failed_samples",Current().name,metric,std::to_string(v.size()),"FAIL"});return;}
+        double mean=0;for(double x:v)mean+=x;mean/=v.size();std::sort(v.begin(),v.end());
+        double variance=0;for(double x:v)variance+=(x-mean)*(x-mean);variance/=v.size();
+        tool.ReportAddRowValues({"timing",Current().name,std::to_string(m_run),metric,std::to_string(v.size()),vaStringTools::Format("%.9f",mean),
+            vaStringTools::Format("%.9f",v[(v.size()-1)/2]),vaStringTools::Format("%.9f",v[size_t((v.size()-1)*.95)]),vaStringTools::Format("%.9f",v[size_t((v.size()-1)*.99)]),
+            vaStringTools::Format("%.9f",sqrt(variance))});
+    }
+    void Finish(AutoBenchTool& tool) {
+        tool.ReportAddText(m_failed?"Aggregate: FAIL\r\n":"Aggregate: PASS\r\n");tool.ReportFinish();
+        m_done=true;const_cast<vaApplicationBase&>(m_parent.GetApplication()).Quit();
+    }
+public:
+    BenchItemImprovedSmaaTiming(CMAA2Sample& parent,bool benchmark,bool minecraft):AutoBenchToolWorkItem(parent),m_minecraft(minecraft),
+        m_measureFrames(benchmark?4800:240),m_repeats(benchmark?6:1) {
+        using AA=CMAA2Sample::AAType;
+        // case 4 (SMAA + T2x-R), the shipped Improved, T2x-R Fast, its parts (fused resolve alone) and T2x-R with Adaptive.
+        m_modes={{"O-T2X-R",AA::SMAA,1},{"O-FR-NS",AA::SMAA,3,true},{"O-FR",AA::SMAA,3},{"A-T2X-R",AA::SMAA_Adaptive,1},{"A-FR",AA::SMAA_Adaptive,3},{"A-SEL",AA::SMAA_Adaptive,2}};
+    }
+    void Tick(AutoBenchTool& tool,float) override {
+        const double now=m_parent.GetApplication().GetTimeFromStart();
+        if(m_done)return;
+        if(!m_started) {
+            m_started=true;m_parent.GetSMAA()->GetSettings().Preset=vaSMAAWrapper::PRESET_ULTRA;
+            m_parent.Settings().SceneChoice=m_minecraft?CMAA2Sample::SceneSelectionType::MinecraftLostEmpire:CMAA2Sample::SceneSelectionType::LumberyardBistro;
+            m_parent.SetRequireDeterminism(true);m_parent.SetFixedDeltaTime(1.0f/60.0f);
+            m_parent.PostProcessTonemap()->Settings().AutoExposureAdaptationSpeed=std::numeric_limits<float>::infinity();
+            vaUIManager::GetInstance().SetVisible(false);vaUIManager::GetInstance().SetConsoleVisible(false);
+            auto& app=const_cast<vaApplicationBase&>(m_parent.GetApplication());app.SetVsync(false);app.SetFramerateLimit(0);
+            tool.ReportStart();
+            tool.ReportAddText(std::string("Final SMAA demo timing (")+(m_repeats>1?"benchmark":"smoke")+"). Scene: "+(m_minecraft?"minecraft":"bistro")+"\r\n");
+            tool.ReportAddText(vaStringTools::Format("fixed60; still60/move120/still60 from play time 2.0; history reset every 240 frames; 30 s precondition; 300 warm-up; %d frames x %d runs; Ultra; no PNG; UI hidden.\r\n",m_measureFrames,m_repeats));
+            tool.ReportAddText("x: metrics: each measured frame's own GPU result by frame ID, read 6 frames later.\r\n");
+            tool.ReportAddText("timing columns: type,mode,run,metric,samples,mean_ms,median_ms,p95_ms,p99_ms,stddev_ms\r\n");
+            Configure();m_until=now+30;
+        }else if(m_until!=0) {
+            if(now<m_until){m_parent.GetFlythroughCameraController()->SetPlayTime(2);return;}
+            m_until=0;Configure();
+        }else {
+            if(!m_rendered){if(now-m_lastProgress>90){m_failed=true;tool.ReportAddText("Render-readiness timeout.\r\n");Finish(tool);}return;}
+            m_rendered=false;m_lastProgress=now;
+            DrainExact();
+            ++m_frame;
+            // After the measured frames the run renders on (not sampled) until their exact results are read.
+            if(m_frame>=m_measureFrames&&!m_pending.empty()) {
+                if(m_frame>m_measureFrames+30){m_failed=true;tool.ReportAddText("Exact GPU results not read 30 frames after the run.\r\n");Finish(tool);return;}
+            }else if(m_frame>=m_measureFrames) {
+                for(auto& kv:m_samples)Summarize(tool,kv.first,kv.second);
+                if(m_samples.size()!=6){m_failed=true;tool.ReportAddRowValues({"failed_metrics",Current().name,std::to_string(m_samples.size()),"FAIL"});}
+                if(++m_slot==int(m_modes.size())){m_slot=0;++m_run;}
+                if(m_run==m_repeats){Finish(tool);return;}
+                Configure();
+            }
+        }
+        const int phase=m_frame<0?0:m_frame%240;
+        if(m_frame>=0&&phase==0)m_parent.GetSMAA()->ResetTemporalHistory();
+        m_parent.GetFlythroughCameraController()->SetPlayTime(2.0f+float(vaMath::Clamp(phase-60,0,120))/60.0f);
+    }
+    void OnRender(AutoBenchTool&) override {}
+    void OnRenderComparePoint(AutoBenchTool& tool,vaImageCompareTool&,vaRenderDeviceContext&,const shared_ptr<vaTexture>& color,shared_ptr<vaPostProcess>&) override {
+        if(m_done||m_until!=0)return;m_rendered=true;const auto s=m_parent.GetSMAA();const auto& c=Current();
+        if(m_frame>=0&&m_frame<m_measureFrames)m_pending.push_back({CurrentFrameID(),m_frame});
+        const bool skips=c.temporal==2||(c.temporal==3&&!c.noSkip);
+        bool ok=m_parent.Settings().CurrentAAOption==c.aa&&s->GetSettings().Preset==vaSMAAWrapper::PRESET_ULTRA&&s->GetAdaptiveSearch()==(c.aa==CMAA2Sample::AAType::SMAA_Adaptive)
+            &&s->GetTemporalActive()&&((s->GetPresentedOutputOverride()!=nullptr)==(c.temporal==2));
+        if(m_frame>=0) {
+            const int ph=m_frame%240;const bool same=ph!=0&&!MovingPhase(ph);
+            ok=ok&&s->LastFrameVelocitySkipped()==(skips&&same)&&(c.temporal==2||s->LastFrameCameraJittered());
+        }
+        if(m_width<0){m_width=int(color->GetSizeX());m_height=int(color->GetSizeY());}
+        const int fullscreen=int(m_parent.GetApplication().GetFullscreenState());
+        if(m_fullscreen<0)m_fullscreen=fullscreen;
+        if(fullscreen!=m_fullscreen||int(color->GetSizeX())!=m_width||int(color->GetSizeY())!=m_height){ok=false;tool.ReportAddRowValues({"failed_window",c.name,std::to_string(m_frame),"FAIL"});}
+        if(!ok)tool.ReportAddRowValues({"failed_state",c.name,std::to_string(m_frame),"FAIL"});
+        m_failed=m_failed||!ok;
+    }
+    bool IsDone(AutoBenchTool&) const override {return m_done;}
+    float GetProgress() const override {return float(m_run*m_modes.size()+m_slot)/float(m_repeats*m_modes.size());}
+};
+
 static void QueueImprovedSmaaValidation(CMAA2Sample& parent,AutoBenchTool& tool) {
     for(const auto& p:parent.GetApplication().GetCommandLineParameters()) {
         const bool capture=_wcsicmp(p.first.c_str(),L"improvedSmaaCapture")==0,showcase=_wcsicmp(p.first.c_str(),L"improvedSmaaShowcase")==0;
         const bool s2x=_wcsicmp(p.first.c_str(),L"improvedSmaaS2x")==0,micro=_wcsicmp(p.first.c_str(),L"improvedSmaaMicro")==0;
-        if(!capture&&!showcase&&!s2x&&!micro)continue;
+        const bool smoke=_wcsicmp(p.first.c_str(),L"improvedSmaaSmoke")==0,benchmark=_wcsicmp(p.first.c_str(),L"improvedSmaaBenchmark")==0;
+        if(!capture&&!showcase&&!s2x&&!micro&&!smoke&&!benchmark)continue;
         std::wistringstream input(p.second);std::wstring scene,output;input>>scene>>output;
+        if((smoke||benchmark)&&(scene==L"bistro"||scene==L"minecraft")){tool.AddTask(std::make_shared<BenchItemImprovedSmaaTiming>(parent,benchmark,scene==L"minecraft"));return;}
         if((scene!=L"bistro"&&scene!=L"minecraft")||output.empty()){VA_LOG_ERROR("Expected scene and output path without spaces");return;}
         tool.AddTask(std::make_shared<BenchItemImprovedSmaaValidation>(parent,showcase,scene==L"minecraft",output,s2x,micro));return;
     }

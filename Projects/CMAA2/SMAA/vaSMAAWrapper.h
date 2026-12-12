@@ -36,12 +36,14 @@ namespace VertexAsylum
     public:
         // enum Mode { MODE_SMAA_1X, MODE_SMAA_T2X, MODE_SMAA_S2X, MODE_SMAA_4X, MODE_SMAA_COUNT = MODE_SMAA_4X };
         enum Preset { PRESET_LOW, PRESET_MEDIUM, PRESET_HIGH, PRESET_ULTRA, PRESET_CUSTOM, PRESET_COUNT = PRESET_CUSTOM };
-        // Temporal part of SMAA 1x (original or Adaptive search); the panel shows them as T2x, T2x-R and Improved:
+        // Temporal part of SMAA 1x (original or Adaptive search); the panel shows them as T2x, T2x-R, Improved and T2x-R Fast:
         //  T2x             official SMAA T2x: the scene is drawn with the paired projection jitter and each frame is
         //                  mixed 1:1 with the previous spatial frame at the same pixel
         //  T2xReprojected  T2x with camera/depth reprojection and SMAA's velocity weight (SMAA_REPROJECTION)
         //  Selected        the selected route with (c') Cross5 and the still phase
-        enum class Temporal { T2x, T2xReprojected, Selected };
+        //  T2xReprojectedFast  T2x-R with the resolve inside the neighborhood blending pass and no velocity pass on
+        //                  frames with the previous frame's camera (the velocity is zero there); same output as T2x-R
+        enum class Temporal { T2x, T2xReprojected, Selected, T2xReprojectedFast };
 
         struct Settings
         {
@@ -69,6 +71,8 @@ namespace VertexAsylum
         bool                        m_temporalAvailable             = false;  // SMAA 1x on a scene with a camera and depth
         bool                        m_nativeT2x                     = false;  // official SMAA T2x
         bool                        m_nativeReprojection            = false;  // ... with camera/depth reprojection (T2x-R)
+        bool                        m_fusedResolve                  = false;  // ... with the resolve in the neighborhood pass (T2x-R Fast)
+        bool                        m_fusedStillSkipDisabled        = false;  // validation harness: T2x-R Fast with the velocity pass on every frame
         bool                        m_selectedTemporal              = false;  // selected temporal route with (c') Cross5
         // Still phase of the selected route (see PrepareStillJitter).
         int                         m_temporalFrameIndex            = 0;      // history and jitter phase of this frame (0 or 1)
@@ -114,6 +118,7 @@ namespace VertexAsylum
         virtual void                PrepareStillJitter( const vaCameraBase & ) { }
         // Frame 0 uses SMAA's jitter (+0.25, -0.25) and frame 1 (-0.25, +0.25) in clip space; vaCameraBase::SetSubpixelOffset
         // flips Y. T2x and T2x-R jitter every frame, the selected route only its still frames.
+        void                        SetFusedStillSkipDisabled( bool disabled )  { m_fusedStillSkipDisabled = disabled; }   // validation harness
         vaVector2                   GetTemporalJitterOffset( ) const    { return !(m_nativeT2x || (m_selectedTemporal && m_stillJitter)) ? vaVector2( 0.0f, 0.0f ) : (m_temporalFrameIndex == 0 ? vaVector2( 0.25f, 0.25f ) : vaVector2( -0.25f, -0.25f )); }
         // The depth test reads the previous frame's scene depth. Instead of copying it, Draw() keeps the depth buffer
         // it was given and asks the application to render the next frame into another one (true once per request).

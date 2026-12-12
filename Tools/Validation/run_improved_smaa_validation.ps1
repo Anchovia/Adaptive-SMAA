@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Capture','Showcase','Screens','S2x','Micro')][string]$Mode='Capture',
+    [ValidateSet('Capture','Showcase','Screens','S2x','Micro','Smoke','Benchmark')][string]$Mode='Capture',
     [ValidateSet('bistro','minecraft')][string]$Scene='bistro',
     [Parameter(Mandatory=$true)][string]$Label,
     [string]$OutputRoot='D:\SMAAResearchCaptures\c39',
@@ -11,7 +11,7 @@ param(
 )
 # One clean CMAA2 process per command for the improved SMAA demo validation harness
 # (Projects/CMAA2/ImprovedSmaaValidation.inl). Capture runs in a hidden window, Showcase and Screens in a
-# visible one. Preconditions: no CMAA2 process, idle GPU (P8), no user input for MinIdleSeconds.
+# visible one, Smoke and Benchmark (timing) in a visible borderless 1920x1080 fullscreen window at (0, 0). Preconditions: no CMAA2 process, idle GPU (P8), no user input for MinIdleSeconds.
 # Postconditions: exit code 0, no CMAA2 process left, and a new AutoBench report with Aggregate PASS and no
 # FAIL row (Capture, Showcase) or the three saved screens (Screens, which runs without AutoBench).
 $ErrorActionPreference='Stop'
@@ -38,6 +38,8 @@ while(!$QualityOnly -and ($idle=[ImpIdle]::Seconds()) -lt $MinIdleSeconds){
     Start-Sleep -Seconds 10
 }
 $gpu=@(& nvidia-smi --query-gpu=name,driver_version,pstate,utilization.gpu,memory.used --format=csv,noheader)
+$timing=$Mode -eq 'Smoke' -or $Mode -eq 'Benchmark'
+if($timing -and $QualityOnly){throw 'QualityOnly is not for timing'}
 if($QualityOnly){$idle=[ImpIdle]::Seconds()}
 elseif($LASTEXITCODE -ne 0 -or $gpu[0] -notmatch ', P8,'){throw "GPU is not idle (P8): $gpu"}
 $gpuProcesses=@(& nvidia-smi)
@@ -47,7 +49,10 @@ $settings=Join-Path $root 'Projects\CMAA2\ApplicationSettings.xml'
 if(!(Test-Path -LiteralPath $settings)){throw "Missing $settings (start the demo once or copy one in)"}
 $content=[System.IO.File]::ReadAllText($settings)
 $sceneIndex=if($Scene -eq 'bistro'){0}else{2}
-foreach($entry in ([ordered]@{WindowPositionX=-1;WindowPositionY=-1;WindowClientSizeX=1920;WindowClientSizeY=1061;FullscreenState=1;SceneChoice=$sceneIndex;CurrentAAOption=0}).GetEnumerator()){
+# Timing: vaFullscreenState 3 (borderless) at (0, 0), 1920x1080 (the screen; a 1920x1061 window does not fit with the taskbar).
+$window=if($timing){[ordered]@{WindowPositionX=0;WindowPositionY=0;WindowClientSizeX=1920;WindowClientSizeY=1080;FullscreenState=3}}else{[ordered]@{WindowPositionX=-1;WindowPositionY=-1;WindowClientSizeX=1920;WindowClientSizeY=1061;FullscreenState=1}}
+$window.SceneChoice=$sceneIndex;$window.CurrentAAOption=0
+foreach($entry in $window.GetEnumerator()){
     $pattern="<$($entry.Key)>-?\d+</$($entry.Key)>"
     if(([regex]::Matches($content,$pattern)).Count -ne 1){throw "Unexpected setting: $($entry.Key)"}
     $content=[regex]::Replace($content,$pattern,"<$($entry.Key)>$($entry.Value)</$($entry.Key)>")
@@ -100,12 +105,13 @@ elseif(!$failure){
         $report=$reports[0].FullName
         $text=[System.IO.File]::ReadAllText($report)
         if($text -notmatch 'Aggregate: PASS' -or $text -match '(?im),\s*FAIL\s*(?:,|$)'){$failure="Report is not PASS: $report"}
+        elseif($timing -and ($text -notmatch 'Resolution:\s*1920\s*x\s*1080\b' -or $text -notmatch '(?m)^Fullscreen:\s*Fullscreen Borderless\s*$')){$failure="Report does not have 1920x1080 borderless fullscreen: $report"}
         $captureRoot=([regex]::Match($text,'capture_root,\s*([^,\r\n]+)')).Groups[1].Value.Trim()
     }
 }
 $record=[pscustomobject]@{mode=$Mode;scene=$Scene;label=$Label;result=if($failure){'FAIL'}else{'PASS'};failure=$failure;git_head=$head;renderer_dirty=$dirty;
     executable_sha256=$exeHash;idle_seconds_at_start=$idle;gpu_before=$gpu;gpu_processes_before=$gpuProcesses;started_utc=$started;completed_utc=[DateTime]::UtcNow.ToString('o');
-    quality_only=[bool]$QualityOnly;exit_code=$process.ExitCode;remaining_cmaa2=$remaining;report=$report;report_sha256=if($report){(Get-FileHash -LiteralPath $report).Hash}else{$null};capture_root=$captureRoot}
+    quality_only=[bool]$QualityOnly;idle_seconds_at_end=[ImpIdle]::Seconds();exit_code=$process.ExitCode;remaining_cmaa2=$remaining;report=$report;report_sha256=if($report){(Get-FileHash -LiteralPath $report).Hash}else{$null};capture_root=$captureRoot}
 ConvertTo-Json -InputObject $record -Depth 4 | Set-Content -LiteralPath (Join-Path $output 'run.json') -Encoding utf8
 if($failure){throw "Run failed: $failure"}
 Write-Output "PASS: $captureRoot"
