@@ -47,7 +47,9 @@ static void ImprovedSmaaInstallAbortStack() {
 class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
     // temporal: -1 off, else vaSMAAWrapper::Temporal (0 T2x, 1 T2x Reprojected, 2 Selected + Cross5, 3 T2x-R Fast)
     // noSkip: T2x-R Fast with the velocity pass on every frame (validation only).
-    struct Mode {const char *name; CMAA2Sample::AAType aa; int preset; int temporal=-1; bool noSkip=false;};
+    // depthVelocity: T2x-R Fast computing the velocity in the neighborhood pass (no velocity pass): 1 as the velocity
+    // pass writes it, 3 at the pixel only (FUSED_VELOCITY).
+    struct Mode {const char *name; CMAA2Sample::AAType aa; int preset; int temporal=-1; bool noSkip=false; int depthVelocity=0;};
     std::vector<Mode> m_modes;
     bool m_showcase,m_minecraft,m_s2x,m_micro=false,m_started=false,m_done=false,m_failed=false,m_rendered=false;
     // -improvedSmaaMicro: yaw per frame, the base pose and whether it has been taken from the flythrough.
@@ -67,7 +69,7 @@ class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
         s->GetSettings().Preset=(vaSMAAWrapper::Preset)c.preset;
         s->GetSettings().TemporalEnabled=c.temporal>=0;
         if(c.temporal>=0)s->GetSettings().TemporalMethod=(vaSMAAWrapper::Temporal)c.temporal;
-        s->SetFusedStillSkipDisabled(c.noSkip);
+        s->SetFusedStillSkipDisabled(c.noSkip);s->SetFusedDepthVelocity(c.depthVelocity);
         m_parent.Settings().CurrentAAOption=c.aa;
         s->ResetTemporalHistory();m_frame=-60;m_rendered=false;
         m_lastProgress=m_parent.GetApplication().GetTimeFromStart();
@@ -85,7 +87,9 @@ public:
             m_modes={{"SS-REF",AA::SuperSampleReference,vaSMAAWrapper::PRESET_ULTRA},{"O-1X",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA},
                      {"O-T2X",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,0},{"O-T2X-R",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,1},
                      {"O-SEL",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,2},{"A-SEL",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,2},
-                     {"O-FR",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3},{"A-FR",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3}};
+                     {"O-FR",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3},{"A-FR",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3},
+                     {"O-FRD",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3,false,1},{"A-FRD",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3,false,1},
+                     {"O-FRP",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3,false,3},{"A-FRP",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3,false,3}};
             // vaCameraControllerFreeFlight at 1000 FPS (deltaTime 0.001): rotation speed 0.5, 0.005 rad per unit,
             // smoothing rate 200, yaw rounded to 5 decimals.
             const float perCount=0.5f*0.005f,share=vaMath::TimeIndependentLerpF(0.001f,200.0f);
@@ -120,7 +124,9 @@ public:
                  {"A-T2X",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,0},{"A-T2X-R",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,1},{"A-SEL",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,2},
                  {"A-SEL-High",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_HIGH,2},{"A-SEL-Medium",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_MEDIUM,2},{"A-SEL-Low",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_LOW,2},
                  // T2x-R Fast (fused resolve, still frames without the velocity pass) and the fused resolve alone
-                 {"O-FR",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3},{"O-FR-NS",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3,true},{"A-FR",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3}};
+                 {"O-FR",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3},{"O-FR-NS",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3,true},{"A-FR",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3},
+                 {"O-FRD",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3,false,1},{"A-FRD",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3,false,1},
+                     {"O-FRP",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3,false,3},{"A-FRP",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3,false,3}};
     }
     void Tick(AutoBenchTool& tool,float) override {
         const double now=m_parent.GetApplication().GetTimeFromStart();
@@ -206,7 +212,7 @@ public:
 // frame ID 6 frames later (x: metrics). After a 30 s precondition each mode renders 300 warm-up frames and 240 (Smoke,
 // 1 run) or 4,800 (Benchmark, 6 runs, mode order reversed every other run) measured frames. No PNG; UI hidden.
 class BenchItemImprovedSmaaTiming : public AutoBenchToolWorkItem {
-    struct Mode {const char *name; CMAA2Sample::AAType aa; int temporal; bool noSkip=false;};
+    struct Mode {const char *name; CMAA2Sample::AAType aa; int temporal; bool noSkip=false; int depthVelocity=0;};
     std::vector<Mode> m_modes;
     bool m_minecraft,m_started=false,m_done=false,m_failed=false,m_rendered=false;
     std::deque<std::pair<int64,int>> m_pending;   // measured frames not read yet: (frame ID, harness frame)
@@ -223,7 +229,7 @@ class BenchItemImprovedSmaaTiming : public AutoBenchToolWorkItem {
         s->GetSettings().Preset=vaSMAAWrapper::PRESET_ULTRA;
         s->GetSettings().TemporalEnabled=c.temporal>=0;
         if(c.temporal>=0)s->GetSettings().TemporalMethod=(vaSMAAWrapper::Temporal)c.temporal;
-        s->SetFusedStillSkipDisabled(c.noSkip);
+        s->SetFusedStillSkipDisabled(c.noSkip);s->SetFusedDepthVelocity(c.depthVelocity);
         m_parent.Settings().CurrentAAOption=c.aa;
         s->ResetTemporalHistory();m_frame=-300;m_samples.clear();m_pending.clear();m_rendered=false;
         m_lastProgress=m_parent.GetApplication().GetTimeFromStart();
@@ -259,7 +265,8 @@ public:
         m_measureFrames(benchmark?4800:240),m_repeats(benchmark?6:1) {
         using AA=CMAA2Sample::AAType;
         // case 4 (SMAA + T2x-R), the shipped Improved, T2x-R Fast, its parts (fused resolve alone) and T2x-R with Adaptive.
-        m_modes={{"O-T2X-R",AA::SMAA,1},{"O-FR-NS",AA::SMAA,3,true},{"O-FR",AA::SMAA,3},{"A-T2X-R",AA::SMAA_Adaptive,1},{"A-FR",AA::SMAA_Adaptive,3},{"A-SEL",AA::SMAA_Adaptive,2}};
+        m_modes={{"O-T2X-R",AA::SMAA,1},{"O-FR-NS",AA::SMAA,3,true},{"O-FR",AA::SMAA,3},{"O-FRD",AA::SMAA,3,false,1},{"O-FRP",AA::SMAA,3,false,3},
+                 {"A-T2X-R",AA::SMAA_Adaptive,1},{"A-FR",AA::SMAA_Adaptive,3},{"A-FRD",AA::SMAA_Adaptive,3,false,1},{"A-FRP",AA::SMAA_Adaptive,3,false,3},{"A-SEL",AA::SMAA_Adaptive,2}};
     }
     void Tick(AutoBenchTool& tool,float) override {
         const double now=m_parent.GetApplication().GetTimeFromStart();

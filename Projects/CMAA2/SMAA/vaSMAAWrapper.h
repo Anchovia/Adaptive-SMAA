@@ -73,6 +73,7 @@ namespace VertexAsylum
         bool                        m_nativeReprojection            = false;  // ... with camera/depth reprojection (T2x-R)
         bool                        m_fusedResolve                  = false;  // ... with the resolve in the neighborhood pass (T2x-R Fast)
         bool                        m_fusedStillSkipDisabled        = false;  // validation harness: T2x-R Fast with the velocity pass on every frame
+        int                         m_fusedDepthVelocity            = 0;      // validation harness: T2x-R Fast computing the velocity in the neighborhood pass (1 as the velocity pass, 3 at the pixel only)
         bool                        m_selectedTemporal              = false;  // selected temporal route with (c') Cross5
         // Still phase of the selected route (see PrepareStillJitter).
         int                         m_temporalFrameIndex            = 0;      // history and jitter phase of this frame (0 or 1)
@@ -119,6 +120,7 @@ namespace VertexAsylum
         // Frame 0 uses SMAA's jitter (+0.25, -0.25) and frame 1 (-0.25, +0.25) in clip space; vaCameraBase::SetSubpixelOffset
         // flips Y. T2x and T2x-R jitter every frame, the selected route only its still frames.
         void                        SetFusedStillSkipDisabled( bool disabled )  { m_fusedStillSkipDisabled = disabled; }   // validation harness
+        void                        SetFusedDepthVelocity( int depth )          { m_fusedDepthVelocity = depth; }          // validation harness
         vaVector2                   GetTemporalJitterOffset( ) const    { return !(m_nativeT2x || (m_selectedTemporal && m_stillJitter)) ? vaVector2( 0.0f, 0.0f ) : (m_temporalFrameIndex == 0 ? vaVector2( 0.25f, 0.25f ) : vaVector2( -0.25f, -0.25f )); }
         // The depth test reads the previous frame's scene depth. Instead of copying it, Draw() keeps the depth buffer
         // it was given and asks the application to render the next frame into another one (true once per request).
