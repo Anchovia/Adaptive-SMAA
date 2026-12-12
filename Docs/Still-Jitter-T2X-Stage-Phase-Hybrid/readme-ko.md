@@ -136,7 +136,7 @@ f6~239 평균은 NowPhase와 같았다(전체 PSNR 42.078 dB, 날개 MAE 0.793, 
 
 ### 정지 구간 T2x 단계 전체
 
-실험한 판 가운데 NowHybrid가 가장 낫다. 최종 조합(A+선택 경로+Cross5)과 비교한 결과는 아래와 같다.
+화질은 실험한 판 가운데 NowHybrid가 가장 높았다. 최종 조합(A+선택 경로+Cross5)과 비교한 결과는 아래와 같다.
 
 | 항목 | Bistro | Minecraft |
 |---|---:|---:|
@@ -151,6 +151,6 @@ f6~239 평균은 NowPhase와 같았다(전체 PSNR 42.078 dB, 날개 MAE 0.793, 
 - 정지 화면 화질은 ④보다도 높아졌고 이동 중 화질은 최종 조합 그대로다. 이동 첫 프레임 번짐(immediate)과 카메라가 멈춘 동안의 물체 잔상(phase-depth, phase-hybrid)도 막았다. 스트레스 장면 전체 PSNR은 최종 조합보다 0.43 dB 높았다.
 - 비용은 정지 구간에 몰려 있다. 혼합 pass가 정지 프레임마다 Bistro 0.070 ms, Minecraft 0.062 ms 든다. 그래서 최종 조합이 ④보다 빨랐던 장점이 사라진다. 전체 AA 시간이 ④보다 Bistro 6.69%, Minecraft 16.80% 길다. 이동 구간만 보면 Bistro는 여전히 ④보다 19.28% 짧다.
 - 물체 잔상은 완전히 없어지지 않았다. 스트레스 장면 날개 MAE가 최종 조합 0.745, NowHybrid 0.793이고 날개 고스트가 평균 236화소 남는다. 화면으로 보면 날개는 한 겹이다.
-- 정지 구간 PSNR 상승 폭(1.96~2.78 dB)과 AA 시간 증가(정지 구간 45~75%)를 놓고 채택할지는 사용자가 정할 일이다. 채택한다면 정지 구간 비용을 줄이는 것이 다음 과제다. depth 세 장을 읽는 대신 depth 차이를 한 장에 모아 두는 방법을 생각할 수 있지만 아직 해 보지 않았다.
+이 연구의 목표는 ④와 화질이 비슷하면서 AA 시간이 짧은 구성이다. NowHybrid는 두 장면 모두 전체 AA 시간이 ④보다 길어 이 목표에 맞지 않으므로 채택하지 않는다. 깊이 검사가 없는 Now2도 Minecraft에서 ④보다 6.65% 길었다(Bistro는 10.76% 짧았다). 정지 프레임마다 화면 전체 혼합 pass를 하나 더 도는 비용이 최종 조합이 ④보다 짧은 여유(Minecraft 약 3%)를 넘는다. 정지 구간 T2x 단계 계열은 여기서 접고 최종 조합을 그대로 둔다.
 
 이 폴더의 `quality-sjh.json`, `stress-object-motion-sjh.json`, `timing-bench-sjh.json`, `timing-smoke-sjh.json`은 `D:/SMAAResearchCaptures/c37/analysis/`의 분석 결과를 복사한 것이다. 캡처 PNG는 `D:/SMAAResearchCaptures/c37/`와 `D:/SMAA37/`에 있고 Git에는 넣지 않았다.
