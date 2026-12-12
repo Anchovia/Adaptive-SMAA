@@ -1,0 +1,38 @@
+Recorded by the validation build e7e82ac (exe SHA-256 FB0A76A7...), Minecraft start of pair 1 (pair-nofix).
+The other two aborts (pair-nofix-b 2 and 15) have the same frames.
+
+Symbolized with llvm-symbolizer --obj=CMAA2.exe --relative-address (first block, the pure-call handler):
+0xfd16    ImprovedSmaaAbortStack                      Projects/CMAA2/ImprovedSmaaValidation.inl:22
+0xfe30    pure-call handler lambda                    Projects/CMAA2/ImprovedSmaaValidation.inl:30
+0xfe49    pure-call handler lambda (invoker)          Projects/CMAA2/ImprovedSmaaValidation.inl:30
+0x188dd8  _purecall                                   vcruntime/src/misc/purevirt.cpp:29
+0xf9bfe   shaderCompileLambda in vaShader::CreateShaderFromFile   Modules/Rendering/vaShader.cpp:94   (CreateShader())
+0xd0a9a   thread pool worker lambda                   Modules/Core/System/vaThreading.cpp:116
+0xd1de7   std::thread::_Invoke                        MSVC include/thread:61
+0x1a9e6f  thread_start                                ucrt/src/appcrt/startup/thread.cpp:97
+
+Raw file:
+purecall thread 19624 main_thread 0
+0xfd16
+0xfe30
+0xfe49
+0x188dd8
+0xf9bfe
+0xd0a9a
+0xd1de7
+0x1a9e6f
+0x23aee7374
+0x23b56cc91
+SIGABRT thread 19624 main_thread 0
+0xfd16
+0x1a06e5
+0x1964f0
+0xfe35
+0xfe49
+0x188dd8
+0xf9bfe
+0xd0a9a
+0xd1de7
+0x1a9e6f
+0x23aee7374
+0x23b56cc91
