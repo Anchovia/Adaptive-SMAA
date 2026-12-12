@@ -1259,7 +1259,7 @@ vaDrawResultFlags CMAA2Sample::RenderTick()
                 if (keyboard->IsKeyClicked((vaKeyboardKeys)'3'))       m_settings.CurrentAAOption = CMAA2Sample::AAType::CMAA2;
                 if (keyboard->IsKeyClicked((vaKeyboardKeys)'4'))       m_settings.CurrentAAOption = CMAA2Sample::AAType::SMAA;
                 if (keyboard->IsKeyClicked((vaKeyboardKeys)'Y'))       m_settings.CurrentAAOption = CMAA2Sample::AAType::SMAA_Adaptive;
-                // SMAA panel's Temporal setting: T switches it on and off, R steps through T2x, T2x Reprojected and Selected + Cross5
+                // SMAA panel's Temporal setting: T switches it on and off, R steps through T2x, T2x-R and Improved
                 if (keyboard->IsKeyClicked((vaKeyboardKeys)'T'))       m_SMAA->GetSettings().TemporalEnabled = !m_SMAA->GetSettings().TemporalEnabled;
                 if (keyboard->IsKeyClicked((vaKeyboardKeys)'R'))       m_SMAA->GetSettings().TemporalMethod = (vaSMAAWrapper::Temporal)(((int)m_SMAA->GetSettings().TemporalMethod + 1) % 3);
                 if (keyboard->IsKeyClicked((vaKeyboardKeys)'5'))       m_settings.CurrentAAOption = CMAA2Sample::AAType::MSAA2x;

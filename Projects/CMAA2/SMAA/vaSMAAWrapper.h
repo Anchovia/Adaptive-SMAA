@@ -36,7 +36,7 @@ namespace VertexAsylum
     public:
         // enum Mode { MODE_SMAA_1X, MODE_SMAA_T2X, MODE_SMAA_S2X, MODE_SMAA_4X, MODE_SMAA_COUNT = MODE_SMAA_4X };
         enum Preset { PRESET_LOW, PRESET_MEDIUM, PRESET_HIGH, PRESET_ULTRA, PRESET_CUSTOM, PRESET_COUNT = PRESET_CUSTOM };
-        // Temporal part of SMAA 1x (original or Adaptive search):
+        // Temporal part of SMAA 1x (original or Adaptive search); the panel shows them as T2x, T2x-R and Improved:
         //  T2x             official SMAA T2x: the scene is drawn with the paired projection jitter and each frame is
         //                  mixed 1:1 with the previous spatial frame at the same pixel
         //  T2xReprojected  T2x with camera/depth reprojection and SMAA's velocity weight (SMAA_REPROJECTION)

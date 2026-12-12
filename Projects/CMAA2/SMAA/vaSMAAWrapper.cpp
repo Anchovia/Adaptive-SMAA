@@ -48,7 +48,7 @@ void vaSMAAWrapper::UIPanelDraw( )
     {
         ImGui::Checkbox( "Temporal", &m_settings.TemporalEnabled );
         if( m_settings.TemporalEnabled )
-            ImGuiEx_Combo( "Temporal method", (int&)m_settings.TemporalMethod, { string("T2x"), string("T2x Reprojected"), string("Selected + Cross5") } );
+            ImGuiEx_Combo( "Temporal method", (int&)m_settings.TemporalMethod, { string("T2x"), string("T2x-R"), string("Improved") } );
     }
 
     //ImGui::Checkbox( "Show edges", &m_debugShowEdges );
