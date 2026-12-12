@@ -1,13 +1,14 @@
-"""FXC audit for baseline/improved-smaa-demo.
+"""FXC audit for baseline/final-smaa-demo.
 
 Compiles the SMAA shader entry points of a worktree with the macros the demo passes (preset, SMAA_HLSL_4_1,
-SMAA_RT_METRICS, SMAA_ADAPTIVE_SEARCH for the new item) and compares the DXBC with reference commits:
+SMAA_RT_METRICS, SMAA_ADAPTIVE_SEARCH for the new items) and compares the DXBC with reference commits:
   1. Original SMAA (no Adaptive), four presets: every entry point against ee0020d.
-  2. The new item (Adaptive), four presets: SMAA entry points and the selected route against
-     tooling/adaptive-selected-cross5-minimal (60bae94). 60bae94 compiled the selected route with
-     SMAA_REPROJECTION=1 except the neighborhood pass; the baseline compiles it without, which
-     changes no selected entry point.
-  3. The camera-velocity shader (no macros) against 60bae94.
+  2. The new items (Adaptive), four presets: SMAA entry points, the selected route and the two still-phase
+     neighborhood passes against experiment/still-phase-depth-pingpong (1227773), the research branch whose
+     DepthEarlyP mode is the final temporal. 1227773 compiled the selected route with SMAA_REPROJECTION=1
+     except SelectedNeighborhoodPS; the baseline compiles it without (which changes no entry point of the
+     moving route) and adds SMAA_REPROJECTION=1 for the two still-phase passes, as 1227773 does.
+  3. The camera-velocity shader (no macros) against 1227773.
 
 usage: python audit_improved_smaa_demo_shaders.py --repo <repo root> --worktree <worktree> --out <json>
 """
@@ -23,6 +24,8 @@ CORE += [(W, f'DX10_SMAA{k}EdgeDetectionPS', 'ps_4_1') for k in ('LumaRaw', 'Lum
 CORE += [(W, e, 'ps_4_1') for e in ('DX10_SMAABlendingWeightCalculationPS', 'DX10_SMAANeighborhoodBlendingPS', 'DX10_SMAAResolvePS')]
 SELECTED = [(T, f'Selected{k}EdgePS', 'ps_5_0') for k in ('LumaRaw', 'Luma', 'Color', 'Depth')]
 SELECTED += [(T, e, 'ps_5_0') for e in ('SelectedNeighborhoodPS', 'SelectedSeedResolvePS', 'SelectedResolveVelocityCross5PS')]
+STILL = [(T, e, 'ps_5_0') for e in ('SelectedNeighborhoodStillPhasePS', 'SelectedNeighborhoodStillPhaseDepthUncheckedPS')]
+REFERENCE = '1227773'
 PRESETS = ['LOW', 'MEDIUM', 'HIGH', 'ULTRA']
 
 
@@ -66,7 +69,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         original = extract(a.repo, 'ee0020d', tmp / 'ee0020d')
-        minimal = extract(a.repo, '60bae94', tmp / '60bae94')
+        minimal = extract(a.repo, REFERENCE, tmp / REFERENCE)
 
         def check(group, ref_name, ref_dir, file, entry, profile, new_macros, ref_macros):
             nonlocal ok
@@ -80,13 +83,15 @@ def main():
         for preset in PRESETS:
             for file, entry, profile in CORE:
                 check('original', 'ee0020d', original, file, entry, profile, app_macros(preset, False), app_macros(preset, False))
-                check('new item', '60bae94', minimal, file, entry, profile, app_macros(preset, True), app_macros(preset, True))
+                check('new items', REFERENCE, minimal, file, entry, profile, app_macros(preset, True), app_macros(preset, True))
             for file, entry, profile in SELECTED:
                 ref = app_macros(preset, True, reprojection=entry != 'SelectedNeighborhoodPS')
-                check('new item', '60bae94', minimal, file, entry, profile, app_macros(preset, True), ref)
-        check('velocity', '60bae94', minimal, W, 'DX10_SMAAGenerateCameraVelocityPS', 'ps_5_0', [], [])
+                check('new items', REFERENCE, minimal, file, entry, profile, app_macros(preset, True), ref)
+            for file, entry, profile in STILL:
+                check('still phase', REFERENCE, minimal, file, entry, profile, app_macros(preset, True, reprojection=True), app_macros(preset, True, reprojection=True))
+        check('velocity', REFERENCE, minimal, W, 'DX10_SMAAGenerateCameraVelocityPS', 'ps_5_0', [], [])
     summary = {'fxc': str(FXC), 'all_same': ok, 'compared': len(rows), 'same': sum(r['same'] for r in rows),
-               'by_group': {g: [sum(r['same'] for r in rows if r['group'] == g), sum(r['group'] == g for r in rows)] for g in ('original', 'new item', 'velocity')},
+               'by_group': {g: [sum(r['same'] for r in rows if r['group'] == g), sum(r['group'] == g for r in rows)] for g in ('original', 'new items', 'still phase', 'velocity')},
                'rows': rows}
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(summary, indent=1) + '\n', encoding='utf-8')

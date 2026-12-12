@@ -2,7 +2,7 @@ param(
     [ValidateSet('Capture','Showcase','Screens')][string]$Mode='Capture',
     [ValidateSet('bistro','minecraft')][string]$Scene='bistro',
     [Parameter(Mandatory=$true)][string]$Label,
-    [string]$OutputRoot='D:\SMAAResearchCaptures\c30',
+    [string]$OutputRoot='D:\SMAAResearchCaptures\c39',
     [int]$TimeoutSeconds=1800,
     [int]$MinIdleSeconds=60,
     [int]$WaitForIdleMinutes=30

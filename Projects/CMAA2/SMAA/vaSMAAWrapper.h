@@ -61,6 +61,9 @@ namespace VertexAsylum
         int                         m_stillFrames                   = 0;      // consecutive frames with the previous frame's camera
         bool                        m_stillJitter                   = false;  // this frame is drawn with the paired T2x jitter
         bool                        m_stillDepthSwapRequest         = false;  // see TakeStillDepthSwapRequest
+        int                         m_lastFrameStillVariant         = 0;      // validation harness
+        bool                        m_lastFrameVelocitySkipped      = false;  // validation harness
+        bool                        m_lastFrameCameraJittered       = false;  // validation harness
 
         //bool                        m_debugShowEdges;
 
@@ -72,6 +75,10 @@ namespace VertexAsylum
     public:
         // Validation harness access to the preset edited by the UI.
         Settings &                  GetSettings( )                      { return m_settings; }
+        // Validation harness: what the last Draw() did (0 no replaced frame, 1 colour check, 2 depth test).
+        int                         LastFrameStillVariant( ) const      { return m_lastFrameStillVariant; }
+        bool                        LastFrameVelocitySkipped( ) const   { return m_lastFrameVelocitySkipped; }
+        bool                        LastFrameCameraJittered( ) const    { return m_lastFrameCameraJittered; }
         // Adaptive SMAA (SMAA_ADAPTIVE_SEARCH): per-preset search tiers stored with the edges in an RGBA8 target.
         void                        SetAdaptiveSearch( bool enabled )   { m_adaptiveSearch = enabled; }
         bool                        GetAdaptiveSearch( ) const          { return m_adaptiveSearch; }

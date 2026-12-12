@@ -453,6 +453,7 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
     // previous view-projection matrices. The camera carries the still-phase jitter; the previous matrix and the
     // still test use the unjittered one.
     bool cameraStill = false;
+    m_lastFrameStillVariant = 0; m_lastFrameVelocitySkipped = false; m_lastFrameCameraJittered = false;   // validation harness
     if( m_selectedTemporal )
     {
         if( optionalDepth == nullptr || optionalCamera == nullptr || !m_generateCameraVelocityPS->IsCreated( ) )
@@ -514,6 +515,12 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
         // The previous frame of such a frame had the same camera, so it kept its depth and the application swapped.
         assert( stillVariant != 2 || stillDepthUsable );
         const bool replacedFrame = stillVariant == 1 || (stillVariant == 2 && stillDepthUsable);
+        {   // validation harness
+            const vaVector2 cameraJitter = const_cast<vaCameraBase*>( optionalCamera )->GetSubpixelOffset( );
+            m_lastFrameStillVariant = replacedFrame? stillVariant : 0;
+            m_lastFrameVelocitySkipped = cameraStill;
+            m_lastFrameCameraJittered = cameraJitter.x != 0.0f || cameraJitter.y != 0.0f;
+        }
 
         ID3D11ShaderResourceView * colorGammaSRV = (optionalInLuma == nullptr)? m_viewColorIgnoreSRGB0->SafeCast<vaTextureDX11*>( )->GetSRV( ) : optionalInLuma->SafeCast<vaTextureDX11*>( )->GetSRV( );
         SMAA::Input inputMode = (optionalInLuma == nullptr)? SMAA::INPUT_LUMA : SMAA::INPUT_LUMA_RAW;

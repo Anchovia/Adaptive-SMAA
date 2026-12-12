@@ -1,9 +1,12 @@
-// Validation harness for baseline/improved-smaa-demo (validation/improved-smaa-demo-equivalence only).
-//   -improvedSmaaCapture "<bistro|minecraft> <output dir>": the timeline of the research captures c28/c29
-//     (Ultra unless noted, fixed 60 Hz, warm-up 60 frames at flythrough play time 2.0, then still 60 /
-//     move 120 / still 60 frames from 2.0 to 4.0, history reset at frame 0, 1920x1061 window) for SMAA 1X
-//     at the four presets (O-1X = Ultra, O-High, O-Medium, O-Low) and SMAA Adaptive + Temporal at the four
-//     presets (AT-Ultra, AT-High, AT-Medium, AT-Low). One RGB PNG of the final colour per frame.
+// Validation harness for baseline/final-smaa-demo (validation/final-smaa-demo-equivalence only).
+//   -improvedSmaaCapture "<bistro|minecraft> <output dir>": the timeline of the research captures
+//     (fixed 60 Hz, warm-up 60 frames at flythrough play time 2.0, then still 60 / move 120 / still 60 frames
+//     from 2.0 to 4.0, history reset at frame 0, 1920x1061 window) for SMAA 1X (O-1X = Ultra, O-High, O-Medium,
+//     O-Low), SMAA Adaptive (A-1X = Ultra, A-High, A-Medium, A-Low) and SMAA Adaptive + Temporal (AT-Ultra,
+//     AT-High, AT-Medium, AT-Low). One RGB PNG of the final colour per frame. For the temporal item every
+//     frame's still-phase state (velocity pass skipped, camera jittered, replaced-frame variant) must follow the
+//     timeline: after the reset or a stop, frame 1 skips the velocity pass, frames 2 and 3 are replaced with
+//     the depth test and the later still frames with the same-phase colour check.
 //   -improvedSmaaShowcase "<bistro|minecraft> <output dir>": UI shown, SMAA Adaptive + Temporal (then
 //     SMAA 1X for comparison) at Ultra while the flythrough moves from play time 2.0 at normal speed. Saves
 //     the displayed back buffer with the UI and the final colour at frames 0, 60, 120, 180 and 239.
@@ -38,6 +41,8 @@ public:
         }
         m_modes={{"O-1X",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA},{"O-High",AA::SMAA,vaSMAAWrapper::PRESET_HIGH},
                  {"O-Medium",AA::SMAA,vaSMAAWrapper::PRESET_MEDIUM},{"O-Low",AA::SMAA,vaSMAAWrapper::PRESET_LOW},
+                 {"A-1X",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA},{"A-High",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_HIGH},
+                 {"A-Medium",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_MEDIUM},{"A-Low",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_LOW},
                  {"AT-Ultra",AA::SMAA_AdaptiveTemporal,vaSMAAWrapper::PRESET_ULTRA},{"AT-High",AA::SMAA_AdaptiveTemporal,vaSMAAWrapper::PRESET_HIGH},
                  {"AT-Medium",AA::SMAA_AdaptiveTemporal,vaSMAAWrapper::PRESET_MEDIUM},{"AT-Low",AA::SMAA_AdaptiveTemporal,vaSMAAWrapper::PRESET_LOW}};
     }
@@ -52,7 +57,7 @@ public:
             vaUIManager::GetInstance().SetVisible(m_showcase);vaUIManager::GetInstance().SetConsoleVisible(false);
             auto& app=const_cast<vaApplicationBase&>(m_parent.GetApplication());app.SetVsync(false);app.SetFramerateLimit(0);
             tool.ReportStart();
-            tool.ReportAddText(std::string("Improved SMAA demo validation (")+(m_showcase?"showcase":"capture")+"). Scene: "+(m_minecraft?"minecraft":"bistro")+"\r\n");
+            tool.ReportAddText(std::string("Final SMAA demo validation (")+(m_showcase?"showcase":"capture")+"). Scene: "+(m_minecraft?"minecraft":"bistro")+"\r\n");
             tool.ReportAddText(m_showcase?"UI shown; flythrough from play time 2.0 at normal speed after 60 warm-up frames; back buffer with UI and final colour at frames 0/60/120/180/239.\r\n"
                 :"fixed60; warm-up 60 at play time 2.0; still60/move120/still60 from 2.0 to 4.0; history reset at frame 0; one PNG per frame.\r\n");
             std::wstring report=tool.ReportGetDir();while(!report.empty()&&(report.back()==L'\\'||report.back()==L'/'))report.pop_back();
@@ -76,14 +81,23 @@ public:
     void OnRender(AutoBenchTool&) override {}
     void OnRenderComparePoint(AutoBenchTool& tool,vaImageCompareTool&,vaRenderDeviceContext& ctx,const shared_ptr<vaTexture>& color,shared_ptr<vaPostProcess>&) override {
         if(m_done)return;m_rendered=true;const auto s=m_parent.GetSMAA();const auto& c=Current();
-        const bool improved=c.aa==CMAA2Sample::AAType::SMAA_AdaptiveTemporal;
+        const bool improved=c.aa==CMAA2Sample::AAType::SMAA_AdaptiveTemporal,adaptive=improved||c.aa==CMAA2Sample::AAType::SMAA_Adaptive;
         bool ok=m_parent.Settings().CurrentAAOption==c.aa&&s->GetSettings().Preset==c.preset
-            &&s->GetAdaptiveSearch()==improved&&s->GetSelectedTemporal()==improved&&((s->GetPresentedOutputOverride()!=nullptr)==improved);
+            &&s->GetAdaptiveSearch()==adaptive&&s->GetSelectedTemporal()==improved&&((s->GetPresentedOutputOverride()!=nullptr)==improved);
+        // Still phase of the capture timeline: the camera equals the previous frame's in phases 1..60 and 181..239.
+        // k counts those frames after the reset or the stop: the jitter starts at k = 1 (the second such frame), the
+        // first two replaced frames test the depth (variant 2) and the later ones compare colours (variant 1).
+        if(!m_showcase&&m_frame>=0) {
+            const int ph=m_frame%240,k=ph<=60?ph-1:ph-181;
+            const bool same=ph!=0&&!(ph>=61&&ph<=180),stage=improved&&same&&k>=1;
+            ok=ok&&s->LastFrameVelocitySkipped()==(improved&&same)&&s->LastFrameCameraJittered()==stage&&s->LastFrameStillVariant()==(stage?(k>=3?1:2):0);
+        }
         if(color->GetSizeX()!=1920||color->GetSizeY()!=1061){ok=false;tool.ReportAddRowValues({"failed_size",c.name,std::to_string(m_frame),std::to_string(color->GetSizeX()),std::to_string(color->GetSizeY()),"FAIL"});}
         if(!ok)tool.ReportAddRowValues({"failed_state",c.name,std::to_string(m_frame),"FAIL"});
         m_failed=m_failed||!ok;
         if(m_frame<0||(m_showcase&&!Saved(m_frame)))return;
-        tool.ReportAddRowValues({"mode_check",c.name,std::to_string(m_frame),ok?"PASS":"FAIL"});
+        tool.ReportAddRowValues({"mode_check",c.name,std::to_string(m_frame),s->LastFrameVelocitySkipped()?"velocity_skipped":"velocity_computed",
+            s->LastFrameCameraJittered()?"jittered":"no_jitter",std::to_string(s->LastFrameStillVariant()),ok?"PASS":"FAIL"});
         const auto dir=m_output+vaStringTools::SimpleWiden(c.name)+L"/";vaFileTools::EnsureDirectoryExists(dir);
         if(!color->SaveToPNGFile(ctx,dir+vaStringTools::SimpleWiden(vaStringTools::Format("frame_%05d.png",m_frame))))m_failed=true;
         if(m_showcase)m_parent.SaveBackbufferAfterUI(dir+vaStringTools::SimpleWiden(vaStringTools::Format("screen_%05d.png",m_frame)));
