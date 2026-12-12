@@ -41,7 +41,8 @@ $dirtyLines=@(& git @gitOptions status --porcelain --untracked-files=no -- Proje
 if($LASTEXITCODE -ne 0){throw 'Cannot identify renderer working-tree state'}
 $dirty=$dirtyLines.Count -ne 0
 $records=@()
-if(Test-Path -LiteralPath $receipt){$records=@(Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json)}
+# Windows PowerShell 5.1 returns a JSON array as one object; ForEach-Object enumerates it so records stay a flat list.
+if(Test-Path -LiteralPath $receipt){$records=@(Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json | ForEach-Object {$_})}
 $recordHarness={param($r) if($r.harness){$r.harness}else{'Preservation'}}
 if(@($records | Where-Object {$_.scene -eq $Scene -and $_.phase -eq $Phase -and $_.label -eq $Label -and (& $recordHarness $_) -eq $Harness}).Count -and !$RetryReason){throw 'Label already recorded; explicit retry reason required'}
 if($Phase -eq 'Benchmark' -and !@($records | Where-Object {$_.scene -eq $Scene -and $_.phase -eq 'Smoke' -and $_.executable_sha256 -eq $hash -and (& $recordHarness $_) -eq $Harness}).Count){throw 'Same-binary smoke required before benchmark'}
