@@ -22,9 +22,10 @@ SEL = 'ABL-ET2X-R-PreviousRawEdge-CatmullRomRGB-Fixed080-EncodedGamma2Blend+OPT-
 FINAL = 'A-' + SEL + '+HistoryVelocityPingPongCross5'
 SHORT = {'O-T2X-R': 'T2X-R', FINAL: 'final', FINAL + '+StillT2XStage1': 'stage1', FINAL + '+StillT2XStage4': 'stage4',
          FINAL + '+StillT2X1Guard': 'guard', FINAL + '+StillT2X1GuardClamp': 'clamp',
-         FINAL + '+StillT2X1Now': 'now1', FINAL + '+StillT2X2Now': 'now2'}
+         FINAL + '+StillT2X1Now': 'now1', FINAL + '+StillT2X2Now': 'now2', FINAL + '+StillT2X2Swap': 'swap'}
 METRICS = ['SMAA', 'SMAA/still', 'SMAA/moving', 'WholeFrame', 'WholeFrame/still', 'WholeFrame/moving',
-           'SR_Resolve', 'SR_Resolve/still', 'SR_StillT2XStage/still', 'SF_Spatial', 'SR_CameraVelocity', 'WallFrame']
+           'SR_Resolve', 'SR_Resolve/still', 'SR_StillT2XStage/still', 'SF_Spatial', 'SF_Spatial/still', 'SR_CameraVelocity',
+           'SR_CameraVelocity/still', 'WallFrame']
 
 
 def main():

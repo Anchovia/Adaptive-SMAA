@@ -11,6 +11,8 @@ the previous frame at frames 61..180):
               (still_t2x_stage_guarded); the 3x3 clamp does not change the route
   StillT2X<N>Now  immediate decision: the jitter follows the frame's own camera, so the stage runs on
               frames N..60 and N+180..239 (camera equal to the previous frame for N frames)
+  StillT2X<N>Swap  the same stage frames (still_t2x_stage_replaced); the velocity pass is skipped on
+              frames 1..60 and 181..239 (velocity column, experiment/still-t2x-replace)
 usage: check_still_t2x_stage_routes.py <results.csv> [--stress]   (--stress: camera fixed for all 240 frames)
 """
 import csv, json, sys
@@ -24,10 +26,11 @@ def expected(name, f, stress):
         return None
     guard = name.endswith('+StillT2X1Guard') or name.endswith('+StillT2X1GuardClamp')
     now = name.endswith('Now')
-    if now:
-        n = int(name[-4])
+    swap = name.endswith('Swap')
+    if now or swap:
+        n = int(name[-4] if now else name[-5])
         stage = f >= n if stress else (n <= f <= 60 or f >= n + 180)
-        return stage, 'still_t2x_stage' if stage else 'no_stage'
+        return stage, ('still_t2x_stage_replaced' if swap else 'still_t2x_stage') if stage else 'no_stage'
     base = name.rsplit('+', 1)[0] + '+StillT2XStage1' if guard else name
     n = 1 if base.endswith('StillT2XStage1') else 4 if base.endswith('StillT2XStage4') else 0
     if n == 0:
@@ -63,6 +66,13 @@ def main():
             zero = float(r[3]) == 0 and float(r[4]) == 0
             if not ((jittered if e[0] else zero) and r[5] == e[1]):
                 bad.append((f, r[3:6]))
+            # Rows with the velocity column (experiment/still-t2x-replace): Swap skips the velocity pass on
+            # the frames whose camera equals the previous frame's (1..60 and 181..239), no other mode does.
+            if len(r) >= 8:
+                same = f >= 1 if stress else (1 <= f <= 60 or f >= 181)
+                want = 'velocity_skipped' if name.endswith('Swap') and same else 'velocity_computed'
+                if r[6] != want:
+                    bad.append((f, r[6]))
         stages = [f for f in range(240) if f in frames and frames[f][5].startswith('still_t2x_stage')]
         guarded = [f for f in range(240) if f in frames and frames[f][5] == 'still_t2x_stage_guarded']
         out[name] = {'frames': len(frames), 'mismatch': len(bad), 'first_mismatches': bad[:5],

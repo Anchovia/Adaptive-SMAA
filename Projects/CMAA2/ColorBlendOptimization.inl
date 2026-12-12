@@ -1,9 +1,11 @@
 #include <map>
 #include <cmath>
 
-// Paired harness (same process, same timeline), still-phase T2x stage: native case 4, Adaptive (Ultra)
-// + selected route + (c') Cross5, and the same with the still-phase T2x stage (paired jitter and a
-// full-screen two-frame blend before the edge resolve once the camera has stayed still for 1 or 4 frames).
+// Paired harness (same process, same timeline), still-phase replacement (experiment/still-t2x-replace):
+// native case 4, Adaptive (Ultra) + selected route + (c') Cross5, the still-phase T2x stage with the
+// immediate decision after 2 still frames (Now2: paired jitter and a full-screen two-frame blend before
+// the edge resolve), and Swap: the same jitter, but still frames skip the camera velocity pass and stage
+// frames write the two-frame blend from the neighborhood pass instead of the blend pass and the resolve.
 //   Capture:   RGB PNG for every frame of every mode (no diagnostics). On the procedural stress
 //              scene (thin-lines/object-motion/combined, from 487f5c9) a supersample reference is captured too.
 //   Smoke/Benchmark: GPU timing of the temporal modes, PNG/query/readback/pass timers Off.
@@ -14,7 +16,7 @@ public:
 private:
     using Route=vaSMAAWrapper::TemporalRoute;
     using Filter=vaSMAAWrapper::SelectedHistoryFilter;
-    struct Mode {const char *name; Route route; Filter filter=Filter::None; bool spatial=false; bool adaptive=false; int stillFrames=0; bool reference=false; bool motionGuard=false; bool clamp=false; bool immediate=false;};
+    struct Mode {const char *name; Route route; Filter filter=Filter::None; bool spatial=false; bool adaptive=false; int stillFrames=0; bool reference=false; bool motionGuard=false; bool clamp=false; bool immediate=false; bool replace=false;};
     std::vector<Mode> m_modes;
     Phase m_phase;
     Stress m_stress;
@@ -31,7 +33,7 @@ private:
         const auto c=Current();auto s=m_parent.GetSMAA();
         s->CleanupTemporaryResources();
         m_parent.Settings().CurrentAAOption=c.reference?CMAA2Sample::AAType::SuperSampleReference:c.spatial?CMAA2Sample::AAType::SMAA:CMAA2Sample::AAType::SMAA_T2x_Reprojected;
-        s->SetSelectedHistoryFilter(c.filter);s->SetAdaptiveSearch(c.adaptive);s->SetStillT2XStage(c.stillFrames);s->SetStillT2XMotionGuard(c.motionGuard);s->SetStillT2XNeighborhoodClamp(c.clamp);s->SetStillT2XImmediate(c.immediate);
+        s->SetSelectedHistoryFilter(c.filter);s->SetAdaptiveSearch(c.adaptive);s->SetStillT2XStage(c.stillFrames);s->SetStillT2XMotionGuard(c.motionGuard);s->SetStillT2XNeighborhoodClamp(c.clamp);s->SetStillT2XImmediate(c.immediate);s->SetStillT2XReplace(c.replace);
         if(!c.spatial&&!c.reference)s->ApplyTemporalRoute(c.route);
         s->ResetTemporalHistory();m_frame=Capturing()?-60:-300;
         m_samples.clear();m_rendered=false;m_lastProgress=m_lastTick=m_parent.GetApplication().GetTimeFromStart();
@@ -74,21 +76,20 @@ public:
             std::string("A-")+sel+"+HistoryVelocityPingPongCross5+StillT2X1Guard",
             std::string("A-")+sel+"+HistoryVelocityPingPongCross5+StillT2X1GuardClamp",
             std::string("A-")+sel+"+HistoryVelocityPingPongCross5+StillT2X1Now",
-            std::string("A-")+sel+"+HistoryVelocityPingPongCross5+StillT2X2Now"};
+            std::string("A-")+sel+"+HistoryVelocityPingPongCross5+StillT2X2Now",
+            std::string("A-")+sel+"+HistoryVelocityPingPongCross5+StillT2X2Swap"};
         // SMAA 1X and the Original selected-route modes are in the c28 capture of the base branch; this
         // branch captures and times native case 4 and the final combination (both bridge to c28) and the
         // still-stage variants (wait 1 or 4 still frames; wait 1 with the motion guard, and also with the
         // 3x3 clamp of the previous colour). The last two names are short so that capture paths stay
         // within MAX_PATH (StillT2X1Guard = StillT2XStage1 + motion guard, Clamp = 3x3 clamp). Now: the
         // immediate decision after 1 or 2 still frames (the jitter follows the frame's own camera).
+        // This branch keeps case 4, the final combination and Now2 (all three bridge to the earlier
+        // captures) and adds Swap (Now2's jitter and stage frames with the replacement).
         m_modes.push_back({"O-T2X-R",Route::NativeT2XR});
         m_modes.push_back({names[3].c_str(),Route::Selected,Filter::VelocityPingPongCross5,false,true});
-        m_modes.push_back({names[4].c_str(),Route::Selected,Filter::VelocityPingPongCross5,false,true,1});
-        m_modes.push_back({names[5].c_str(),Route::Selected,Filter::VelocityPingPongCross5,false,true,4});
-        m_modes.push_back({names[6].c_str(),Route::Selected,Filter::VelocityPingPongCross5,false,true,1,false,true});
-        m_modes.push_back({names[7].c_str(),Route::Selected,Filter::VelocityPingPongCross5,false,true,1,false,true,true});
-        m_modes.push_back({names[8].c_str(),Route::Selected,Filter::VelocityPingPongCross5,false,true,1,false,false,false,true});
         m_modes.push_back({names[9].c_str(),Route::Selected,Filter::VelocityPingPongCross5,false,true,2,false,false,false,true});
+        m_modes.push_back({names[10].c_str(),Route::Selected,Filter::VelocityPingPongCross5,false,true,2,false,false,false,true,true});
         m_sceneName=StressScene()?CMAA2Sample::GetSMAATemporalStressScenarioName(stress):(minecraft?"minecraft":"bistro");
         // 2x resolution, 3x3 grid, 8x MSAA, no history: a spatial reference proxy, not temporal ground truth.
         if(StressScene())m_modes.push_back({"SS-Reference",Route::NativeT2XR,Filter::None,false,false,0,true});
@@ -105,7 +106,7 @@ public:
             auto& app=const_cast<vaApplicationBase&>(m_parent.GetApplication());app.SetVsync(false);app.SetFramerateLimit(0);
             tool.ReportStart();
             tool.ReportAddRowValues({"presentation_timeline","240","60","120","60","60fps","2.0"});
-            tool.ReportAddText("Still-phase T2x stage harness: native case4, Adaptive (Ultra 1% tiers, RGBA8 edge target) + selected route + (c') Cross5, and the same with the still-phase T2x stage after 1 and 4 still frames, and after 1 with the motion guard (no blend on the first moving frame), with and without the 3x3 clamp of the previous colour, and with the immediate decision after 1 and 2 still frames.\r\n");
+            tool.ReportAddText("Still-phase replacement harness: native case4, Adaptive (Ultra 1% tiers, RGBA8 edge target) + selected route + (c') Cross5, the still-phase T2x stage with the immediate decision after 2 still frames (Now2), and Swap (Now2 jitter; still frames skip the velocity pass, stage frames blend in the neighborhood pass and skip the blend pass and the selected resolve).\r\n");
             if(StressScene())tool.ReportAddText("Scene: SMAA Temporal Stress Test, scenario "+m_sceneName+"\r\nUltra; fixed60; procedural state at time frame/60 s (ca89855 timeline); camera fixed unless the scenario moves it; native paired pattern On; camera/depth reprojection only, object motion vectors not connected. SS-Reference: 2x resolution, 3x3 grid, 8x MSAA, no history.\r\n");
             else tool.ReportAddText(std::string("Scene: ")+(m_minecraft?"minecraft":"bistro")+"\r\nUltra; fixed60; still60/move120/still60 from play time 2.0; native paired pattern On; case17 pattern Off; camera/depth reprojection only.\r\n");
             static const char *phases[]={"Capture: RGB PNG every frame; production shaders only; no diagnostics.\r\n",
@@ -129,8 +130,10 @@ public:
                     const std::string half=MovingPhase(m_frame%240)?"/moving":"/still";
                     for(const auto name:{"WholeFrame","SMAA","SR_CameraVelocity","SF_Spatial","SR_Resolve","SR_StillT2XStage"}) {
                         // Case 19 issues no GPU work in the velocity scope, and only still-stage frames in the
-                        // still-phase T2x scope; their readings may be zero.
-                        const bool mayBeZero=(Current().route==Route::SelectedVelocityInEdge&&!strcmp(name,"SR_CameraVelocity"))||!strcmp(name,"SR_StillT2XStage");
+                        // still-phase T2x scope; their readings may be zero. Swap skips the velocity pass on
+                        // still frames and the resolve on stage frames.
+                        const bool mayBeZero=(Current().route==Route::SelectedVelocityInEdge&&!strcmp(name,"SR_CameraVelocity"))||!strcmp(name,"SR_StillT2XStage")
+                            ||(Current().replace&&(!strcmp(name,"SR_CameraVelocity")||!strcmp(name,"SR_Resolve")));
                         const double t=Time(name);if(!std::isfinite(t)||t<0||(t==0&&!mayBeZero))m_failed=true;
                         m_samples[name].push_back(t);m_samples[name+half].push_back(t);
                     }
@@ -154,7 +157,7 @@ public:
     void OnRender(AutoBenchTool&) override {}
     void OnRenderComparePoint(AutoBenchTool& tool,vaImageCompareTool&,vaRenderDeviceContext& ctx,const shared_ptr<vaTexture>& color,shared_ptr<vaPostProcess>&) override {
         if(m_done)return;m_rendered=true;const auto s=m_parent.GetSMAA();const auto c=Current();
-        bool ok=s->GetSelectedHistoryFilter()==c.filter&&s->GetAdaptiveSearch()==c.adaptive&&s->GetStillT2XStage()==c.stillFrames&&s->GetStillT2XMotionGuard()==c.motionGuard&&s->GetStillT2XNeighborhoodClamp()==c.clamp&&s->GetStillT2XImmediate()==c.immediate;
+        bool ok=s->GetSelectedHistoryFilter()==c.filter&&s->GetAdaptiveSearch()==c.adaptive&&s->GetStillT2XStage()==c.stillFrames&&s->GetStillT2XMotionGuard()==c.motionGuard&&s->GetStillT2XNeighborhoodClamp()==c.clamp&&s->GetStillT2XImmediate()==c.immediate&&s->GetStillT2XReplace()==c.replace;
         const bool stage=s->LastFrameUsedStillT2XStage();
         const auto jitter=s->GetLastTemporalProjectionOffset();
         if(c.reference)ok=m_parent.Settings().CurrentAAOption==CMAA2Sample::AAType::SuperSampleReference;
@@ -165,6 +168,13 @@ public:
             ok=ok&&((s->GetPresentedOutputOverride()!=nullptr)==(c.route!=Route::NativeT2XR));
             ok=ok&&(!stage||c.stillFrames>0)&&(!s->LastFrameSkippedStillT2XBlend()||(stage&&c.motionGuard));
             ok=ok&&!(c.immediate&&s->LastFrameStillDecisionMismatch());
+            // Swap: every stage frame uses the fused blend, and the velocity pass is skipped exactly on the
+            // frames whose camera equals the previous frame's (phases 1..60 and 181..239 after the reset).
+            ok=ok&&s->LastFrameStillReplaced()==(c.replace&&stage);
+            ok=ok&&(!s->LastFrameVelocitySkipped()||c.replace);
+            // (On the stress scene only object-motion keeps the camera fixed for all 240 frames.)
+            if(m_frame>=0&&(!StressScene()||m_stress==Stress::ObjectMotionDisocclusion)){const int ph=m_frame%240;
+                const bool same=ph!=0&&(StressScene()||!MovingPhase(ph));ok=ok&&s->LastFrameVelocitySkipped()==(c.replace&&same);}
             const bool jittered=c.route==Route::NativeT2XR||stage;
             ok=ok&&(jittered?(abs(jitter.x)==.25f&&abs(jitter.y)==.25f):(jitter.x==0&&jitter.y==0));
         }
@@ -172,7 +182,8 @@ public:
         if(color->GetSizeX()!=1920||color->GetSizeY()!=1061){ok=false;tool.ReportAddRowValues({"failed_size",c.name,std::to_string(m_frame),std::to_string(color->GetSizeX()),std::to_string(color->GetSizeY()),"FAIL"});}
         if(!ok)tool.ReportAddRowValues({"failed_state",c.name,std::to_string(m_frame),"FAIL"});
         m_failed=m_failed||!ok;if(!Capturing()||m_frame<0)return;
-        tool.ReportAddRowValues({"mode_check",c.name,std::to_string(m_frame),vaStringTools::Format("%.6f",jitter.x),vaStringTools::Format("%.6f",jitter.y),c.reference?"reference":stage?(s->LastFrameSkippedStillT2XBlend()?"still_t2x_stage_guarded":"still_t2x_stage"):"no_stage",ok?"PASS":"FAIL"});
+        tool.ReportAddRowValues({"mode_check",c.name,std::to_string(m_frame),vaStringTools::Format("%.6f",jitter.x),vaStringTools::Format("%.6f",jitter.y),c.reference?"reference":stage?(s->LastFrameSkippedStillT2XBlend()?"still_t2x_stage_guarded":s->LastFrameStillReplaced()?"still_t2x_stage_replaced":"still_t2x_stage"):"no_stage",
+            s->LastFrameVelocitySkipped()?"velocity_skipped":"velocity_computed",ok?"PASS":"FAIL"});
         const auto dir=m_output+vaStringTools::SimpleWiden(c.name)+L"/";vaFileTools::EnsureDirectoryExists(dir);
         if(!color->SaveToPNGFile(ctx,dir+vaStringTools::SimpleWiden(vaStringTools::Format("frame_%05d.png",m_frame)))){m_failed=true;tool.ReportAddRowValues({"failed_png",c.name,std::to_string(m_frame),"FAIL"});}
     }
