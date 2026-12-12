@@ -27,7 +27,7 @@ public:
     using Stress=CMAA2Sample::SMAATemporalStressScenario;
 private:
     using Route=vaSMAAWrapper::TemporalRoute;
-    struct Mode {const char *name; Route route; bool adaptive=false; bool cross5=false; bool replace=false; bool phaseCheck=false; bool reference=false;};
+    struct Mode {const char *name; Route route; bool adaptive=false; bool cross5=false; bool replace=false; bool phaseCheck=false; bool reference=false; int depth=0;};
     std::vector<Mode> m_modes;
     Phase m_phase;
     Stress m_stress;
@@ -47,7 +47,7 @@ private:
         const auto c=Current();auto s=m_parent.GetSMAA();
         s->CleanupTemporaryResources();
         m_parent.Settings().CurrentAAOption=c.reference?CMAA2Sample::AAType::SuperSampleReference:CMAA2Sample::AAType::SMAA_T2x_Reprojected;
-        s->SetAdaptiveSearch(c.adaptive);s->SetSelectedCross5(c.cross5);s->SetStillReplace(c.replace,c.phaseCheck);
+        s->SetAdaptiveSearch(c.adaptive);s->SetSelectedCross5(c.cross5);s->SetStillReplace(c.replace,c.phaseCheck);s->SetStillDepthRescue(c.depth);
         if(!c.reference)s->ApplyTemporalRoute(c.route);
         s->ResetTemporalHistory();m_frame=Capturing()?-60:-300;
         m_samples.clear();m_rendered=false;m_lastProgress=m_lastTick=m_parent.GetApplication().GetTimeFromStart();
@@ -87,6 +87,10 @@ public:
         m_modes.push_back({fin.c_str(),Route::Selected,true,true});
         m_modes.push_back({swap.c_str(),Route::Selected,true,true,true});
         m_modes.push_back({strict.c_str(),Route::Selected,true,true,true,true});
+        // Depth rescue (Strict + 3x3 depth range test): Early on the first two replaced frames, All on every replaced frame.
+        static const std::string early=strict+"DepthEarly",all=strict+"DepthAll";
+        m_modes.push_back({early.c_str(),Route::Selected,true,true,true,true,false,1});
+        m_modes.push_back({all.c_str(),Route::Selected,true,true,true,true,false,2});
         // 2x resolution, 3x3 grid, 8x MSAA, no history: a spatial reference proxy, not temporal ground truth.
         if(StressScene()||m_bistroObject)m_modes.push_back({"SS-Reference",Route::NativeT2XR,false,false,false,false,true});
     }
@@ -102,7 +106,7 @@ public:
             auto& app=const_cast<vaApplicationBase&>(m_parent.GetApplication());app.SetVsync(false);app.SetFramerateLimit(0);
             tool.ReportStart();
             tool.ReportAddRowValues({"presentation_timeline","240","60","120","60","60fps","2.0"});
-            tool.ReportAddText("Minimal still-phase harness: native case4, Adaptive (Ultra 1% tiers, RGBA8 edge target) + selected route + (c') Cross5, the same with Swap (after 2 still frames: paired jitter, the neighborhood pass writes the two-frame blend, no selected resolve; still frames skip the velocity pass) and with Strict (Swap with the same-phase colour check, t vs t-2 and t-1 vs t-3, tolerance 1.5/255 sRGB, no blend on the first three replaced frames).\r\n");
+            tool.ReportAddText("Minimal still-phase harness: native case4, Adaptive (Ultra 1% tiers, RGBA8 edge target) + selected route + (c') Cross5, the same with Swap (after 2 still frames: paired jitter, the neighborhood pass writes the two-frame blend, no selected resolve; still frames skip the velocity pass) and with Strict (Swap with the same-phase colour check, t vs t-2 and t-1 vs t-3, tolerance 1.5/255 sRGB, no blend on the first three replaced frames), and Strict with the 3x3 depth range test (a pixel also blends where frame t-1's centre depth lies in frame t's 3x3 depth range and frame t's in frame t-1's; DepthEarly on the first two replaced frames, whose flag becomes the depth result; DepthAll on every replaced frame).\r\n");
             if(StressScene())tool.ReportAddText("Scene: SMAA Temporal Stress Test, scenario "+m_sceneName+"\r\nUltra; fixed60; procedural state at time frame/60 s (ca89855 timeline); camera fixed unless the scenario moves it; native paired pattern On; camera/depth reprojection only, object motion vectors not connected. SS-Reference: 2x resolution, 3x3 grid, 8x MSAA, no history.\r\n");
             else if(m_bistroObject)tool.ReportAddText("Scene: bistro-object\r\nUltra; fixed60; Bistro camera still at play time 2.0 for all 240 frames; the MergedExterior triangles whose three vertices lie in the world box move as one object (offset = travel * (1 - cos(2 pi t)) / 2, t = (phase - 60) / 120 clamped to 0..1); native paired pattern On; camera/depth reprojection only, object motion vectors not connected. Shadow maps are not redrawn (static lights). SS-Reference: 2x resolution, 3x3 grid, 8x MSAA, no history.\r\n");
             else tool.ReportAddText(std::string("Scene: ")+(m_minecraft?"minecraft":"bistro")+"\r\nUltra; fixed60; still60/move120/still60 from play time 2.0; native paired pattern On; case17 pattern Off; camera/depth reprojection only.\r\n");
@@ -159,7 +163,7 @@ public:
     void OnRender(AutoBenchTool&) override {}
     void OnRenderComparePoint(AutoBenchTool& tool,vaImageCompareTool&,vaRenderDeviceContext& ctx,const shared_ptr<vaTexture>& color,shared_ptr<vaPostProcess>&) override {
         if(m_done)return;m_rendered=true;const auto s=m_parent.GetSMAA();const auto c=Current();
-        bool ok=s->GetAdaptiveSearch()==c.adaptive&&s->GetSelectedCross5()==c.cross5&&s->GetStillReplace()==c.replace&&s->GetStillPhaseCheck()==c.phaseCheck;
+        bool ok=s->GetAdaptiveSearch()==c.adaptive&&s->GetSelectedCross5()==c.cross5&&s->GetStillReplace()==c.replace&&s->GetStillPhaseCheck()==c.phaseCheck&&s->GetStillDepthRescue()==c.depth;
         const auto jitter=s->GetLastTemporalProjectionOffset();
         const bool stage=c.route!=Route::NativeT2XR&&!(jitter.x==0&&jitter.y==0);
         if(c.reference)ok=m_parent.Settings().CurrentAAOption==CMAA2Sample::AAType::SuperSampleReference;
@@ -171,6 +175,8 @@ public:
             // Every stage frame is replaced; the check variant is set exactly on replaced frames of Strict.
             ok=ok&&s->LastFrameStillReplaced()==stage&&(!s->LastFrameVelocitySkipped()||c.replace);
             ok=ok&&((s->LastFrameStillPhaseVariant()!=0)==(c.phaseCheck&&stage));
+            // The depth test runs on the replaced frames its mode names (the frame before a replaced frame is a still frame).
+            ok=ok&&s->LastFrameStillDepth()==(c.depth==2?s->LastFrameStillPhaseVariant()!=0:c.depth==1&&s->LastFrameStillPhaseVariant()==2);
             // After the reset: the velocity pass is skipped on frames with the previous frame's camera, stage frames
             // start on the second of them, and Strict checks from the third replaced frame of a run.
             // (On the stress scene only object-motion keeps the camera fixed for all 240 frames; so does bistro-object.)
