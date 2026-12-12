@@ -1,6 +1,6 @@
 """Sheets for the showcase run: the displayed screen with the UI and nearest-neighbour crops of the final colour.
 
-For each saved frame: the AT-Ultra back buffer (with the UI) scaled to half size, and a crop (x4 nearest) of
+For each saved frame: the A-SEL back buffer (with the UI) scaled to half size, and a crop (x4 nearest) of
 SMAA 1X and SMAA Adaptive + Temporal around the pixel where they differ most, with the absolute
 difference x8 (amplified, labelled).
 
@@ -23,10 +23,10 @@ def main():
     run, out = Path(a.run), Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     for f in FRAMES:
-        screen = Image.open(run / 'AT-Ultra' / f'screen_{f:05d}.png').convert('RGB')
+        screen = Image.open(run / 'A-SEL' / f'screen_{f:05d}.png').convert('RGB')
         screen.resize((screen.width // 2, screen.height // 2), Image.LANCZOS).save(out / f'screen_half_{f:05d}.png')
         o = np.asarray(Image.open(run / 'O-1X' / f'frame_{f:05d}.png').convert('RGB')).astype(int)
-        t = np.asarray(Image.open(run / 'AT-Ultra' / f'frame_{f:05d}.png').convert('RGB')).astype(int)
+        t = np.asarray(Image.open(run / 'A-SEL' / f'frame_{f:05d}.png').convert('RGB')).astype(int)
         d = np.abs(o - t).max(axis=2)
         y, x = np.unravel_index(np.argmax(d), d.shape)
         w, h, s = 96, 64, 4

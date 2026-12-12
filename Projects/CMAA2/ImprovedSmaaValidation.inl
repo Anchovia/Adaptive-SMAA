@@ -31,7 +31,8 @@ static void ImprovedSmaaInstallAbortStack() {
 }
 
 class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
-    struct Mode {const char *name; CMAA2Sample::AAType aa; int preset;};
+    // temporal: -1 off, else vaSMAAWrapper::Temporal (0 T2x, 1 T2x Reprojected, 2 Selected + Cross5)
+    struct Mode {const char *name; CMAA2Sample::AAType aa; int preset; int temporal=-1;};
     std::vector<Mode> m_modes;
     bool m_showcase,m_minecraft,m_s2x,m_started=false,m_done=false,m_failed=false,m_rendered=false;
     int m_slot=0,m_frame=-60,m_frames=240;
@@ -43,6 +44,8 @@ class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
         const auto& c=Current();auto s=m_parent.GetSMAA();
         s->CleanupTemporaryResources();
         s->GetSettings().Preset=(vaSMAAWrapper::Preset)c.preset;
+        s->GetSettings().TemporalEnabled=c.temporal>=0;
+        if(c.temporal>=0)s->GetSettings().TemporalMethod=(vaSMAAWrapper::Temporal)c.temporal;
         m_parent.Settings().CurrentAAOption=c.aa;
         s->ResetTemporalHistory();m_frame=-60;m_rendered=false;
         m_lastProgress=m_parent.GetApplication().GetTimeFromStart();
@@ -64,15 +67,17 @@ public:
             return;
         }
         if(showcase) {
-            m_modes={{"AT-Ultra",AA::SMAA_AdaptiveTemporal,vaSMAAWrapper::PRESET_ULTRA},{"O-1X",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA}};
+            m_modes={{"A-SEL",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,2},{"O-1X",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA}};
             return;
         }
         m_modes={{"O-1X",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA},{"O-High",AA::SMAA,vaSMAAWrapper::PRESET_HIGH},
                  {"O-Medium",AA::SMAA,vaSMAAWrapper::PRESET_MEDIUM},{"O-Low",AA::SMAA,vaSMAAWrapper::PRESET_LOW},
                  {"A-1X",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA},{"A-High",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_HIGH},
                  {"A-Medium",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_MEDIUM},{"A-Low",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_LOW},
-                 {"AT-Ultra",AA::SMAA_AdaptiveTemporal,vaSMAAWrapper::PRESET_ULTRA},{"AT-High",AA::SMAA_AdaptiveTemporal,vaSMAAWrapper::PRESET_HIGH},
-                 {"AT-Medium",AA::SMAA_AdaptiveTemporal,vaSMAAWrapper::PRESET_MEDIUM},{"AT-Low",AA::SMAA_AdaptiveTemporal,vaSMAAWrapper::PRESET_LOW}};
+                 // spatial x temporal at Ultra: O = SMAA, A = SMAA Adaptive; T2X, T2X-R, SEL = the three Temporal methods
+                 {"O-T2X",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,0},{"O-T2X-R",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,1},{"O-SEL",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,2},
+                 {"A-T2X",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,0},{"A-T2X-R",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,1},{"A-SEL",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,2},
+                 {"A-SEL-High",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_HIGH,2},{"A-SEL-Medium",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_MEDIUM,2},{"A-SEL-Low",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_LOW,2}};
     }
     void Tick(AutoBenchTool& tool,float) override {
         const double now=m_parent.GetApplication().GetTimeFromStart();
@@ -109,16 +114,18 @@ public:
     void OnRender(AutoBenchTool&) override {}
     void OnRenderComparePoint(AutoBenchTool& tool,vaImageCompareTool&,vaRenderDeviceContext& ctx,const shared_ptr<vaTexture>& color,shared_ptr<vaPostProcess>&) override {
         if(m_done)return;m_rendered=true;const auto s=m_parent.GetSMAA();const auto& c=Current();
-        const bool improved=c.aa==CMAA2Sample::AAType::SMAA_AdaptiveTemporal,adaptive=improved||c.aa==CMAA2Sample::AAType::SMAA_Adaptive;
+        const bool improved=c.temporal==2,native=c.temporal==0||c.temporal==1,adaptive=c.aa==CMAA2Sample::AAType::SMAA_Adaptive;
         bool ok=m_parent.Settings().CurrentAAOption==c.aa&&s->GetSettings().Preset==c.preset
-            &&s->GetAdaptiveSearch()==adaptive&&s->GetSelectedTemporal()==improved&&((s->GetPresentedOutputOverride()!=nullptr)==improved);
+            &&s->GetAdaptiveSearch()==adaptive&&s->GetTemporalActive()==(c.temporal>=0)&&((s->GetPresentedOutputOverride()!=nullptr)==improved);
+        // T2x and T2x Reprojected jitter every frame, warm-up included.
+        if(native)ok=ok&&s->LastFrameCameraJittered()&&!s->LastFrameVelocitySkipped()&&s->LastFrameStillVariant()==0;
         // Still phase of the capture timeline: the camera equals the previous frame's in phases 1..60 and 181..239.
         // k counts those frames after the reset or the stop: the jitter starts at k = 1 (the second such frame), the
         // first two replaced frames test the depth (variant 2) and the later ones compare colours (variant 1).
         if(!m_showcase&&m_frame>=0) {
             const int ph=m_frame%240,k=ph<=60?ph-1:ph-181;
             const bool same=ph!=0&&!(ph>=61&&ph<=180),stage=improved&&same&&k>=1;
-            ok=ok&&s->LastFrameVelocitySkipped()==(improved&&same)&&s->LastFrameCameraJittered()==stage&&s->LastFrameStillVariant()==(stage?(k>=3?1:2):0);
+            ok=ok&&s->LastFrameVelocitySkipped()==(improved&&same)&&s->LastFrameCameraJittered()==(stage||native)&&s->LastFrameStillVariant()==(stage?(k>=3?1:2):0);
         }
         if(color->GetSizeX()!=1920||color->GetSizeY()!=1061){ok=false;tool.ReportAddRowValues({"failed_size",c.name,std::to_string(m_frame),std::to_string(color->GetSizeX()),std::to_string(color->GetSizeY()),"FAIL"});}
         if(!ok)tool.ReportAddRowValues({"failed_state",c.name,std::to_string(m_frame),"FAIL"});
@@ -161,8 +168,9 @@ void CMAA2Sample::ImprovedSmaaScreensTick(bool lastFrameComplete) {
             std::wistringstream input(p.second);std::wstring scene;input>>scene>>dir;
             if((scene!=L"bistro"&&scene!=L"minecraft")||dir.empty()){VA_LOG_ERROR("Expected scene and output path without spaces");break;}
             m_settings.SceneChoice=scene==L"minecraft"?SceneSelectionType::MinecraftLostEmpire:SceneSelectionType::LumberyardBistro;
-            m_settings.CurrentAAOption=AAType::SMAA_AdaptiveTemporal;
+            m_settings.CurrentAAOption=AAType::SMAA_Adaptive;
             m_SMAA->GetSettings().Preset=vaSMAAWrapper::PRESET_ULTRA;
+            m_SMAA->GetSettings().TemporalEnabled=true;m_SMAA->GetSettings().TemporalMethod=vaSMAAWrapper::Temporal::Selected;
             m_flythroughPlay=true;vaUIManager::GetInstance().SetVisible(true);
             vaFileTools::EnsureDirectoryExists(dir+L"/");state=0;
         }
