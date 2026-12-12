@@ -45,7 +45,7 @@ def main():
                     aggregate = r[0]
         text = open(path, encoding='utf-8', errors='replace').read()
         res = {'report': path, 'aggregate_pass': 'Aggregate: PASS' in text, 'modes': {}}
-        for mode in ('T2X-R', 'final', 'stage1', 'stage4', 'guard', 'clamp', 'now1', 'now2'):
+        for mode in ('T2X-R', 'final', 'stage1', 'stage4', 'guard', 'clamp', 'now1', 'now2', 'swap'):
             m = {}
             for metric in METRICS:
                 v = runs.get((mode, metric))
@@ -55,7 +55,7 @@ def main():
                              'p95_ms_mean': statistics.mean(p95[(mode, metric)])}
             res['modes'][mode] = m
         for base in ('final', 'T2X-R'):
-            for mode in ('stage1', 'stage4', 'guard', 'clamp', 'now1', 'now2', 'final'):
+            for mode in ('stage1', 'stage4', 'guard', 'clamp', 'now1', 'now2', 'swap', 'final'):
                 if mode == base or mode not in res['modes'] or not res['modes'][mode]:
                     continue
                 d = {}
@@ -68,7 +68,8 @@ def main():
         out[scene] = res
         print(scene, 'aggregate PASS' if res['aggregate_pass'] else 'aggregate NOT PASS')
         for mode, m in res['modes'].items():
-            print(' ', mode, {k: round(v['mean_ms'], 4) for k, v in m.items() if k.startswith(('SMAA', 'SR_Still', 'WholeFrame'))})
+            if m:
+                print(' ', mode, {k: round(v['mean_ms'], 4) for k, v in m.items() if k.startswith(('SMAA', 'SR_', 'SF_', 'WholeFrame'))})
         for k in ('change_pct_vs_final', 'change_pct_vs_T2X-R'):
             for mode, d in res[k].items():
                 print(' ', k, mode, {m: '%.2f+-%.2f' % (x['pct'], x['ci95']) for m, x in d.items() if m.startswith(('SMAA', 'WholeFrame'))})
