@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Capture','Showcase','Screens')][string]$Mode='Capture',
+    [ValidateSet('Capture','Showcase','Screens','S2x')][string]$Mode='Capture',
     [ValidateSet('bistro','minecraft')][string]$Scene='bistro',
     [Parameter(Mandatory=$true)][string]$Label,
     [string]$OutputRoot='D:\SMAAResearchCaptures\c39',
@@ -59,7 +59,7 @@ $autoBench=Join-Path $root 'Projects\CMAA2\AutoBench'
 $before=@(Get-ChildItem -LiteralPath $autoBench -Recurse -File -Filter '*_results.csv' -ErrorAction SilentlyContinue | ForEach-Object {$_.FullName})
 New-Item -ItemType Directory -Path $output | Out-Null
 $started=[DateTime]::UtcNow.ToString('o')
-$style=if($Mode -eq 'Capture'){'Hidden'}else{'Normal'}
+$style=if($Mode -eq 'Capture' -or $Mode -eq 'S2x'){'Hidden'}else{'Normal'}
 $process=Start-Process -FilePath $exe -ArgumentList @("-improvedSmaa$Mode",$Scene,$output) -WorkingDirectory (Split-Path $exe) -WindowStyle $style -PassThru
 $timedOut=-not $process.WaitForExit($TimeoutSeconds*1000)
 if($timedOut){Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue;$process.WaitForExit()}

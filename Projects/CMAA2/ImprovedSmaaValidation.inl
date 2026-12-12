@@ -7,13 +7,16 @@
 //     frame's still-phase state (velocity pass skipped, camera jittered, replaced-frame variant) must follow the
 //     timeline: after the reset or a stop, frame 1 skips the velocity pass, frames 2 and 3 are replaced with
 //     the depth test and the later still frames with the same-phase colour check.
+//   -improvedSmaaS2x "<bistro|minecraft> <output dir>": the same timeline for the original SMAA S2x at the four
+//     presets (O-S2X = Ultra, O-S2X-High, O-S2X-Medium, O-S2X-Low). Used to compare builds with and without the
+//     stencil clear of the original SMAA paths.
 //   -improvedSmaaShowcase "<bistro|minecraft> <output dir>": UI shown, SMAA Adaptive + Temporal (then
 //     SMAA 1X for comparison) at Ultra while the flythrough moves from play time 2.0 at normal speed. Saves
 //     the displayed back buffer with the UI and the final colour at frames 0, 60, 120, 180 and 239.
 class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
     struct Mode {const char *name; CMAA2Sample::AAType aa; int preset;};
     std::vector<Mode> m_modes;
-    bool m_showcase,m_minecraft,m_started=false,m_done=false,m_failed=false,m_rendered=false;
+    bool m_showcase,m_minecraft,m_s2x,m_started=false,m_done=false,m_failed=false,m_rendered=false;
     int m_slot=0,m_frame=-60;
     double m_lastProgress=0;
     std::wstring m_output;
@@ -32,9 +35,14 @@ class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
         m_done=true;const_cast<vaApplicationBase&>(m_parent.GetApplication()).Quit();
     }
 public:
-    BenchItemImprovedSmaaValidation(CMAA2Sample& parent,bool showcase,bool minecraft,std::wstring output):
-        AutoBenchToolWorkItem(parent),m_showcase(showcase),m_minecraft(minecraft),m_output(output) {
+    BenchItemImprovedSmaaValidation(CMAA2Sample& parent,bool showcase,bool minecraft,std::wstring output,bool s2x=false):
+        AutoBenchToolWorkItem(parent),m_showcase(showcase),m_minecraft(minecraft),m_s2x(s2x),m_output(output) {
         using AA=CMAA2Sample::AAType;
+        if(s2x) {
+            m_modes={{"O-S2X",AA::SMAA_S2x,vaSMAAWrapper::PRESET_ULTRA},{"O-S2X-High",AA::SMAA_S2x,vaSMAAWrapper::PRESET_HIGH},
+                     {"O-S2X-Medium",AA::SMAA_S2x,vaSMAAWrapper::PRESET_MEDIUM},{"O-S2X-Low",AA::SMAA_S2x,vaSMAAWrapper::PRESET_LOW}};
+            return;
+        }
         if(showcase) {
             m_modes={{"AT-Ultra",AA::SMAA_AdaptiveTemporal,vaSMAAWrapper::PRESET_ULTRA},{"O-1X",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA}};
             return;
@@ -57,11 +65,11 @@ public:
             vaUIManager::GetInstance().SetVisible(m_showcase);vaUIManager::GetInstance().SetConsoleVisible(false);
             auto& app=const_cast<vaApplicationBase&>(m_parent.GetApplication());app.SetVsync(false);app.SetFramerateLimit(0);
             tool.ReportStart();
-            tool.ReportAddText(std::string("Final SMAA demo validation (")+(m_showcase?"showcase":"capture")+"). Scene: "+(m_minecraft?"minecraft":"bistro")+"\r\n");
+            tool.ReportAddText(std::string("Final SMAA demo validation (")+(m_showcase?"showcase":m_s2x?"S2x capture":"capture")+"). Scene: "+(m_minecraft?"minecraft":"bistro")+"\r\n");
             tool.ReportAddText(m_showcase?"UI shown; flythrough from play time 2.0 at normal speed after 60 warm-up frames; back buffer with UI and final colour at frames 0/60/120/180/239.\r\n"
                 :"fixed60; warm-up 60 at play time 2.0; still60/move120/still60 from 2.0 to 4.0; history reset at frame 0; one PNG per frame.\r\n");
             std::wstring report=tool.ReportGetDir();while(!report.empty()&&(report.back()==L'\\'||report.back()==L'/'))report.pop_back();
-            m_output+=std::wstring(m_showcase?L"/showcase/":L"/capture/")+std::wstring(m_minecraft?L"minecraft/":L"bistro/")+report.substr(report.find_last_of(L"\\/")+1)+L"/";
+            m_output+=std::wstring(m_showcase?L"/showcase/":m_s2x?L"/s2x/":L"/capture/")+std::wstring(m_minecraft?L"minecraft/":L"bistro/")+report.substr(report.find_last_of(L"\\/")+1)+L"/";
             tool.ReportAddRowValues({"capture_root",vaStringTools::SimpleNarrow(m_output)});
             Configure();
         }else {
@@ -109,10 +117,11 @@ public:
 static void QueueImprovedSmaaValidation(CMAA2Sample& parent,AutoBenchTool& tool) {
     for(const auto& p:parent.GetApplication().GetCommandLineParameters()) {
         const bool capture=_wcsicmp(p.first.c_str(),L"improvedSmaaCapture")==0,showcase=_wcsicmp(p.first.c_str(),L"improvedSmaaShowcase")==0;
-        if(!capture&&!showcase)continue;
+        const bool s2x=_wcsicmp(p.first.c_str(),L"improvedSmaaS2x")==0;
+        if(!capture&&!showcase&&!s2x)continue;
         std::wistringstream input(p.second);std::wstring scene,output;input>>scene>>output;
         if((scene!=L"bistro"&&scene!=L"minecraft")||output.empty()){VA_LOG_ERROR("Expected scene and output path without spaces");return;}
-        tool.AddTask(std::make_shared<BenchItemImprovedSmaaValidation>(parent,showcase,scene==L"minecraft",output));return;
+        tool.AddTask(std::make_shared<BenchItemImprovedSmaaValidation>(parent,showcase,scene==L"minecraft",output,s2x));return;
     }
 }
 
