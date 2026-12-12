@@ -81,6 +81,8 @@ namespace VertexAsylum
         ID3D11DepthStencilState *   m_DisableDepthNoStencil         = nullptr;   // depth and stencil Off: no depth writes
         ID3D11BlendState *          m_Blend                         = nullptr;
         ID3D11BlendState *          m_NoBlending                    = nullptr;
+        ID3D11Query *               m_selectedOcclusionQuery        = nullptr;   // coverage diagnostic
+        ID3D11Query *               m_selectedStatisticsQuery       = nullptr;   // coverage diagnostic
 
         ID3D11SamplerState *        m_LinearSampler                 = nullptr;
         ID3D11SamplerState *        m_PointSampler                  = nullptr;
@@ -265,6 +267,8 @@ vaSMAAWrapperDX11::~vaSMAAWrapperDX11( )
     SAFE_RELEASE( m_DisableDepthReplaceStencil );
     SAFE_RELEASE( m_DisableDepthUseStencil     );
     SAFE_RELEASE( m_DisableDepthNoStencil      );
+    SAFE_RELEASE( m_selectedOcclusionQuery     );
+    SAFE_RELEASE( m_selectedStatisticsQuery    );
     SAFE_RELEASE( m_Blend                      );
     SAFE_RELEASE( m_NoBlending                 );
     SAFE_RELEASE( m_PointSampler    );
@@ -392,6 +396,7 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
     const shared_ptr<vaTexture> & optionalDepth, const vaCameraBase * optionalCamera )
 {
     vaRenderDeviceContext::RenderOutputsState rtState = deviceContext.GetOutputs( );
+    m_lastFrameSelectedPixels = m_lastFrameSelectedPSInvocations = -1;
 
     assert( rtState.RenderTargetCount == 1 );
     assert( rtState.RenderTargets[0] != nullptr );
@@ -542,6 +547,18 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
             ID3D11ShaderResourceView * previousHistorySRV = m_temporalHistoryValid? previousHistory->SafeCast<vaTextureDX11*>( )->GetSRV( ) : currentSpatialSRV;
             {
                 vaScopeTimer resolveTimer("SR_Resolve", &deviceContext);
+                // Coverage diagnostic: the resolve is one stencil-gated draw, so the occlusion query
+                // counts the selected pixels.
+                const bool countSelected = m_selectedTemporal && m_selectedCoverageQuery;
+                if( countSelected && m_selectedOcclusionQuery == nullptr )
+                {
+                    ID3D11Device * device = nullptr; dx11Context->GetDevice( &device );
+                    D3D11_QUERY_DESC occlusion = { D3D11_QUERY_OCCLUSION, 0 }, statistics = { D3D11_QUERY_PIPELINE_STATISTICS, 0 };
+                    if( FAILED( device->CreateQuery( &occlusion, &m_selectedOcclusionQuery ) ) || FAILED( device->CreateQuery( &statistics, &m_selectedStatisticsQuery ) ) )
+                    { SAFE_RELEASE( device ); VA_LOG_ERROR("Coverage query creation failed"); return vaDrawResultFlags::UnspecifiedError; }
+                    SAFE_RELEASE( device );
+                }
+                if( countSelected ) { dx11Context->Begin( m_selectedOcclusionQuery ); dx11Context->Begin( m_selectedStatisticsQuery ); }
                 if( depthFilter )
                     m_reprojectionConstantsBuffer.GetBuffer()->SafeCast<vaConstantBufferDX11*>()->SetToAPISlot( deviceContext, 1 );
                 if( m_selectedTemporal )
@@ -551,6 +568,14 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
                         velocityPingPong ? m_previousVelocity->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr );
                 else
                     m_smaa->reproject( dx11Context, currentSpatialSRV, previousHistorySRV, velocitySRV, dstRT->SafeCast<vaTextureDX11*>()->GetRTV() );
+                if( countSelected )
+                {
+                    dx11Context->End( m_selectedOcclusionQuery ); dx11Context->End( m_selectedStatisticsQuery );
+                    UINT64 samples = 0; D3D11_QUERY_DATA_PIPELINE_STATISTICS stats = {};
+                    while( dx11Context->GetData( m_selectedOcclusionQuery, &samples, sizeof( samples ), 0 ) == S_FALSE ) {}
+                    while( dx11Context->GetData( m_selectedStatisticsQuery, &stats, sizeof( stats ), 0 ) == S_FALSE ) {}
+                    m_lastFrameSelectedPixels = (long long)samples; m_lastFrameSelectedPSInvocations = (long long)stats.PSInvocations;
+                }
                 if( depthFilter )
                     m_reprojectionConstantsBuffer.GetBuffer()->SafeCast<vaConstantBufferDX11*>()->UnsetFromAPISlot( deviceContext, 1 );
             }

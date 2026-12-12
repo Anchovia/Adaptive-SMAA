@@ -6,9 +6,11 @@
 // each with Original and Adaptive SMAA.
 //   Capture:   RGB PNG for every frame of every mode (no diagnostics).
 //   Smoke/Benchmark: GPU timing of the temporal modes, PNG/query/readback/pass timers Off.
+//   Coverage: the selected-route modes only, no PNG; counts the pixels the selected resolve runs on
+//     (occlusion query, CPU wait), like Capture 60 warmup + 240 frames. Not a timing run.
 class BenchItemColorBlendOptimization : public AutoBenchToolWorkItem {
 public:
-    enum class Phase {Capture, Smoke, Benchmark};
+    enum class Phase {Capture, Smoke, Benchmark, Coverage};
 private:
     using Route=vaSMAAWrapper::TemporalRoute;
     using Filter=vaSMAAWrapper::SelectedHistoryFilter;
@@ -20,13 +22,14 @@ private:
     double m_until=0,m_lastProgress=0,m_lastTick=0;
     std::wstring m_output;
     std::map<std::string,std::vector<double>> m_samples;
-    bool Capturing() const {return m_phase==Phase::Capture;}
+    // Capture and Coverage run the 240-frame timeline once; only Capture writes PNG.
+    bool Capturing() const {return m_phase==Phase::Capture||m_phase==Phase::Coverage;}
     Mode Current() const {return m_modes[m_run%2?m_modes.size()-1-m_slot:m_slot];}
     void Configure() {
         const auto c=Current();auto s=m_parent.GetSMAA();
         s->CleanupTemporaryResources();
         m_parent.Settings().CurrentAAOption=c.spatial?CMAA2Sample::AAType::SMAA:CMAA2Sample::AAType::SMAA_T2x_Reprojected;
-        s->SetSelectedHistoryFilter(c.filter);s->SetAdaptiveSearch(c.adaptive);
+        s->SetSelectedHistoryFilter(c.filter);s->SetAdaptiveSearch(c.adaptive);s->SetSelectedCoverageQuery(m_phase==Phase::Coverage);
         if(!c.spatial)s->ApplyTemporalRoute(c.route);
         s->ResetTemporalHistory();m_frame=Capturing()?-60:-300;
         m_samples.clear();m_rendered=false;m_lastProgress=m_lastTick=m_parent.GetApplication().GetTimeFromStart();
@@ -66,7 +69,7 @@ public:
             m_modes.push_back({"O-1X",Route::NativeT2XR,Filter::None,true});
             m_modes.push_back({"A-1X",Route::NativeT2XR,Filter::None,true,true});
         }
-        m_modes.push_back({"O-T2X-R",Route::NativeT2XR});
+        if(m_phase!=Phase::Coverage)m_modes.push_back({"O-T2X-R",Route::NativeT2XR});
         m_modes.push_back({names[0].c_str(),Route::Selected});
         m_modes.push_back({names[1].c_str(),Route::Selected,Filter::VelocityPingPongCross5});
         m_modes.push_back({names[2].c_str(),Route::Selected,Filter::None,false,true});
@@ -87,11 +90,12 @@ public:
             tool.ReportAddText(std::string("Scene: ")+(m_minecraft?"minecraft":"bistro")+"\r\nUltra; fixed60; still60/move120/still60 from play time 2.0; native paired pattern On; case17 pattern Off; camera/depth reprojection only.\r\n");
             static const char *phases[]={"Capture: RGB PNG every frame; production shaders only; no diagnostics.\r\n",
                 "Smoke: PNG/query/readback Off; 30s precondition; 300 warmup; 240 frames x 1.\r\n",
-                "Benchmark: PNG/query/readback Off; 30s precondition; 300 warmup; 4800 frames x 6 alternating repeats. History reset at each 240-frame loop.\r\n"};
+                "Benchmark: PNG/query/readback Off; 30s precondition; 300 warmup; 4800 frames x 6 alternating repeats. History reset at each 240-frame loop.\r\n",
+                "Coverage: selected-route modes; no PNG; occlusion + pipeline-statistics query around the selected resolve, CPU wait; 60 warmup; 240 frames. Not a timing run.\r\ncoverage columns: type,mode,frame,selected_pixels,selected_percent,ps_invocations\r\n"};
             tool.ReportAddText(phases[int(m_phase)]);
             tool.ReportAddText("timing columns: type,mode,run,metric,samples,mean_ms,median_ms,p95_ms,p99_ms,stddev_ms,slowest_one_percent_equivalent_fps\r\n");
             std::wstring report=tool.ReportGetDir();while(!report.empty()&&(report.back()==L'\\'||report.back()==L'/'))report.pop_back();
-            static const wchar_t *dirs[]={L"/capture/",L"/smoke/",L"/timing/"};
+            static const wchar_t *dirs[]={L"/capture/",L"/smoke/",L"/timing/",L"/coverage/"};
             m_output+=std::wstring(dirs[int(m_phase)])+std::wstring(m_minecraft?L"minecraft/":L"bistro/")+report.substr(report.find_last_of(L"\\/")+1)+L"/";
             tool.ReportAddRowValues({"capture_root",vaStringTools::SimpleNarrow(m_output)});
             Configure();if(!Capturing())m_until=now+30;
@@ -141,6 +145,14 @@ public:
         if(!ok)tool.ReportAddRowValues({"failed_state",c.name,std::to_string(m_frame),"FAIL"});
         m_failed=m_failed||!ok;if(!Capturing()||m_frame<0)return;
         tool.ReportAddRowValues({"mode_check",c.name,std::to_string(m_frame),vaStringTools::Format("%.6f",jitter.x),vaStringTools::Format("%.6f",jitter.y),ok?"PASS":"FAIL"});
+        if(m_phase==Phase::Coverage) {
+            const long long pixels=s->LastFrameSelectedPixels(),invocations=s->LastFrameSelectedPSInvocations();
+            const double total=double(color->GetSizeX())*double(color->GetSizeY());
+            if(pixels<0||invocations<0||pixels>total)m_failed=true;
+            tool.ReportAddRowValues({"coverage",c.name,std::to_string(m_frame),std::to_string(pixels),
+                vaStringTools::Format("%.6f",100.0*double(pixels)/total),std::to_string(invocations)});
+            return;
+        }
         const auto dir=m_output+vaStringTools::SimpleWiden(c.name)+L"/";vaFileTools::EnsureDirectoryExists(dir);
         if(!color->SaveToPNGFile(ctx,dir+vaStringTools::SimpleWiden(vaStringTools::Format("frame_%05d.png",m_frame))))m_failed=true;
     }
@@ -151,7 +163,7 @@ public:
 static void QueueColorBlendOptimization(CMAA2Sample& parent,AutoBenchTool& tool) {
     using Phase=BenchItemColorBlendOptimization::Phase;
     static const std::pair<const wchar_t*,Phase> commands[]={
-        {L"smaaColorBlendOptimizationCapture",Phase::Capture},
+        {L"smaaColorBlendOptimizationCapture",Phase::Capture},{L"smaaColorBlendOptimizationCoverageCapture",Phase::Coverage},
         {L"smaaColorBlendOptimizationSmoke",Phase::Smoke},{L"smaaColorBlendOptimizationBenchmark",Phase::Benchmark}};
     for(const auto& p:parent.GetApplication().GetCommandLineParameters()) {
         for(const auto& command:commands) {
