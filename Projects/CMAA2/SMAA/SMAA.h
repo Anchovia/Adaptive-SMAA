@@ -116,8 +116,8 @@ class SMAA {
             ID3D11RenderTargetView *velocity;       // Case 19: the edge pass stores the camera velocity here (retained pixels only); depthSRV must be set. Null otherwise.
             bool velocityAlpha;                     // History rejection (c): neighborhood blending packs the velocity magnitude into alpha.
             ID3D11ShaderResourceView *stillPrevious = nullptr; // Still-phase replacement: the previous spatial frame; the second output becomes the two-frame blend.
-            int stillPhaseVariant = 0;                      // Same-phase colour check: 0 off; 1 checked, 2 unchecked, 3 Warm checked, 4 Warm unchecked.
-            ID3D11ShaderResourceView *stillPrevious2 = nullptr; // Same-phase colour check: the spatial frame t-2 (variants 1 and 3).
+            int stillPhaseVariant = 0;                      // Same-phase colour check: 0 off; 1 checked, 2 unchecked, 3 Warm checked, 4 Warm unchecked, 5 Guard checked, 6 Guard unchecked.
+            ID3D11ShaderResourceView *stillPrevious2 = nullptr; // Same-phase colour check: the spatial frame t-2 (variants 1, 3 and 5).
         };
 
         /**
@@ -349,7 +349,7 @@ class SMAA {
         SMAATechniqueInterface *selectedStillT2XStageTechnique; // still-phase T2x stage
         SMAATechniqueInterface *selectedStillT2XStageClampTechnique; // the same with the 3x3 clamp of the previous colour
         SMAATechniqueInterface *selectedNeighborhoodStillT2XTechnique; // still-phase replacement: neighborhood blending + two-frame blend
-        SMAATechniqueInterface *selectedNeighborhoodStillPhaseTechniques[4]; // the same with the same-phase colour check (variants 1..4)
+        SMAATechniqueInterface *selectedNeighborhoodStillPhaseTechniques[6]; // the same with the same-phase colour check (variants 1..6)
         SMAATechniqueInterface *        resolveTechnique;
         SMAATechniqueInterface *        separateTechnique;
 

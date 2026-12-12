@@ -604,8 +604,8 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
             if( stillReplaceFrame && m_stillPhaseColor != 0 )
             {
                 const int k = m_stillReplacedRun + 1;
-                const bool checked = k >= 3, warm = m_stillPhaseColor == 2 && k < 4;
-                stillPhaseVariant = (checked ? 1 : 2) + (warm ? 2 : 0);
+                const bool checked = k >= 3, early = k < 4;
+                stillPhaseVariant = (checked ? 1 : 2) + (early && m_stillPhaseColor == 2 ? 2 : early && m_stillPhaseColor == 3 ? 4 : 0);
             }
             bool stillBlendSkipped = false;
             const bool stillPhaseRing = stillStage && m_stillReplace && m_stillPhaseColor != 0;
@@ -644,7 +644,7 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
                 const SMAA::SelectedTemporalTargets selected = { nextHistoryRTV, m_temporalHistoryValid, m_velocityInEdgePass ? m_temporalVelocity->SafeCast<vaTextureDX11*>( )->GetRTV( ) : nullptr,
                     historyFilter == SelectedHistoryFilter::VelocityWeight,
                     stillReplaceFrame ? m_stillPreviousSpatial->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr, stillPhaseVariant,
-                    (stillPhaseVariant == 1 || stillPhaseVariant == 3) ? m_stillPrevious2Spatial->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr };
+                    (stillPhaseVariant == 1 || stillPhaseVariant == 3 || stillPhaseVariant == 5) ? m_stillPrevious2Spatial->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr };
                 if( m_velocityInEdgePass )
                     m_reprojectionConstantsBuffer.GetBuffer()->SafeCast<vaConstantBufferDX11*>()->SetToAPISlot( deviceContext, 1 );
                 m_smaa->go( dx11Context, colorGammaSRV, spatialColorSRV, m_velocityInEdgePass ? optionalDepth->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr, velocitySRV, currentSpatialRTV, depthDSV, inputMode,

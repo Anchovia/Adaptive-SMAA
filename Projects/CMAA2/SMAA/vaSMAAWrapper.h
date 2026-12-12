@@ -95,10 +95,11 @@ namespace VertexAsylum
         bool                        m_stillReplace                  = false;
         bool                        m_lastFrameStillReplaced        = false;    // the last drawn frame used the fused blend
         bool                        m_lastFrameVelocitySkipped      = false;    // the last drawn frame skipped the velocity pass
-        // Same-phase colour check on replaced frames (0 off, 1 Strict, 2 Warm): a pixel blends only where this
-        // frame matches frame t-2 and the previous frame matched frame t-3 (both of the same jitter phase).
-        // The first three replaced frames of a run cannot check both; Strict does not blend there, Warm
-        // blends as the replacement without the check.
+        // Same-phase colour check on replaced frames (0 off, 1 Strict, 2 Warm, 3 Guard): a pixel blends only
+        // where this frame matches frame t-2 and the previous frame matched frame t-3 (both of the same jitter
+        // phase). The first three replaced frames of a run cannot check both; Strict does not blend there,
+        // Warm blends as the replacement without the check, Guard blends where the previous colour lies in
+        // this frame's input 3x3 range (and, on the third, where this frame matches frame t-2).
         int                         m_stillPhaseColor               = 0;
         int                         m_lastFrameStillPhaseVariant    = 0;        // the shader variant of the last drawn frame (0 = none)
         vaVector2                   m_lastTemporalProjectionOffset  = vaVector2(0,0);

@@ -79,6 +79,10 @@ void SelectedNeighborhoodStillT2XPS(float4 p : SV_POSITION, float2 uv : TEXCOORD
 // this frame's colour is not rounded yet, so the check compares sRGB-encoded values with a tolerance.
 // TEST: frame t-2 is a stage frame of the same phase (third replaced frame in a row or later).
 // FORCE: blend regardless of the check (Warm variant, first three replaced frames).
+// RANGE: Guard variant, first three replaced frames, where the previous frame's flag is no check yet:
+// blend only where the previous spatial colour lies within the per-channel min/max of this frame's input
+// colour 3x3 (plus 2/255) and, with TEST, where this frame matches frame t-2. A static edge shifted by the
+// half-pixel jitter step stays within its neighbourhood; a pixel an object entered or left does not.
 // The spatial alpha of a stage frame holds the flag; no pass reads that alpha besides the next frame's
 // check (the selected resolve does not run on stage frames). The history keeps the spatial alpha.
 Texture2D stillPrevious2Tex : register(t13);
@@ -87,7 +91,8 @@ float3 SelectedEncodeSRGB(float3 c) {
     c = saturate(c);
     return lerp(1.055 * pow(c, 1.0 / 2.4) - 0.055, 12.92 * c, step(c, 0.0031308));
 }
-#define SELECTED_NEIGHBORHOOD_STILL_PHASE(NAME, TEST, FORCE)                                              \
+#define SELECTED_STILL_PHASE_RANGE_MARGIN (2.0 / 255.0)
+#define SELECTED_NEIGHBORHOOD_STILL_PHASE(NAME, TEST, FORCE, RANGE)                                       \
 void NAME(float4 p : SV_POSITION, float2 uv : TEXCOORD0, float4 offset : TEXCOORD1,                      \
           out float4 spatial : SV_TARGET0, out float4 history : SV_TARGET1) {                             \
     float4 colour = DX10_SMAANeighborhoodBlendingPS(p, uv, offset);                                      \
@@ -99,13 +104,27 @@ void NAME(float4 p : SV_POSITION, float2 uv : TEXCOORD0, float4 offset : TEXCOOR
         changed = any(d > SELECTED_STILL_PHASE_TOLERANCE);                                                \
     }                                                                                                    \
     bool blend = FORCE || (!changed && previous.a < 0.5);                                                \
+    if (RANGE) {                                                                                         \
+        int2 last = int2(SMAA_RT_METRICS.zw) - 1;                                                        \
+        float3 lo = 1e9, hi = -1e9;                                                                      \
+        [unroll] for (int y = -1; y <= 1; ++y)                                                           \
+            [unroll] for (int x = -1; x <= 1; ++x) {                                                     \
+                float3 n = colorTex.Load(int3(clamp(pixel.xy + int2(x, y), int2(0, 0), last), 0)).rgb;   \
+                lo = min(lo, n); hi = max(hi, n);                                                        \
+            }                                                                                            \
+        bool inRange = all(previous.rgb >= lo - SELECTED_STILL_PHASE_RANGE_MARGIN) &&                    \
+                       all(previous.rgb <= hi + SELECTED_STILL_PHASE_RANGE_MARGIN);                      \
+        blend = (!TEST || !changed) && inRange;                                                          \
+    }                                                                                                    \
     spatial = float4(colour.rgb, changed ? 1.0 : 0.0);                                                   \
     history = float4(blend ? lerp(colour.rgb, previous.rgb, 0.5) : colour.rgb, colour.a);                \
 }
-SELECTED_NEIGHBORHOOD_STILL_PHASE(SelectedNeighborhoodStillPhasePS, true, false)
-SELECTED_NEIGHBORHOOD_STILL_PHASE(SelectedNeighborhoodStillPhaseUncheckedPS, false, false)
-SELECTED_NEIGHBORHOOD_STILL_PHASE(SelectedNeighborhoodStillPhaseWarmPS, true, true)
-SELECTED_NEIGHBORHOOD_STILL_PHASE(SelectedNeighborhoodStillPhaseWarmUncheckedPS, false, true)
+SELECTED_NEIGHBORHOOD_STILL_PHASE(SelectedNeighborhoodStillPhasePS, true, false, false)
+SELECTED_NEIGHBORHOOD_STILL_PHASE(SelectedNeighborhoodStillPhaseUncheckedPS, false, false, false)
+SELECTED_NEIGHBORHOOD_STILL_PHASE(SelectedNeighborhoodStillPhaseWarmPS, true, true, false)
+SELECTED_NEIGHBORHOOD_STILL_PHASE(SelectedNeighborhoodStillPhaseWarmUncheckedPS, false, true, false)
+SELECTED_NEIGHBORHOOD_STILL_PHASE(SelectedNeighborhoodStillPhaseGuardPS, true, false, true)
+SELECTED_NEIGHBORHOOD_STILL_PHASE(SelectedNeighborhoodStillPhaseGuardUncheckedPS, false, false, true)
 
 float3 SelectedHistoryRGB(float2 uv) {
     float2 historyUV = uv - velocityTex.SampleLevel(PointSampler, uv, 0).rg;
