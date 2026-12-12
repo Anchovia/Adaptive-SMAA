@@ -74,7 +74,11 @@ $report=$null;$captureRoot=$null
 if(!$failure -and $Mode -eq 'Screens'){
     $captureRoot=$output
     $missing=@(300,330,360 | Where-Object {!(Test-Path -LiteralPath (Join-Path $output ('screen_{0:D3}.png' -f $_)))})
+    $missing+=@(520,521,522,523 | Where-Object {!(Test-Path -LiteralPath (Join-Path $output ('still_{0:D3}.png' -f $_)))})
     if($missing.Count){$failure="Missing screens: $($missing -join ', ')"}
+    # After the stop the demo must be in the settled still phase: every saved still frame replaced with the colour check.
+    $state=Join-Path $output 'still_state.txt'
+    if(!$failure -and (!(Test-Path -LiteralPath $state) -or @(Get-Content -LiteralPath $state | Where-Object {$_ -match 'velocity_skipped, jittered, variant 1$'}).Count -ne 4)){$failure="Still-phase state is not 4 x (velocity_skipped, jittered, variant 1): $state"}
     if($reports.Count -ne 0){$failure="Unexpected AutoBench report in Screens mode"}
 }
 elseif(!$failure){

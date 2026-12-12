@@ -119,7 +119,9 @@ static void QueueImprovedSmaaValidation(CMAA2Sample& parent,AutoBenchTool& tool)
 // -improvedSmaaScreens "<bistro|minecraft> <output dir>": without AutoBench, so the UI shows the normal AA option
 // list. At startup it selects SMAA Adaptive + Temporal at Ultra (as clicking the list entry does) and turns on
 // Play animation, then saves the displayed back buffer (with the UI) after 300, 330 and 360 completely drawn
-// frames and quits after 400.
+// frames. After 400 frames it turns Play animation off, so the camera stops as it does in normal use (free-flight
+// controller, auto exposure adapting, real frame times). It saves frames 520..523 (still_NNN.png) and writes each
+// one's still-phase state to still_state.txt, then quits after 530.
 void CMAA2Sample::ImprovedSmaaScreensTick(bool lastFrameComplete) {
     static int state=-1,completeFrames=0;static std::wstring dir;
     if(state==-1) {
@@ -139,5 +141,17 @@ void CMAA2Sample::ImprovedSmaaScreensTick(bool lastFrameComplete) {
     ++completeFrames;
     if(completeFrames==300||completeFrames==330||completeFrames==360)
         SaveBackbufferAfterUI(dir+L"/"+vaStringTools::SimpleWiden(vaStringTools::Format("screen_%03d.png",completeFrames)));
-    if(completeFrames==400)const_cast<vaApplicationBase&>(GetApplication()).Quit();
+    if(completeFrames==400)m_flythroughPlay=false;
+    if(completeFrames>=521&&completeFrames<=524) {
+        // The state of the frame drawn in the previous tick (the one saved as still_<completeFrames-1>).
+        FILE *log=nullptr;
+        if(_wfopen_s(&log,(dir+L"/still_state.txt").c_str(),L"a")==0&&log!=nullptr) {
+            fprintf(log,"frame %d: %s, %s, variant %d\n",completeFrames-1,m_SMAA->LastFrameVelocitySkipped()?"velocity_skipped":"velocity_computed",
+                m_SMAA->LastFrameCameraJittered()?"jittered":"no_jitter",m_SMAA->LastFrameStillVariant());
+            fclose(log);
+        }
+    }
+    if(completeFrames>=520&&completeFrames<=523)
+        SaveBackbufferAfterUI(dir+L"/"+vaStringTools::SimpleWiden(vaStringTools::Format("still_%03d.png",completeFrames)));
+    if(completeFrames==530)const_cast<vaApplicationBase&>(GetApplication()).Quit();
 }
