@@ -13,11 +13,28 @@
 //   -improvedSmaaShowcase "<bistro|minecraft> <output dir>": UI shown, SMAA Adaptive + Temporal (then
 //     SMAA 1X for comparison) at Ultra while the flythrough moves from play time 2.0 at normal speed. Saves
 //     the displayed back buffer with the UI and the final colour at frames 0, 60, 120, 180 and 239.
+// Diagnostic for the rare abort at startup: when abort() runs (std::terminate, a pure virtual call, ...), append
+// the aborting thread's return addresses (relative to the module base) to abort_stack.txt in the working folder.
+// Symbolize with llvm-symbolizer --obj=CMAA2.exe --relative-address.
+#include <csignal>
+static void ImprovedSmaaAbortStack(const char *why) {
+    void *frames[62];const USHORT count=CaptureStackBackTrace(0,62,frames,nullptr);
+    FILE *file=nullptr;if(fopen_s(&file,"abort_stack.txt","a")!=0||file==nullptr)return;
+    const char *base=(const char*)GetModuleHandleW(nullptr);
+    fprintf(file,"%s thread %lu main_thread %d\n",why,GetCurrentThreadId(),vaThreading::IsMainThread()?1:0);
+    for(USHORT i=0;i<count;i++)fprintf(file,"0x%llx\n",(unsigned long long)((const char*)frames[i]-base));
+    fclose(file);
+}
+static void ImprovedSmaaInstallAbortStack() {
+    signal(SIGABRT,[](int){ImprovedSmaaAbortStack("SIGABRT");});
+    _set_purecall_handler([](){ImprovedSmaaAbortStack("purecall");abort();});
+}
+
 class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
     struct Mode {const char *name; CMAA2Sample::AAType aa; int preset;};
     std::vector<Mode> m_modes;
     bool m_showcase,m_minecraft,m_s2x,m_started=false,m_done=false,m_failed=false,m_rendered=false;
-    int m_slot=0,m_frame=-60;
+    int m_slot=0,m_frame=-60,m_frames=240;
     double m_lastProgress=0;
     std::wstring m_output;
     const Mode& Current() const {return m_modes[m_slot];}
@@ -38,6 +55,9 @@ public:
     BenchItemImprovedSmaaValidation(CMAA2Sample& parent,bool showcase,bool minecraft,std::wstring output,bool s2x=false):
         AutoBenchToolWorkItem(parent),m_showcase(showcase),m_minecraft(minecraft),m_s2x(s2x),m_output(output) {
         using AA=CMAA2Sample::AAType;
+        // IMPROVED_SMAA_QUICK=1: the first mode only and 12 frames, for startup trials that exit normally.
+        char quick[8]={};const bool isQuick=GetEnvironmentVariableA("IMPROVED_SMAA_QUICK",quick,sizeof(quick))>0&&quick[0]=='1';
+        struct Quick{BenchItemImprovedSmaaValidation& item;bool on;~Quick(){if(on){item.m_modes.resize(1);item.m_frames=12;}}} applyQuick{*this,isQuick};
         if(s2x) {
             m_modes={{"O-S2X",AA::SMAA_S2x,vaSMAAWrapper::PRESET_ULTRA},{"O-S2X-High",AA::SMAA_S2x,vaSMAAWrapper::PRESET_HIGH},
                      {"O-S2X-Medium",AA::SMAA_S2x,vaSMAAWrapper::PRESET_MEDIUM},{"O-S2X-Low",AA::SMAA_S2x,vaSMAAWrapper::PRESET_LOW}};
@@ -76,7 +96,7 @@ public:
             if(!m_rendered){if(now-m_lastProgress>90){m_failed=true;tool.ReportAddText("Render-readiness timeout.\r\n");Finish(tool);}return;}
             m_rendered=false;m_lastProgress=now;
             ++m_frame;
-            if(m_frame>=240) {
+            if(m_frame>=m_frames) {
                 if(++m_slot==int(m_modes.size())){Finish(tool);return;}
                 Configure();
             }
@@ -135,7 +155,7 @@ static void QueueImprovedSmaaValidation(CMAA2Sample& parent,AutoBenchTool& tool)
 void CMAA2Sample::ImprovedSmaaScreensTick(bool lastFrameComplete) {
     static int state=-1,completeFrames=0;static std::wstring dir;
     if(state==-1) {
-        state=-2;
+        state=-2;ImprovedSmaaInstallAbortStack();
         for(const auto& p:GetApplication().GetCommandLineParameters()) {
             if(_wcsicmp(p.first.c_str(),L"improvedSmaaScreens")!=0)continue;
             std::wistringstream input(p.second);std::wstring scene;input>>scene>>dir;

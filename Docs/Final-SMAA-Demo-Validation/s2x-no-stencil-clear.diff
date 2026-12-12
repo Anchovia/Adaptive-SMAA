@@ -1,0 +1,17 @@
+diff --git a/Projects/CMAA2/SMAA/SMAA.cpp b/Projects/CMAA2/SMAA/SMAA.cpp
+index 7576efd..b02d13d 100644
+--- a/Projects/CMAA2/SMAA/SMAA.cpp
++++ b/Projects/CMAA2/SMAA/SMAA.cpp
+@@ -362,10 +362,9 @@ void SMAA::go(ID3D11DeviceContext * context,
+     texturesInterface->SetResource_velocityTex(context, velocitySRV);
+ 
+     // And here we go!
+-    // The dedicated stencil must describe this frame only. The original wrapper never cleared it, so the weight
+-    // pass also ran on every pixel that had been an edge in an earlier frame (same output, more work).
+-    if(dsv) context->ClearDepthStencilView(dsv, D3D11_CLEAR_STENCIL, 1.0f, 0);
++    // Selected route: the resolve reads the stencil, so it must describe this frame only.
+     if(selected) {
++        if(dsv) context->ClearDepthStencilView(dsv, D3D11_CLEAR_STENCIL, 1.0f, 0);
+         ID3D11ShaderResourceView *oldRaw=selected->previousValid ? (ID3D11ShaderResourceView*)*previousRawEdgesRT : nullptr;
+         context->PSSetShaderResources(10,1,&oldRaw);
+     }
