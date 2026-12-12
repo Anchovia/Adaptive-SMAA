@@ -43,10 +43,34 @@ void vaSMAAWrapper::UIPanelDraw( )
 
     ImGuiEx_Combo( "Quality preset", (int&)m_settings.Preset, { string("LOW"), string("MEDIUM"), string("HIGH"), string("ULTRA") } );
 
+    // SMAA and SMAA Adaptive (1x) on a scene with a camera: the temporal part (keys T and R)
+    if( m_temporalAvailable )
+    {
+        ImGui::Checkbox( "Temporal", &m_settings.TemporalEnabled );
+        if( m_settings.TemporalEnabled )
+            ImGuiEx_Combo( "Temporal method", (int&)m_settings.TemporalMethod, { string("T2x"), string("T2x Reprojected"), string("Selected + Cross5") } );
+    }
+
     //ImGui::Checkbox( "Show edges", &m_debugShowEdges );
 
     ImGui::PopItemWidth();
 #endif
+}
+
+void vaSMAAWrapper::SetTemporalAvailable( bool available )
+{
+    m_temporalAvailable = available;
+    const bool enabled      = available && m_settings.TemporalEnabled;
+    const bool selected     = enabled && m_settings.TemporalMethod == Temporal::Selected;
+    const bool nativeT2x    = enabled && !selected;
+    const bool reprojection = enabled && m_settings.TemporalMethod == Temporal::T2xReprojected;
+    if( selected == m_selectedTemporal && nativeT2x == m_nativeT2x && reprojection == m_nativeReprojection )
+        return;
+    m_selectedTemporal      = selected;
+    m_nativeT2x             = nativeT2x;
+    m_nativeReprojection    = reprojection;
+    ReleaseTemporalTextures( );
+    ResetTemporalHistory( );
 }
 
 // void vaSMAAWrapper::UpdateConstants( vaRenderDeviceContext & renderContext )
