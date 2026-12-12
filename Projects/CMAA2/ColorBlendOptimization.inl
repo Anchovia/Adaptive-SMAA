@@ -8,7 +8,8 @@
 // frames write the two-frame blend from the neighborhood pass instead of the blend pass and the resolve.
 // experiment/still-t2x-replace-phase-color adds SwapPhase and SwapPhaseWarm: Swap with the same-phase colour
 // check (a pixel blends only where frames t and t-2, and t-1 and t-3, match). Strict does not blend on the
-// first three replaced frames of a run, Warm blends there without the check.
+// first three replaced frames of a run, Warm blends there without the check, Guard (SwapPhaseGuard) blends
+// there where the previous colour lies in the current input 3x3 range.
 //   Capture:   RGB PNG for every frame of every mode (no diagnostics). On the procedural stress
 //              scene (thin-lines/object-motion/combined, from 487f5c9) a supersample reference is captured too.
 //   Smoke/Benchmark: GPU timing of the temporal modes, PNG/query/readback/pass timers Off.
@@ -82,7 +83,8 @@ public:
             std::string("A-")+sel+"+HistoryVelocityPingPongCross5+StillT2X2Now",
             std::string("A-")+sel+"+HistoryVelocityPingPongCross5+StillT2X2Swap",
             std::string("A-")+sel+"+HistoryVelocityPingPongCross5+StillT2X2SwapPhase",
-            std::string("A-")+sel+"+HistoryVelocityPingPongCross5+StillT2X2SwapPhaseWarm"};
+            std::string("A-")+sel+"+HistoryVelocityPingPongCross5+StillT2X2SwapPhaseWarm",
+            std::string("A-")+sel+"+HistoryVelocityPingPongCross5+StillT2X2SwapPhaseGuard"};
         // SMAA 1X and the Original selected-route modes are in the c28 capture of the base branch; this
         // branch captures and times native case 4 and the final combination (both bridge to c28) and the
         // still-stage variants (wait 1 or 4 still frames; wait 1 with the motion guard, and also with the
@@ -97,6 +99,7 @@ public:
         m_modes.push_back({names[10].c_str(),Route::Selected,Filter::VelocityPingPongCross5,false,true,2,false,false,false,true,true});
         m_modes.push_back({names[11].c_str(),Route::Selected,Filter::VelocityPingPongCross5,false,true,2,false,false,false,true,true,1});
         m_modes.push_back({names[12].c_str(),Route::Selected,Filter::VelocityPingPongCross5,false,true,2,false,false,false,true,true,2});
+        m_modes.push_back({names[13].c_str(),Route::Selected,Filter::VelocityPingPongCross5,false,true,2,false,false,false,true,true,3});
         m_sceneName=StressScene()?CMAA2Sample::GetSMAATemporalStressScenarioName(stress):(minecraft?"minecraft":"bistro");
         // 2x resolution, 3x3 grid, 8x MSAA, no history: a spatial reference proxy, not temporal ground truth.
         if(StressScene())m_modes.push_back({"SS-Reference",Route::NativeT2XR,Filter::None,false,false,0,true});
@@ -113,7 +116,7 @@ public:
             auto& app=const_cast<vaApplicationBase&>(m_parent.GetApplication());app.SetVsync(false);app.SetFramerateLimit(0);
             tool.ReportStart();
             tool.ReportAddRowValues({"presentation_timeline","240","60","120","60","60fps","2.0"});
-            tool.ReportAddText("Still-phase replacement harness: native case4, Adaptive (Ultra 1% tiers, RGBA8 edge target) + selected route + (c') Cross5, the still-phase T2x stage with the immediate decision after 2 still frames (Now2), Swap (Now2 jitter; still frames skip the velocity pass, stage frames blend in the neighborhood pass and skip the blend pass and the selected resolve), and SwapPhase/SwapPhaseWarm (Swap with the same-phase colour check, t vs t-2 and t-1 vs t-3, tolerance 1.5/255 sRGB; Strict does not blend on the first three replaced frames, Warm blends there unchecked).\r\n");
+            tool.ReportAddText("Still-phase replacement harness: native case4, Adaptive (Ultra 1% tiers, RGBA8 edge target) + selected route + (c') Cross5, the still-phase T2x stage with the immediate decision after 2 still frames (Now2), Swap (Now2 jitter; still frames skip the velocity pass, stage frames blend in the neighborhood pass and skip the blend pass and the selected resolve), and SwapPhase/SwapPhaseWarm (Swap with the same-phase colour check, t vs t-2 and t-1 vs t-3, tolerance 1.5/255 sRGB; Strict does not blend on the first three replaced frames, Warm blends there unchecked, Guard blends there where the previous colour lies in the current input 3x3 range plus 2/255).\r\n");
             if(StressScene())tool.ReportAddText("Scene: SMAA Temporal Stress Test, scenario "+m_sceneName+"\r\nUltra; fixed60; procedural state at time frame/60 s (ca89855 timeline); camera fixed unless the scenario moves it; native paired pattern On; camera/depth reprojection only, object motion vectors not connected. SS-Reference: 2x resolution, 3x3 grid, 8x MSAA, no history.\r\n");
             else tool.ReportAddText(std::string("Scene: ")+(m_minecraft?"minecraft":"bistro")+"\r\nUltra; fixed60; still60/move120/still60 from play time 2.0; native paired pattern On; case17 pattern Off; camera/depth reprojection only.\r\n");
             static const char *phases[]={"Capture: RGB PNG every frame; production shaders only; no diagnostics.\r\n",

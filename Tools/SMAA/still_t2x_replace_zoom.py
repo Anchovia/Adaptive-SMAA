@@ -5,7 +5,7 @@ usage: still_t2x_replace_zoom.py <scene> <run dir> <out dir> <name> <x0> <y0> <f
 import sys
 from pathlib import Path
 from PIL import Image, ImageDraw
-from analyze_still_t2x_replace import C37, REF
+from analyze_still_t2x_replace_phase import C37, REF  # superset of the replacement modes (adds phase, warm)
 
 scene, run, out, name, x0, y0, f0 = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4], int(sys.argv[5]), int(sys.argv[6]), int(sys.argv[7])
 n = int(sys.argv[8]) if len(sys.argv) > 8 else 6

@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-from analyze_still_t2x_replace import C37, REF
+from analyze_still_t2x_replace_phase import C37, REF  # superset of the replacement modes (adds phase, warm)
 
 ROIS = {
     'bistro': [('window', (946, 466, 1074, 554)), ('chair', (1230, 582, 1358, 670)), ('window2', (700, 300, 828, 388))],
@@ -21,7 +21,7 @@ ROIS = {
 }
 WINDOWS = {'stage-start': range(1, 7), 'motion-start': range(58, 64), 'moving': range(120, 126), 'stop': range(179, 185),
            'stop4': range(183, 189), 'settled': range(230, 236)}
-ROWS = ['reference', 'T2X-R', 'final', 'now2', 'swap']
+ROWS = ['reference', 'T2X-R', 'final', 'now2', 'swap', 'phase', 'warm', 'guard']
 Z = 4
 
 

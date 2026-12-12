@@ -22,7 +22,9 @@ SEL = 'ABL-ET2X-R-PreviousRawEdge-CatmullRomRGB-Fixed080-EncodedGamma2Blend+OPT-
 FINAL = 'A-' + SEL + '+HistoryVelocityPingPongCross5'
 SHORT = {'O-T2X-R': 'T2X-R', FINAL: 'final', FINAL + '+StillT2XStage1': 'stage1', FINAL + '+StillT2XStage4': 'stage4',
          FINAL + '+StillT2X1Guard': 'guard', FINAL + '+StillT2X1GuardClamp': 'clamp',
-         FINAL + '+StillT2X1Now': 'now1', FINAL + '+StillT2X2Now': 'now2', FINAL + '+StillT2X2Swap': 'swap'}
+         FINAL + '+StillT2X1Now': 'now1', FINAL + '+StillT2X2Now': 'now2', FINAL + '+StillT2X2Swap': 'swap',
+         FINAL + '+StillT2X2SwapPhase': 'phase', FINAL + '+StillT2X2SwapPhaseWarm': 'warm',
+         FINAL + '+StillT2X2SwapPhaseGuard': 'guard'}
 METRICS = ['SMAA', 'SMAA/still', 'SMAA/moving', 'WholeFrame', 'WholeFrame/still', 'WholeFrame/moving',
            'SR_Resolve', 'SR_Resolve/still', 'SR_StillT2XStage/still', 'SF_Spatial', 'SF_Spatial/still', 'SR_CameraVelocity',
            'SR_CameraVelocity/still', 'WallFrame']
@@ -45,7 +47,7 @@ def main():
                     aggregate = r[0]
         text = open(path, encoding='utf-8', errors='replace').read()
         res = {'report': path, 'aggregate_pass': 'Aggregate: PASS' in text, 'modes': {}}
-        for mode in ('T2X-R', 'final', 'stage1', 'stage4', 'guard', 'clamp', 'now1', 'now2', 'swap'):
+        for mode in ('T2X-R', 'final', 'stage1', 'stage4', 'guard', 'clamp', 'now1', 'now2', 'swap', 'phase', 'warm', 'guard'):
             m = {}
             for metric in METRICS:
                 v = runs.get((mode, metric))
@@ -54,8 +56,8 @@ def main():
                 m[metric] = {'runs': len(v), 'mean_ms': statistics.mean(v), 'ci95_ms': ci(v), 'min_run': min(v), 'max_run': max(v),
                              'p95_ms_mean': statistics.mean(p95[(mode, metric)])}
             res['modes'][mode] = m
-        for base in ('final', 'T2X-R'):
-            for mode in ('stage1', 'stage4', 'guard', 'clamp', 'now1', 'now2', 'swap', 'final'):
+        for base in ('final', 'T2X-R', 'swap'):
+            for mode in ('stage1', 'stage4', 'guard', 'clamp', 'now1', 'now2', 'swap', 'phase', 'warm', 'guard', 'final'):
                 if mode == base or mode not in res['modes'] or not res['modes'][mode]:
                     continue
                 d = {}
@@ -70,8 +72,8 @@ def main():
         for mode, m in res['modes'].items():
             if m:
                 print(' ', mode, {k: round(v['mean_ms'], 4) for k, v in m.items() if k.startswith(('SMAA', 'SR_', 'SF_', 'WholeFrame'))})
-        for k in ('change_pct_vs_final', 'change_pct_vs_T2X-R'):
-            for mode, d in res[k].items():
+        for k in ('change_pct_vs_final', 'change_pct_vs_T2X-R', 'change_pct_vs_swap'):
+            for mode, d in res.get(k, {}).items():
                 print(' ', k, mode, {m: '%.2f+-%.2f' % (x['pct'], x['ci95']) for m, x in d.items() if m.startswith(('SMAA', 'WholeFrame'))})
     open(sys.argv[1], 'w', encoding='utf-8').write(json.dumps(out, indent=1))
 

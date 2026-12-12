@@ -1,16 +1,20 @@
 """FXC audit for experiment/still-t2x-replace-phase-color.
 
-1. Every SMAA, selected-route, history-filter, still-stage and replacement entry point compiles to the same
-   DXBC as the base commit (experiment/still-t2x-replace 633880c), Original and Adaptive, four presets,
+1. Every SMAA, selected-route, history-filter, still-stage, replacement and same-phase entry point compiles to
+   the same DXBC as the base commit, Original and Adaptive, four presets,
    with and without reprojection (selected-route shaders with reprojection only). The branch only adds
    entry points, so nothing else may change.
-2. The four new SelectedNeighborhoodStillPhase*PS compile with and without reprojection (production
-   compiles them without SMAA_REPROJECTION, as SelectedNeighborhoodPS).
+2. The new entry points compile with and without reprojection (production compiles them without
+   SMAA_REPROJECTION, as SelectedNeighborhoodPS).
+Run 1 (d26556f): base 633880c, new = the four SelectedNeighborhoodStillPhase*PS (fxc-audit.json).
+Run 2 (Guard): base 1767d3f, the four become unchanged entries, new = the two Guard entries
+(fxc-audit-guard.json, --guard).
 
 The macros follow SMAA::SMAA and the profiles of vaSMAAWrapperDX11::CreateTechnique, as in
 audit_adaptive_selected_cross5_shaders.py.
 
 usage: audit_still_t2x_replace_phase_shaders.py --base 633880c --out <json>
+       audit_still_t2x_replace_phase_shaders.py --base 1767d3f --guard --out <json>
 """
 import argparse, hashlib, json, subprocess, tempfile
 from pathlib import Path
@@ -31,6 +35,7 @@ SELECTED += [(T, e, 'ps_5_0') for e in ('SelectedNeighborhoodPS', 'SelectedResol
                                         'SelectedResolveVelocityFootprint12PS', 'SelectedStillT2XStagePS',
                                         'SelectedStillT2XStageClampPS', 'SelectedNeighborhoodStillT2XPS')]
 NEW = [(T, f'SelectedNeighborhoodStillPhase{v}PS', 'ps_5_0') for v in ('', 'Unchecked', 'Warm', 'WarmUnchecked')]
+GUARD = [(T, f'SelectedNeighborhoodStillPhase{v}PS', 'ps_5_0') for v in ('Guard', 'GuardUnchecked')]
 PRESETS = ['LOW', 'MEDIUM', 'HIGH', 'ULTRA']
 
 
@@ -62,7 +67,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--base', required=True)
     ap.add_argument('--out', required=True)
+    ap.add_argument('--guard', action='store_true')
     a = ap.parse_args()
+    global SELECTED, NEW
+    if a.guard:
+        SELECTED, NEW = SELECTED + NEW, GUARD
     head_src = ROOT / 'Projects/CMAA2/SMAA'
     rows, new_rows = [], []
     with tempfile.TemporaryDirectory() as t:
