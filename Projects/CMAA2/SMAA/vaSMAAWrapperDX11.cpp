@@ -664,7 +664,7 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
                         int(historyFilter), depthFilter ? optionalDepth->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr,
                         depthFilter ? m_previousDepth->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr,
                         velocityPingPong ? m_previousVelocity->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr );
-                else
+                else if( !stillReplaceFrame )   // a replaced still frame presents the history the neighborhood pass wrote
                     m_smaa->reproject( dx11Context, currentSpatialSRV, previousHistorySRV, velocitySRV, dstRT->SafeCast<vaTextureDX11*>()->GetRTV() );
                 if( depthFilter )
                     m_reprojectionConstantsBuffer.GetBuffer()->SafeCast<vaConstantBufferDX11*>()->UnsetFromAPISlot( deviceContext, 1 );
