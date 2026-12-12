@@ -112,6 +112,7 @@ namespace VertexAsylum
         const vaNestedProfilerNode *    FindSubNode( const string & name ) const;
 
         int                             GetFrameHistoryLength( ) const              { return c_historyFrameCount;       }
+        const shared_ptr<vaGPUTimer> &  GetGPUTimer( ) const                        { return m_GPUProfiler;             }
 
         // Warning: memory returned here is only guaranteed to remain valud until next vaProfiler::NewFrame( ) gets called
         const double *                  GetFrameHistoryTotalTileCPU( ) const        { return m_historyTotalTimeCPU;     }

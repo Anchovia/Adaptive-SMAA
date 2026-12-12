@@ -215,6 +215,9 @@ vaGPUTimerDX11::vaGPUTimerDX11( const vaRenderingModuleParams & params ) : vaGPU
         m_history[i].TimingResult = -1.0;
 
     m_historyLastIndex = 0;
+    for( int i = 0; i < c_completedLength; i++ )
+        m_completed[i] = { -1, -1.0 };
+    m_completedNext = 0;
     m_active = false;
     m_lastTime = 0.0f;
     m_avgTime = 0.0f;
@@ -374,6 +377,28 @@ static bool GetQueryDataHelper( ID3D11DeviceContext * context, bool loopUntilDon
     return false;
 }
 
+int64 vaGPUTimerDX11::GetCurrentFrameID( ) const
+{
+    return vaGPUTimerStaticPartDX11::GetInstance( ).s_lastFrameID;
+}
+
+bool vaGPUTimerDX11::GetFrameTime( int64 frameID, double & time ) const
+{
+    // A scope started more than once in a frame has one result per start: they are summed.
+    bool found = false;
+    time = 0.0;
+    for( int i = 0; i < c_completedLength; i++ )
+        if( m_completed[i].FrameID == frameID )
+        {
+            if( m_completed[i].Time < 0.0 || time < 0.0 )
+                time = -1.0;
+            else
+                time += m_completed[i].Time;
+            found = true;
+        }
+    return found;
+}
+
 void vaGPUTimerDX11::FinishQueries( bool forceAll )
 {
     assert( !m_orphaned );
@@ -427,6 +452,8 @@ void vaGPUTimerDX11::FinishQueries( bool forceAll )
                 }
 
                 item.QueryActive = false;
+                m_completed[m_completedNext] = { item.FrameID, item.TimingResult };
+                m_completedNext = ( m_completedNext + 1 ) % c_completedLength;
             }
         }
 

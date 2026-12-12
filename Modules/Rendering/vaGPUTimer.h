@@ -57,6 +57,13 @@ namespace VertexAsylum
             virtual void                                Stop( vaRenderDeviceContext * renderDeviceContext ) = 0;
 
             virtual double                              GetLastTime( ) const = 0;
+
+            // Diagnostics. GetLastTime is the completed result with the highest index in the query ring, which is
+            // not always the latest frame; these give the result of a given frame (IDs from GetCurrentFrameID during
+            // that frame). GetFrameTime is false if no result of that frame is kept (scope not run, not finished
+            // yet or dropped); time is -1 if the result was discarded (disjoint).
+            virtual int64                               GetCurrentFrameID( ) const                      { return -1; }
+            virtual bool                                GetFrameTime( int64 frameID, double & time ) const { frameID; time = 0.0; return false; }
             //virtual double                              GetAvgTime( ) const = 0;
     };
 

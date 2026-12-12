@@ -72,6 +72,12 @@ namespace VertexAsylum
         double                                      m_lastTime;
         double                                      m_avgTime;
 
+        // Completed results by frame ID (diagnostics).
+        struct CompletedFrame { __int64 FrameID; double Time; };
+        static const int                            c_completedLength = 32;
+        CompletedFrame                              m_completed[c_completedLength];
+        int                                         m_completedNext;
+
         bool                                        m_orphaned;
 
         ID3D11DeviceContext *                       m_deviceContext;
@@ -90,6 +96,8 @@ namespace VertexAsylum
 
         virtual double                              GetLastTime( ) const override { return m_lastTime; }
         virtual double                              GetAvgTime( ) const { return m_avgTime; }
+        virtual int64                               GetCurrentFrameID( ) const override;
+        virtual bool                                GetFrameTime( int64 frameID, double & time ) const override;
 
     private:
         void                                        FinishQueries( bool forceAll );
