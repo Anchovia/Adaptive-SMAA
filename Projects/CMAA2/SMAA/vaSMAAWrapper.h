@@ -76,6 +76,8 @@ namespace VertexAsylum
         bool                        m_lastFrameStillReplaced        = false;
         bool                        m_lastFrameVelocitySkipped      = false;
         int                         m_lastFrameStillPhaseVariant    = 0;        // 0 none, 1 checked, 2 unchecked
+        int                         m_stillDepthRescue              = 0;        // Strict: also blend where the depth did not move (1 first two replaced frames, 2 all)
+        bool                        m_lastFrameStillDepth           = false;    // this frame's replaced pixels had the depth test
         vaVector2                   m_lastTemporalProjectionOffset  = vaVector2(0,0);
 
         //bool                        m_debugShowEdges;
@@ -136,6 +138,9 @@ namespace VertexAsylum
         bool LastFrameStillReplaced() const {return m_lastFrameStillReplaced;}
         bool LastFrameVelocitySkipped() const {return m_lastFrameVelocitySkipped;}
         int LastFrameStillPhaseVariant() const {return m_lastFrameStillPhaseVariant;}
+        void SetStillDepthRescue(int depth) {if(m_stillDepthRescue!=depth){m_stillDepthRescue=depth;ResetTemporalHistory();}}
+        int GetStillDepthRescue() const {return m_stillDepthRescue;}
+        bool LastFrameStillDepth() const {return m_lastFrameStillDepth;}
         // The app calls this with the frame's camera before it reads the jitter.
         virtual void                PrepareStillJitter( const vaCameraBase & ) { }
         // frame 0/S0 uses SMAA jitter (+0.25, -0.25), while frame 1/S1 uses

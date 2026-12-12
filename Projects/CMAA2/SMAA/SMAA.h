@@ -117,6 +117,7 @@ class SMAA {
             ID3D11ShaderResourceView *stillPrevious = nullptr;  // Still replacement: the previous spatial frame; the second output becomes the two-frame blend.
             int stillPhaseVariant = 0;                          // Same-phase check: 0 off, 1 checked, 2 unchecked (first two replaced frames).
             ID3D11ShaderResourceView *stillPrevious2 = nullptr; // Same-phase check: the spatial frame t-2 (variant 1).
+            ID3D11ShaderResourceView *stillDepth = nullptr, *stillPreviousDepth = nullptr; // Depth rescue: depth of frames t and t-1.
         };
 
         /**
@@ -328,7 +329,7 @@ class SMAA {
         SMAATechniqueInterface *        neighborhoodBlendingTechnique;
         SMAATechniqueInterface *selectedEdgeTechniques[2][4]; // [velocity in the edge pass][input]
         SMAATechniqueInterface *selectedNeighborhoodTechnique, *selectedResolveTechnique, *selectedSeedResolveTechnique, *selectedCross5ResolveTechnique;
-        SMAATechniqueInterface *selectedNeighborhoodStillT2XTechnique, *selectedNeighborhoodStillPhaseTechniques[2]; // still replacement, same-phase check (variants 1, 2)
+        SMAATechniqueInterface *selectedNeighborhoodStillT2XTechnique, *selectedNeighborhoodStillPhaseTechniques[2], *selectedNeighborhoodStillPhaseDepthTechniques[2]; // still replacement, same-phase check (variants 1, 2)
         SMAATechniqueInterface *        resolveTechnique;
         SMAATechniqueInterface *        separateTechnique;
 

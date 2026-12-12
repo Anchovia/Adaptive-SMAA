@@ -109,6 +109,8 @@ namespace VertexAsylum
         shared_ptr<vaTexture>       m_stillPrevious2Spatial;        // same-phase check: the spatial frame t-2 (three-texture ring)
         bool                        m_stillPreviousSpatialValid      = false;
         int                         m_stillReplacedRun               = 0;        // consecutive replaced frames up to the last one
+        shared_ptr<vaTexture>       m_stillPreviousDepth;           // depth rescue: the depth of the previous (still) frame
+        bool                        m_stillPreviousDepthFresh        = false;    // copied at the end of the previous frame
         // The velocity texture holds zero everywhere (cleared and not written since); the flags follow the Cross5 swap.
         bool                        m_temporalVelocityZero           = false;
         bool                        m_previousVelocityZero           = false;
@@ -298,6 +300,8 @@ void vaSMAAWrapperDX11::CleanupTemporaryResources( )
     m_previousVelocity = nullptr;
     m_stillPreviousSpatial = nullptr;
     m_stillPrevious2Spatial = nullptr;
+    m_stillPreviousDepth = nullptr;
+    m_stillPreviousDepthFresh = false;
     m_temporalVelocityZero = false;
     m_previousVelocityZero = false;
     m_presentedOutput = nullptr;
@@ -338,6 +342,7 @@ void vaSMAAWrapperDX11::ResetTemporalHistory( )
     m_previousViewProjValid = false;
     m_stillPreviousSpatialValid = false;
     m_stillReplacedRun = 0;
+    m_stillPreviousDepthFresh = false;
     if( m_smaa != nullptr )
         m_smaa->resetFrame( );
 
@@ -348,6 +353,7 @@ void vaSMAAWrapperDX11::ResetTemporalHistory( )
         m_feedbackCurrentSpatial = nullptr;
         m_stillPreviousSpatial = nullptr;
         m_stillPrevious2Spatial = nullptr;
+        m_stillPreviousDepth = nullptr;
     }
 }
 
@@ -555,7 +561,19 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
                         m_stillReplacedRun = 0;
                     }
             const bool stillReplaceFrame = stillStageFrame && m_stillPreviousSpatialValid;
+            // Depth rescue: the previous frame's depth, copied at the end of every still frame.
+            const bool stillDepthRescue = stillPhaseRing && m_stillDepthRescue != 0;
+            if( m_stillDepthRescue < 0 || m_stillDepthRescue > 2 || (m_stillDepthRescue != 0 && !stillPhaseRing) )
+            { VA_LOG_ERROR("The depth rescue is defined for the same-phase check only"); return vaDrawResultFlags::UnspecifiedError; }
+            if( stillDepthRescue && (m_stillPreviousDepth == nullptr || m_stillPreviousDepth->GetSizeX( ) != optionalDepth->GetSizeX( ) || m_stillPreviousDepth->GetSizeY( ) != optionalDepth->GetSizeY( )) )
+            {
+                m_stillPreviousDepth = vaTexture::Create2D( inputColor->GetRenderDevice(), optionalDepth->GetResourceFormat(), optionalDepth->GetSizeX(), optionalDepth->GetSizeY(), 1, 1, 1,
+                    optionalDepth->GetBindSupportFlags(), vaResourceAccessFlags::Default, optionalDepth->GetSRVFormat(), vaResourceFormat::Unknown, optionalDepth->GetDSVFormat() );
+                m_stillPreviousDepthFresh = false;
+            }
             const int stillPhaseVariant = (stillReplaceFrame && m_stillPhaseCheck) ? (m_stillReplacedRun + 1 >= 3 ? 1 : 2) : 0;
+            // Mode 1 tests the depth on the unchecked frames only (the first two of a run), mode 2 on every replaced frame.
+            const bool stillDepth = stillDepthRescue && m_stillPreviousDepthFresh && (m_stillDepthRescue == 2 ? stillPhaseVariant != 0 : stillPhaseVariant == 2);
 
             const int currentIndex = GetTemporalFrameIndex( );
             const int previousIndex = 1 - currentIndex;
@@ -575,7 +593,9 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
                 vaScopeTimer spatialTimer("SF_Spatial", &deviceContext);
                 const SMAA::SelectedTemporalTargets selected = { nextHistoryRTV, m_temporalHistoryValid, m_velocityInEdgePass ? m_temporalVelocity->SafeCast<vaTextureDX11*>( )->GetRTV( ) : nullptr,
                     stillReplaceFrame ? m_stillPreviousSpatial->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr, stillPhaseVariant,
-                    stillPhaseVariant == 1 ? m_stillPrevious2Spatial->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr };
+                    stillPhaseVariant == 1 ? m_stillPrevious2Spatial->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr,
+                    stillDepth ? optionalDepth->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr,
+                    stillDepth ? m_stillPreviousDepth->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr };
                 if( m_velocityInEdgePass )
                     m_reprojectionConstantsBuffer.GetBuffer()->SafeCast<vaConstantBufferDX11*>()->SetToAPISlot( deviceContext, 1 );
                 m_smaa->go( dx11Context, colorGammaSRV, spatialColorSRV, m_velocityInEdgePass ? optionalDepth->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr, velocitySRV, currentSpatialRTV, depthDSV, inputMode,
@@ -612,6 +632,11 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
                 m_stillPreviousSpatialValid = true;
                 m_stillReplacedRun = stillReplaceFrame ? m_stillReplacedRun + 1 : 0;
             }
+            // The next frame can be a replaced frame only if this one had the previous frame's camera.
+            m_stillPreviousDepthFresh = stillDepthRescue && m_lastFrameVelocitySkipped;
+            if( m_stillPreviousDepthFresh )
+                dx11Context->CopyResource( m_stillPreviousDepth->SafeCast<vaTextureDX11*>( )->GetResource( ), optionalDepth->SafeCast<vaTextureDX11*>( )->GetResource( ) );
+            m_lastFrameStillDepth = stillDepth;
             m_stillJitter = false;
             m_lastFrameStillReplaced = stillReplaceFrame;
             m_lastFrameStillPhaseVariant = stillPhaseVariant;

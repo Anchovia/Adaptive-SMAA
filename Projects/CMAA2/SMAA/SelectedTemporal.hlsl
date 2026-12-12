@@ -81,7 +81,29 @@ float3 SelectedEncodeSRGB(float3 c) {
     c = saturate(c);
     return lerp(1.055 * pow(c, 1.0 / 2.4) - 0.055, 12.92 * c, step(c, 0.0031308));
 }
-#define SELECTED_NEIGHBORHOOD_STILL_PHASE(NAME, TEST)                                                     \
+// Depth rescue (DEPTH): the pixel also blends where the depth did not move between frames t-1 and t, i.e. each
+// frame's centre depth lies in the other's 3x3 depth range. Depth is a point sample without AA, so a static thin line
+// moved by the jitter stays in range; it cannot see colour-only changes (shadows) or a flat surface moving in its own
+// plane. Unchecked frames store the depth result as their flag.
+Texture2D stillDepthTex : register(t14);
+Texture2D stillPreviousDepthTex : register(t15);
+void SelectedDepthRange3x3(Texture2D t, int2 pixel, out float centre, out float lo, out float hi) {
+    int2 last = int2(SMAA_RT_METRICS.zw) - 1;
+    centre = t.Load(int3(pixel, 0)).r;
+    lo = centre; hi = centre;
+    [unroll] for (int y = -1; y <= 1; ++y)
+        [unroll] for (int x = -1; x <= 1; ++x) {
+            float d = t.Load(int3(clamp(pixel + int2(x, y), int2(0, 0), last), 0)).r;
+            lo = min(lo, d); hi = max(hi, d);
+        }
+}
+bool SelectedDepthStill(int2 pixel) {
+    float c, cLo, cHi, q, qLo, qHi;
+    SelectedDepthRange3x3(stillDepthTex, pixel, c, cLo, cHi);
+    SelectedDepthRange3x3(stillPreviousDepthTex, pixel, q, qLo, qHi);
+    return q >= cLo && q <= cHi && c >= qLo && c <= qHi;
+}
+#define SELECTED_NEIGHBORHOOD_STILL_PHASE(NAME, TEST, DEPTH)                                              \
 void NAME(float4 p : SV_POSITION, float2 uv : TEXCOORD0, float4 offset : TEXCOORD1,                      \
           out float4 spatial : SV_TARGET0, out float4 history : SV_TARGET1) {                             \
     float4 colour = DX10_SMAANeighborhoodBlendingPS(p, uv, offset);                                      \
@@ -92,12 +114,15 @@ void NAME(float4 p : SV_POSITION, float2 uv : TEXCOORD0, float4 offset : TEXCOOR
         float3 d = abs(SelectedEncodeSRGB(colour.rgb) - SelectedEncodeSRGB(stillPrevious2Tex.Load(pixel).rgb)); \
         changed = any(d > SELECTED_STILL_PHASE_TOLERANCE);                                                \
     }                                                                                                    \
-    bool blend = !changed && previous.a < 0.5;                                                           \
-    spatial = float4(colour.rgb, changed ? 1.0 : 0.0);                                                   \
+    bool depthStill = DEPTH ? SelectedDepthStill(pixel.xy) : false;                                      \
+    bool blend = (!changed && previous.a < 0.5) || depthStill;                                           \
+    spatial = float4(colour.rgb, (TEST ? changed : !depthStill) ? 1.0 : 0.0);                            \
     history = float4(blend ? lerp(colour.rgb, previous.rgb, 0.5) : colour.rgb, colour.a);                \
 }
-SELECTED_NEIGHBORHOOD_STILL_PHASE(SelectedNeighborhoodStillPhasePS, true)
-SELECTED_NEIGHBORHOOD_STILL_PHASE(SelectedNeighborhoodStillPhaseUncheckedPS, false)
+SELECTED_NEIGHBORHOOD_STILL_PHASE(SelectedNeighborhoodStillPhasePS, true, false)
+SELECTED_NEIGHBORHOOD_STILL_PHASE(SelectedNeighborhoodStillPhaseUncheckedPS, false, false)
+SELECTED_NEIGHBORHOOD_STILL_PHASE(SelectedNeighborhoodStillPhaseDepthPS, true, true)
+SELECTED_NEIGHBORHOOD_STILL_PHASE(SelectedNeighborhoodStillPhaseDepthUncheckedPS, false, true)
 
 float3 SelectedHistoryRGB(float2 uv) {
     float2 historyUV = uv - velocityTex.SampleLevel(PointSampler, uv, 0).rg;
