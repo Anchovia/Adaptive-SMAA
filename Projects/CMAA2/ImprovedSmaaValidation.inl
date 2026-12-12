@@ -50,6 +50,7 @@ class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
     struct Mode {const char *name; CMAA2Sample::AAType aa; int preset; int temporal=-1; bool noSkip=false;};
     std::vector<Mode> m_modes;
     bool m_showcase,m_minecraft,m_s2x,m_micro=false,m_started=false,m_done=false,m_failed=false,m_rendered=false;
+    std::string m_only;   // IMPROVED_SMAA_ONLY
     // -improvedSmaaMicro: yaw per frame, the base pose and whether it has been taken from the flythrough.
     std::vector<float> m_yaw;
     bool m_basePose=false;vaVector3 m_basePosition;vaQuaternion m_baseOrientation;
@@ -102,6 +103,12 @@ public:
         // IMPROVED_SMAA_QUICK=1: the first mode only and 12 frames, for startup trials that exit normally.
         char quick[8]={};const bool isQuick=GetEnvironmentVariableA("IMPROVED_SMAA_QUICK",quick,sizeof(quick))>0&&quick[0]=='1';
         struct Quick{BenchItemImprovedSmaaValidation& item;bool on;~Quick(){if(on){item.m_modes.resize(1);item.m_frames=12;}}} applyQuick{*this,isQuick};
+        // IMPROVED_SMAA_ONLY=<name,name,...>: only these modes of the list (for short trials; the report records them).
+        struct Only{BenchItemImprovedSmaaValidation& item;~Only(){
+            char only[512]={};if(GetEnvironmentVariableA("IMPROVED_SMAA_ONLY",only,sizeof(only))==0)return;
+            const std::string list=std::string(",")+only+",";std::vector<Mode> kept;
+            for(const auto& m:item.m_modes)if(list.find(std::string(",")+m.name+",")!=std::string::npos)kept.push_back(m);
+            item.m_modes=kept;item.m_only=only;}} applyOnly{*this};
         if(s2x) {
             m_modes={{"O-S2X",AA::SMAA_S2x,vaSMAAWrapper::PRESET_ULTRA},{"O-S2X-High",AA::SMAA_S2x,vaSMAAWrapper::PRESET_HIGH},
                      {"O-S2X-Medium",AA::SMAA_S2x,vaSMAAWrapper::PRESET_MEDIUM},{"O-S2X-Low",AA::SMAA_S2x,vaSMAAWrapper::PRESET_LOW}};
@@ -134,6 +141,7 @@ public:
             auto& app=const_cast<vaApplicationBase&>(m_parent.GetApplication());app.SetVsync(false);app.SetFramerateLimit(0);
             tool.ReportStart();
             tool.ReportAddText(std::string("Final SMAA demo validation (")+(m_showcase?"showcase":m_s2x?"S2x capture":m_micro?"micro-motion capture":"capture")+"). Scene: "+(m_minecraft?"minecraft":"bistro")+"\r\n");
+            if(!m_only.empty())tool.ReportAddText("Modes limited by IMPROVED_SMAA_ONLY: "+m_only+"\r\n");
             if(m_micro) {
                 const auto camera=m_parent.Camera();
                 tool.ReportAddText(vaStringTools::Format("Micro-motion: yaw of the play time 2.0 pose, free-flight smoothing at 1000 FPS; YFOV %.6f rad, height 1061; one mouse count 0.0025 rad.\r\n",camera->GetYFOV()));
