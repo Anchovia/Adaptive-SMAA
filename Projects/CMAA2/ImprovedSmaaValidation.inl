@@ -153,12 +153,13 @@ static void QueueImprovedSmaaValidation(CMAA2Sample& parent,AutoBenchTool& tool)
 }
 
 // -improvedSmaaScreens "<bistro|minecraft> <output dir>": without AutoBench, so the UI shows the normal AA option
-// list. At startup it selects SMAA Adaptive + Temporal at Ultra (as clicking the list entry does) and turns on
+// list. At startup it selects SMAA Adaptive with Temporal on, Selected + Cross5, at Ultra and turns on
 // Play animation, then saves the displayed back buffer (with the UI) after 300, 330 and 360 completely drawn
 // frames. After 400 frames it turns Play animation off, so the camera stops as it does in normal use (free-flight
 // controller, auto exposure adapting, real frame times). It saves frames 520..523 and 6000..6003 (still_NNNN.png;
 // the second set is several seconds after the stop, when auto exposure has adapted) and writes each one's
-// still-phase state to still_state.txt, then quits after 6010.
+// still-phase state to still_state.txt. Then it changes the Temporal setting five times (see below) and quits
+// after 6240.
 void CMAA2Sample::ImprovedSmaaScreensTick(bool lastFrameComplete) {
     static int state=-1,completeFrames=0;static std::wstring dir;
     if(state==-1) {
@@ -192,5 +193,26 @@ void CMAA2Sample::ImprovedSmaaScreensTick(bool lastFrameComplete) {
     }
     if(stillSaved)
         SaveBackbufferAfterUI(dir+L"/"+vaStringTools::SimpleWiden(vaStringTools::Format("still_%04d.png",completeFrames)));
-    if(completeFrames==6010)const_cast<vaApplicationBase&>(GetApplication()).Quit();
+    // From 6010 the Temporal setting is changed while the demo runs, as the panel or the T and R keys do:
+    // T2x, T2x Reprojected, off, then SMAA with Selected + Cross5 (camera still), then SMAA with T2x Reprojected
+    // while the camera moves. 30 frames after each change the screen and the state of the last Draw() are saved.
+    auto& ts=m_SMAA->GetSettings();
+    if(completeFrames==6010)ts.TemporalMethod=vaSMAAWrapper::Temporal::T2x;
+    if(completeFrames==6050)ts.TemporalMethod=vaSMAAWrapper::Temporal::T2xReprojected;
+    if(completeFrames==6090)ts.TemporalEnabled=false;
+    if(completeFrames==6130){m_settings.CurrentAAOption=AAType::SMAA;ts.TemporalEnabled=true;ts.TemporalMethod=vaSMAAWrapper::Temporal::Selected;}
+    if(completeFrames==6170){ts.TemporalMethod=vaSMAAWrapper::Temporal::T2xReprojected;m_flythroughPlay=true;}
+    static const struct{int frame;const char *name;} switches[]={{6040,"a_t2x"},{6080,"a_t2x_r"},{6120,"a_off"},{6160,"o_selected_still"},{6230,"o_t2x_r_moving"}};
+    for(const auto& s:switches) {
+        if(completeFrames!=s.frame)continue;
+        FILE *log=nullptr;
+        if(_wfopen_s(&log,(dir+L"/switch_state.txt").c_str(),L"a")==0&&log!=nullptr) {
+            fprintf(log,"%s: adaptive %d, temporal %d, jittered %d, velocity_skipped %d, variant %d, presented_history %d\n",s.name,m_SMAA->GetAdaptiveSearch()?1:0,
+                m_SMAA->GetTemporalActive()?1:0,m_SMAA->LastFrameCameraJittered()?1:0,m_SMAA->LastFrameVelocitySkipped()?1:0,m_SMAA->LastFrameStillVariant(),
+                m_SMAA->GetPresentedOutputOverride()!=nullptr?1:0);
+            fclose(log);
+        }
+        SaveBackbufferAfterUI(dir+L"/switch_"+vaStringTools::SimpleWiden(s.name)+L".png");
+    }
+    if(completeFrames==6240)const_cast<vaApplicationBase&>(GetApplication()).Quit();
 }

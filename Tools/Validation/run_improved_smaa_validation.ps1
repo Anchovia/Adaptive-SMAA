@@ -79,6 +79,16 @@ if(!$failure -and $Mode -eq 'Screens'){
     # After the stop the demo must be in the settled still phase: every saved still frame replaced with the colour check.
     $state=Join-Path $output 'still_state.txt'
     if(!$failure -and (!(Test-Path -LiteralPath $state) -or @(Get-Content -LiteralPath $state | Where-Object {$_ -match 'velocity_skipped, jittered, variant 1$'}).Count -ne 8)){$failure="Still-phase state is not 8 x (velocity_skipped, jittered, variant 1): $state"}
+    # The Temporal setting changed while running: the state 30 frames after each change.
+    $expected=@('a_t2x: adaptive 1, temporal 1, jittered 1, velocity_skipped 0, variant 0, presented_history 0',
+        'a_t2x_r: adaptive 1, temporal 1, jittered 1, velocity_skipped 0, variant 0, presented_history 0',
+        'a_off: adaptive 1, temporal 0, jittered 0, velocity_skipped 0, variant 0, presented_history 0',
+        'o_selected_still: adaptive 0, temporal 1, jittered 1, velocity_skipped 1, variant 1, presented_history 1',
+        'o_t2x_r_moving: adaptive 0, temporal 1, jittered 1, velocity_skipped 0, variant 0, presented_history 0')
+    $switch=Join-Path $output 'switch_state.txt'
+    if(!$failure -and (!(Test-Path -LiteralPath $switch) -or (@(Get-Content -LiteralPath $switch) -join '|') -ne ($expected -join '|'))){$failure="Temporal switch states differ from the expected five: $switch"}
+    $missing=@('a_t2x','a_t2x_r','a_off','o_selected_still','o_t2x_r_moving' | Where-Object {!(Test-Path -LiteralPath (Join-Path $output "switch_$_.png"))})
+    if(!$failure -and $missing.Count){$failure="Missing switch screens: $($missing -join ', ')"}
     if($reports.Count -ne 0){$failure="Unexpected AutoBench report in Screens mode"}
 }
 elseif(!$failure){
