@@ -87,7 +87,8 @@ namespace VertexAsylum
 
             SuperSampleReference,   // also used as the max value for automatic comparisons & benchmarking - options below will be ignored by the autobench
 
-            SMAA_AdaptiveTemporal,  // improved SMAA: Adaptive 1% search tiers + selected temporal route with (c') Cross5
+            SMAA_Adaptive,          // SMAA 1x with the Adaptive 1% search tiers (spatial only)
+            SMAA_AdaptiveTemporal,  // SMAA Adaptive + the selected temporal route with (c') Cross5 and the still phase
 
 //            ExperimentalSlot1,      // at the moment tonemap+CMAA2
 //            ExperimentalSlot2,
