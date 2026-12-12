@@ -66,7 +66,8 @@ def scene(path):
     for k, _ in MODES:
         out['absolute'][k] = {metric: ci([val(k, run, metric) for run in runs]) for metric in METRICS}
         out['frame_stats'][k] = {}
-        for metric in ('WallFrame', 'WholeFrame'):
+        # SMAA and SF_Spatial on still frames too: DepthEarly's extra work falls on a few frames after each stop.
+        for metric in ('WallFrame', 'WholeFrame', 'SMAA/still', 'SF_Spatial/still'):
             r = [rows[(names[k], run, metric)] for run in runs]
             mean = ci([x['mean'] for x in r])
             out['frame_stats'][k][metric] = dict(mean_ms=mean, fps_from_mean=1000.0 / mean['mean'],
@@ -140,6 +141,11 @@ def main():
                 if he and he['SMAA']['hidden_percent'] is not None:
                     line += f"  | hidden SMAA {he['SMAA']['hidden_percent']:+.2f}%"
                 print(line)
+        for k, _ in MODES:
+            f = s['frame_stats'][k]
+            print(f"  {k:7} still SMAA median {f['SMAA/still']['median_ms']*1000:7.2f} p95 {f['SMAA/still']['p95_ms']*1000:7.2f}"
+                  f" p99 {f['SMAA/still']['p99_ms']*1000:7.2f} us; still spatial median {f['SF_Spatial/still']['median_ms']*1000:7.2f}"
+                  f" p95 {f['SF_Spatial/still']['p95_ms']*1000:7.2f} us")
 
 
 if __name__ == '__main__':
