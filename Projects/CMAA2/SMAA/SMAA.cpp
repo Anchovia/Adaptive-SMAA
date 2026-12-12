@@ -360,9 +360,10 @@ void SMAA::go(ID3D11DeviceContext * context,
     texturesInterface->SetResource_velocityTex(context, velocitySRV);
 
     // And here we go!
-    // Selected route: the resolve reads the stencil, so it must describe this frame only.
+    // The dedicated stencil must describe this frame only. The original wrapper never cleared it, so the weight
+    // pass also ran on every pixel that had been an edge in an earlier frame (same output, more work).
+    if(dsv) context->ClearDepthStencilView(dsv, D3D11_CLEAR_STENCIL, 1.0f, 0);
     if(selected) {
-        if(dsv) context->ClearDepthStencilView(dsv, D3D11_CLEAR_STENCIL, 1.0f, 0);
         ID3D11ShaderResourceView *oldRaw=selected->previousValid ? (ID3D11ShaderResourceView*)*previousRawEdgesRT : nullptr;
         context->PSSetShaderResources(10,1,&oldRaw);
     }
