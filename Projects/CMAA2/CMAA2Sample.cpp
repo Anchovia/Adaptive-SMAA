@@ -552,6 +552,129 @@ void CMAA2Sample::SetSMAATemporalStressTestState(
 }
 
 
+static shared_ptr<vaSceneObject> FindBistroExterior( vaScene & scene )
+{
+    auto found = scene.FindObjects( []( vaSceneObject & object ) { return object.GetName( ) == "MergedExterior"; } );
+    return ( found.size( ) == 1 ) ? ( found[0] ) : ( nullptr );
+}
+
+void CMAA2Sample::ProbeBistroExterior( const vector<vaVector4> & screenRects, vector<string> & rows )
+{
+    auto exterior = FindBistroExterior( *m_scenes[(int32)SceneSelectionType::LumberyardBistro] );
+    if( exterior == nullptr ) { rows.push_back( "probe_error,exterior_not_found" ); return; }
+    const vaMatrix4x4 world     = exterior->GetWorldTransform( );
+    const vaMatrix4x4 viewProj  = m_camera->GetViewMatrix( ) * m_camera->GetProjMatrix( );
+    const float width = (float)m_camera->GetViewportWidth( ), height = (float)m_camera->GetViewportHeight( );
+    auto toScreen = [&]( const vaVector3 & p, vaVector2 & s ) { const vaVector4 h = vaVector3::Transform( p, viewProj ); if( h.w <= 0.0f ) return false;
+        s = vaVector2( ( h.x / h.w * 0.5f + 0.5f ) * width, ( 0.5f - h.y / h.w * 0.5f ) * height ); return true; };
+    const vaVector3 cam = m_camera->GetPosition( );
+    rows.push_back( vaStringTools::Format( "probe_camera,%.4f,%.4f,%.4f,%d,%d", cam.x, cam.y, cam.z, (int)width, (int)height ) );
+    for( int i = 0; i < exterior->GetRenderMeshCount( ); i++ )
+    {
+        auto mesh = exterior->GetRenderMesh( i );
+        if( mesh == nullptr || mesh->GetTriangleMesh( ) == nullptr ) { rows.push_back( vaStringTools::Format( "probe_mesh,%d,not_loaded", i ) ); continue; }
+        auto & vertices = mesh->GetTriangleMesh( )->Vertices( );
+        auto & indices  = mesh->GetTriangleMesh( )->Indices( );
+        const auto & part = mesh->GetPart( );
+        for( int r = 0; r < (int)screenRects.size( ); r++ )
+        {
+            const vaVector4 & rect = screenRects[r];
+            int hits = 0;
+            vaVector3 lo( VA_FLOAT_HIGHEST, VA_FLOAT_HIGHEST, VA_FLOAT_HIGHEST ), hi( VA_FLOAT_LOWEST, VA_FLOAT_LOWEST, VA_FLOAT_LOWEST );
+            for( int j = part.IndexStart; j + 2 < part.IndexStart + part.IndexCount; j += 3 )
+            {
+                vaVector3 p[3];
+                for( int k = 0; k < 3; k++ ) p[k] = vaVector3::TransformCoord( vertices[indices[j + k]].Position, world );
+                vaVector2 s;
+                if( !toScreen( ( p[0] + p[1] + p[2] ) / 3.0f, s ) || s.x < rect.x || s.x > rect.z || s.y < rect.y || s.y > rect.w )
+                    continue;
+                hits++;
+                for( int k = 0; k < 3; k++ ) { lo = vaVector3::ComponentMin( lo, p[k] ); hi = vaVector3::ComponentMax( hi, p[k] ); }
+            }
+            if( hits > 0 )
+                rows.push_back( vaStringTools::Format( "probe_mesh,%d,%s,%d,rect%d,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f", i, vaCore::GUIDToStringA( part.MaterialID ).c_str( ),
+                    part.IndexCount / 3, r, hits, lo.x, lo.y, lo.z, hi.x, hi.y, hi.z ) );
+        }
+    }
+    // The view-projection (row vectors, as vaVector3::Transform) lets the bounds be projected offline.
+    string m;
+    for( int r = 0; r < 4; r++ ) for( int c = 0; c < 4; c++ ) m += vaStringTools::Format( ",%.9g", viewProj.m[r][c] );
+    rows.push_back( "probe_viewproj" + m );
+}
+
+bool CMAA2Sample::SetBistroMovingObject( const vaBoundingBox & box, const vaVector3 & offset, vector<string> * rows )
+{
+    if( m_bistroMovingObject == nullptr )
+    {
+        auto scene      = m_scenes[(int32)SceneSelectionType::LumberyardBistro];
+        auto exterior   = FindBistroExterior( *scene );
+        if( exterior == nullptr ) { if( rows ) rows->push_back( "moving_object_error,exterior_not_found" ); return false; }
+        vector<shared_ptr<vaRenderMesh>> meshes;
+        for( int i = 0; i < exterior->GetRenderMeshCount( ); i++ )
+        {
+            auto mesh = exterior->GetRenderMesh( i );
+            if( mesh == nullptr || mesh->GetTriangleMesh( ) == nullptr ) { if( rows ) rows->push_back( "moving_object_error,not_loaded" ); return false; }
+            meshes.push_back( mesh );
+        }
+        const vaMatrix4x4 world = exterior->GetWorldTransform( );
+        vector<shared_ptr<vaRenderMesh>> keep, move, replaced;
+        auto split = [&]( const shared_ptr<vaRenderMesh> & mesh, vector<uint32> & indices )
+        {
+            auto created = GetRenderDevice( ).GetMeshManager( ).CreateRenderMesh( );
+            created->CreateTriangleMesh( GetRenderDevice( ), mesh->GetTriangleMesh( )->Vertices( ), indices );
+            created->SetFrontFaceWindingOrder( mesh->GetFrontFaceWindingOrder( ) );
+            vaRenderMesh::SubPart part = mesh->GetPart( );
+            part.IndexStart = 0; part.IndexCount = (int)indices.size( );
+            created->SetPart( part );
+            return created;
+        };
+        for( int i = 0; i < (int)meshes.size( ); i++ )
+        {
+            const auto & mesh   = meshes[i];
+            auto & vertices     = mesh->GetTriangleMesh( )->Vertices( );
+            auto & indices      = mesh->GetTriangleMesh( )->Indices( );
+            const auto & part   = mesh->GetPart( );
+            vaBoundingBox test = box;       // PointInside is not const
+            vector<uint32> inside, outside;
+            for( int j = part.IndexStart; j + 2 < part.IndexStart + part.IndexCount; j += 3 )
+            {
+                bool in = true;
+                for( int k = 0; k < 3; k++ )
+                    in = in && test.PointInside( vaVector3::TransformCoord( vertices[indices[j + k]].Position, world ) );
+                auto & target = in ? inside : outside;
+                target.insert( target.end( ), indices.begin( ) + j, indices.begin( ) + j + 3 );
+            }
+            if( inside.empty( ) )
+                continue;
+            move.push_back( split( mesh, inside ) );
+            replaced.push_back( mesh );
+            if( !outside.empty( ) )
+                keep.push_back( split( mesh, outside ) );
+            if( rows ) rows->push_back( vaStringTools::Format( "moving_object_mesh,%d,%s,%d,%d", i, vaCore::GUIDToStringA( part.MaterialID ).c_str( ),
+                (int)inside.size( ) / 3, (int)outside.size( ) / 3 ) );
+        }
+        if( move.empty( ) ) { if( rows ) rows->push_back( "moving_object_error,no_triangles" ); return false; }
+        for( const auto & mesh : replaced )
+            exterior->RemoveRenderMeshRef( mesh );
+        for( const auto & mesh : keep )
+            exterior->AddRenderMeshRef( mesh );
+        m_bistroMovingBase      = world;
+        m_bistroMovingBox       = box;
+        m_bistroMovingObject    = scene->CreateObject( "ResearchMovingObject", world );
+        for( const auto & mesh : move )
+            m_bistroMovingObject->AddRenderMeshRef( mesh );
+        m_bistroMovingMeshes    = move;
+        m_bistroMovingMeshes.insert( m_bistroMovingMeshes.end( ), keep.begin( ), keep.end( ) );
+    }
+    else if( !( box == m_bistroMovingBox ) )
+    {
+        if( rows ) rows->push_back( "moving_object_error,other_box" );
+        return false;
+    }
+    m_bistroMovingObject->SetLocalTransform( m_bistroMovingBase * vaMatrix4x4::Translation( offset ) );
+    return true;
+}
+
 void CMAA2Sample::OnBeforeStopped()
 {
 #ifdef ENABLE_TEXTURE_REDUCTION_TOOL

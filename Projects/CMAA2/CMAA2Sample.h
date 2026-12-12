@@ -206,6 +206,12 @@ namespace VertexAsylum
         float                                   m_temporalStressTimeSeconds = 0.0f;
         bool                                    m_temporalStressStateConfigured = false;
 
+        // Research (still-phase ghost check in a real scene): Bistro exterior triangles moved as one object.
+        shared_ptr<vaSceneObject>               m_bistroMovingObject;
+        vector<shared_ptr<vaRenderMesh>>        m_bistroMovingMeshes;       // the split meshes (scene objects hold weak refs)
+        vaMatrix4x4                             m_bistroMovingBase          = vaMatrix4x4::Identity;
+        vaBoundingBox                           m_bistroMovingBox           = vaBoundingBox::Degenerate;
+
         shared_ptr<vaScene>                     m_currentScene;
         vaRenderSelection                       m_currentSceneMainRenderSelection;
         vaDrawResultFlags                       m_currentDrawResults = vaDrawResultFlags::None;
@@ -261,6 +267,13 @@ namespace VertexAsylum
         int                                     GetSSResScale( ) const              { return m_SSResScale; }
         void                                    SetSMAATemporalStressTestState( SMAATemporalStressScenario scenario, float timeSeconds );
         static const char *                     GetSMAATemporalStressScenarioName( SMAATemporalStressScenario scenario );
+        // Research: rows of the Bistro exterior meshes (material, triangles, triangles whose centroid projects into each
+        // screen rectangle (x0,y0,x1,y1 in pixels of the current camera) and their world bounds).
+        void                                    ProbeBistroExterior( const vector<vaVector4> & screenRects, vector<string> & rows );
+        // Research: the first call moves the Bistro exterior triangles whose three vertices lie in 'box' (world space) into
+        // their own object (rows list what moved); every call places that object at 'offset' (world space). False if
+        // the exterior is not found, not loaded, the box holds no triangle, or a later call names another box.
+        bool                                    SetBistroMovingObject( const vaBoundingBox & box, const vaVector3 & offset, vector<string> * rows );
         int                                     GetSSGridRes( ) const               { return m_SSGridRes; }
         int                                     GetSSMSAASampleCount( ) const       { return m_SSMSAASampleCount; }
 

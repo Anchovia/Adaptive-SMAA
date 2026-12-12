@@ -1,7 +1,7 @@
 param(
     [ValidateSet('Preservation','Optimization')][string]$Harness='Preservation',
-    [ValidateSet('Capture','Diagnostic','Profile','Smoke','Benchmark')][string]$Phase='Capture',
-    [ValidateSet('bistro','minecraft','thin-lines','object-motion','combined')][string]$Scene='bistro',
+    [ValidateSet('Capture','Diagnostic','Profile','Smoke','Benchmark','ProbeCapture')][string]$Phase='Capture',
+    [ValidateSet('bistro','minecraft','bistro-object','thin-lines','object-motion','combined')][string]$Scene='bistro',
     [Parameter(Mandatory=$true)][string]$Label,
     [string]$OutputRoot='D:\SMAAResearchCaptures\c17-cleanup-20261016',
     [string]$RetryReason='',
@@ -54,8 +54,10 @@ foreach($entry in $windowSettings.GetEnumerator()){
 }
 if(([regex]::Matches($content,'<SceneChoice>\d+</SceneChoice>')).Count -ne 1){throw 'Unexpected initial scene settings'}
 # Procedural stress scenarios share scene index 3 (SMAATemporalStressTest); they are capture-only.
-$sceneIndex=switch($Scene){'bistro'{0}'minecraft'{2}default{3}}
-if($sceneIndex -eq 3 -and $Phase -ne 'Capture'){throw 'The stress scene is capture-only'}
+# bistro-object is Bistro (index 0) with a moving part of the exterior; capture-only like the stress scene.
+$sceneIndex=switch($Scene){'bistro'{0}'bistro-object'{0}'minecraft'{2}default{3}}
+if(($sceneIndex -eq 3 -or $Scene -eq 'bistro-object') -and $Phase -notin 'Capture','ProbeCapture'){throw 'The stress scene and bistro-object are capture-only'}
+if($Phase -eq 'ProbeCapture' -and $Scene -notin 'bistro','bistro-object'){throw 'ProbeCapture is for bistro and bistro-object'}
 $content=[regex]::Replace($content,'<SceneChoice>\d+</SceneChoice>',"<SceneChoice>$sceneIndex</SceneChoice>")
 $content=[regex]::Replace($content,'<CurrentAAOption>\d+</CurrentAAOption>','<CurrentAAOption>0</CurrentAAOption>')
 [System.IO.File]::WriteAllText($settings,$content)
