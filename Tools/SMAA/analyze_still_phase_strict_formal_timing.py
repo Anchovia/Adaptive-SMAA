@@ -1,8 +1,10 @@
 """Formal (visible, borderless fullscreen) GPU timing of the minimal still-phase branch: case 4 (O-T2X-R), the final
-combination (A + selected route + (c') Cross5), the same with Swap and with Strict, one clean-process report per scene.
+combination (A + selected route + (c') Cross5), the same with Swap, with Strict and with Strict + DepthEarly (the 3x3
+depth range test on the first two replaced frames, experiment/still-phase-depth-rescue), one clean-process report per
+scene.
 
 Paired changes are taken per repeat (same run index, i.e. the same position in the alternating order) against
-modes of the SAME process (case 4, the final combination, Swap) and averaged with a Student-t 95% interval over
+modes of the SAME process (case 4, the final combination, Swap, Strict) and averaged with a Student-t 95% interval over
 the repeats. Metrics with /still and /moving are the frames of the still phases (0-60, 181-239) and of the moving
 phase (61-180) of each 240-frame loop. Frame statistics (WallFrame, WholeFrame): mean with its interval, and the
 per-run median, p95, p99, within-run standard deviation and 1% low fps averaged over the runs.
@@ -19,8 +21,9 @@ from pathlib import Path
 T975 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262}
 FINAL = ('A-ABL-ET2X-R-PreviousRawEdge-CatmullRomRGB-Fixed080-EncodedGamma2Blend+OPT-NeighborhoodNoDepth+PresentHistory'
          '+NoVelocityAlpha+HistoryVelocityPingPongCross5')
-MODES = [('T2X-R', 'O-T2X-R'), ('final', FINAL), ('swap', FINAL + '+StillT2X2Swap'), ('strict', FINAL + '+StillT2X2SwapPhase')]
-BASES = ['T2X-R', 'final', 'swap']
+MODES = [('T2X-R', 'O-T2X-R'), ('final', FINAL), ('swap', FINAL + '+StillT2X2Swap'), ('strict', FINAL + '+StillT2X2SwapPhase'),
+         ('early', FINAL + '+StillT2X2SwapPhaseDepthEarly')]
+BASES = ['T2X-R', 'final', 'swap', 'strict']
 METRICS = ['SMAA', 'SMAA/still', 'SMAA/moving', 'WholeFrame', 'WholeFrame/still', 'WholeFrame/moving',
            'SR_CameraVelocity', 'SR_CameraVelocity/still', 'SR_CameraVelocity/moving', 'SF_Spatial', 'SF_Spatial/still',
            'SF_Spatial/moving', 'SR_Resolve', 'SR_Resolve/still', 'SR_Resolve/moving', 'WallFrame']

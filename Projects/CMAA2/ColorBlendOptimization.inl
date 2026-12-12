@@ -90,7 +90,8 @@ public:
         // Depth rescue (Strict + 3x3 depth range test): Early on the first two replaced frames, All on every replaced frame.
         static const std::string early=strict+"DepthEarly",all=strict+"DepthAll";
         m_modes.push_back({early.c_str(),Route::Selected,true,true,true,true,false,1});
-        m_modes.push_back({all.c_str(),Route::Selected,true,true,true,true,false,2});
+        // DepthAll leaves a 1-px ghost at moving edges (not adopted): captured, not timed.
+        if(phase==Phase::Capture)m_modes.push_back({all.c_str(),Route::Selected,true,true,true,true,false,2});
         // 2x resolution, 3x3 grid, 8x MSAA, no history: a spatial reference proxy, not temporal ground truth.
         if(StressScene()||m_bistroObject)m_modes.push_back({"SS-Reference",Route::NativeT2XR,false,false,false,false,true});
     }
