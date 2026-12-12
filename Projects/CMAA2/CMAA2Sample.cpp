@@ -446,6 +446,8 @@ void CMAA2Sample::OnTick(float deltaTime)
 
         if (m_flythroughPlay)
             wantedCameraController = m_flythroughCameraController;
+        if (m_validationManualCamera)   // validation harness
+            wantedCameraController = nullptr;
 
         if (m_camera->GetAttachedController() != wantedCameraController)
             m_camera->AttachController(wantedCameraController);

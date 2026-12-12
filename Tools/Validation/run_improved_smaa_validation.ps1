@@ -1,11 +1,13 @@
 param(
-    [ValidateSet('Capture','Showcase','Screens','S2x')][string]$Mode='Capture',
+    [ValidateSet('Capture','Showcase','Screens','S2x','Micro')][string]$Mode='Capture',
     [ValidateSet('bistro','minecraft')][string]$Scene='bistro',
     [Parameter(Mandatory=$true)][string]$Label,
     [string]$OutputRoot='D:\SMAAResearchCaptures\c39',
     [int]$TimeoutSeconds=1800,
     [int]$MinIdleSeconds=60,
-    [int]$WaitForIdleMinutes=30
+    [int]$WaitForIdleMinutes=30,
+    # Output captures only (fixed tick, deterministic): skip the idle-input and idle-GPU conditions. Never for timing.
+    [switch]$QualityOnly
 )
 # One clean CMAA2 process per command for the improved SMAA demo validation harness
 # (Projects/CMAA2/ImprovedSmaaValidation.inl). Capture runs in a hidden window, Showcase and Screens in a
@@ -31,12 +33,13 @@ public static class ImpIdle {
 
 if(@(Get-Process CMAA2 -ErrorAction SilentlyContinue).Count){throw 'Existing CMAA2 process; no new run started'}
 $deadline=(Get-Date).AddMinutes($WaitForIdleMinutes)
-while(($idle=[ImpIdle]::Seconds()) -lt $MinIdleSeconds){
+while(!$QualityOnly -and ($idle=[ImpIdle]::Seconds()) -lt $MinIdleSeconds){
     if((Get-Date) -gt $deadline){throw "User input $([math]::Round($idle,1)) s ago; not starting"}
     Start-Sleep -Seconds 10
 }
 $gpu=@(& nvidia-smi --query-gpu=name,driver_version,pstate,utilization.gpu,memory.used --format=csv,noheader)
-if($LASTEXITCODE -ne 0 -or $gpu[0] -notmatch ', P8,'){throw "GPU is not idle (P8): $gpu"}
+if($QualityOnly){$idle=[ImpIdle]::Seconds()}
+elseif($LASTEXITCODE -ne 0 -or $gpu[0] -notmatch ', P8,'){throw "GPU is not idle (P8): $gpu"}
 $gpuProcesses=@(& nvidia-smi)
 
 # Window and start scene: windowed 1920x1061 client area, AA None until the harness selects modes.
@@ -59,7 +62,7 @@ $autoBench=Join-Path $root 'Projects\CMAA2\AutoBench'
 $before=@(Get-ChildItem -LiteralPath $autoBench -Recurse -File -Filter '*_results.csv' -ErrorAction SilentlyContinue | ForEach-Object {$_.FullName})
 New-Item -ItemType Directory -Path $output | Out-Null
 $started=[DateTime]::UtcNow.ToString('o')
-$style=if($Mode -eq 'Capture' -or $Mode -eq 'S2x'){'Hidden'}else{'Normal'}
+$style=if($Mode -eq 'Capture' -or $Mode -eq 'S2x' -or $Mode -eq 'Micro'){'Hidden'}else{'Normal'}
 $process=Start-Process -FilePath $exe -ArgumentList @("-improvedSmaa$Mode",$Scene,$output) -WorkingDirectory (Split-Path $exe) -WindowStyle $style -PassThru
 $timedOut=-not $process.WaitForExit($TimeoutSeconds*1000)
 if($timedOut){Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue;$process.WaitForExit()}
@@ -102,7 +105,7 @@ elseif(!$failure){
 }
 $record=[pscustomobject]@{mode=$Mode;scene=$Scene;label=$Label;result=if($failure){'FAIL'}else{'PASS'};failure=$failure;git_head=$head;renderer_dirty=$dirty;
     executable_sha256=$exeHash;idle_seconds_at_start=$idle;gpu_before=$gpu;gpu_processes_before=$gpuProcesses;started_utc=$started;completed_utc=[DateTime]::UtcNow.ToString('o');
-    exit_code=$process.ExitCode;remaining_cmaa2=$remaining;report=$report;report_sha256=if($report){(Get-FileHash -LiteralPath $report).Hash}else{$null};capture_root=$captureRoot}
+    quality_only=[bool]$QualityOnly;exit_code=$process.ExitCode;remaining_cmaa2=$remaining;report=$report;report_sha256=if($report){(Get-FileHash -LiteralPath $report).Hash}else{$null};capture_root=$captureRoot}
 ConvertTo-Json -InputObject $record -Depth 4 | Set-Content -LiteralPath (Join-Path $output 'run.json') -Encoding utf8
 if($failure){throw "Run failed: $failure"}
 Write-Output "PASS: $captureRoot"

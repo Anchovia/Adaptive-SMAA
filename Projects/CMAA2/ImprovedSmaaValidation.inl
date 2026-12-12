@@ -13,6 +13,16 @@
 //   -improvedSmaaShowcase "<bistro|minecraft> <output dir>": UI shown, SMAA Adaptive + Temporal (then
 //     SMAA 1X for comparison) at Ultra while the flythrough moves from play time 2.0 at normal speed. Saves
 //     the displayed back buffer with the UI and the final colour at frames 0, 60, 120, 180 and 239.
+//   -improvedSmaaMicro "<bistro|minecraft> <output dir>": small mouse movements as the demo makes them at about
+//     1000 FPS. The camera is held at the flythrough pose of play time 2.0 and only its yaw changes, computed the
+//     way vaCameraControllerFreeFlight does it: one mouse count adds 0.5 * 0.005 rad to an accumulator, each frame
+//     takes the share 1 - exp(-200 * 0.001) of it and the yaw is rounded to 1e-5 rad (so the tail of a movement
+//     stops and the camera is exactly still again). Frames 0..479 (fixed 60 Hz tick, history reset at frame 0,
+//     after 60 warm-up frames at yaw 0): still 0..59; one count at 60, 100 and 140; four counts at 180; one count
+//     every 8 frames over 300..419 (a slow drag); still after the last tail. Modes: the supersample reference
+//     (SS-REF), SMAA 1x (O-1X), SMAA + T2x (O-T2X), SMAA + T2x-R (O-T2X-R), SMAA + Improved (O-SEL) and SMAA
+//     Adaptive + Improved (A-SEL), all Ultra. Each frame's yaw and whether the camera equals the previous frame's
+//     are written to the report.
 // Diagnostic for the rare abort at startup: when abort() runs (std::terminate, a pure virtual call, ...), append
 // the aborting thread's return addresses (relative to the module base) to abort_stack.txt in the working folder.
 // Symbolize with llvm-symbolizer --obj=CMAA2.exe --relative-address.
@@ -34,7 +44,13 @@ class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
     // temporal: -1 off, else vaSMAAWrapper::Temporal (0 T2x, 1 T2x Reprojected, 2 Selected + Cross5)
     struct Mode {const char *name; CMAA2Sample::AAType aa; int preset; int temporal=-1;};
     std::vector<Mode> m_modes;
-    bool m_showcase,m_minecraft,m_s2x,m_started=false,m_done=false,m_failed=false,m_rendered=false;
+    bool m_showcase,m_minecraft,m_s2x,m_micro=false,m_started=false,m_done=false,m_failed=false,m_rendered=false;
+    // -improvedSmaaMicro: yaw per frame, the base pose and whether it has been taken from the flythrough.
+    std::vector<float> m_yaw;
+    bool m_basePose=false;vaVector3 m_basePosition;vaQuaternion m_baseOrientation;
+    bool SameCamera(int f) const {return m_micro?(f>0&&m_yaw[f]==m_yaw[f-1]):(f%240!=0&&!(f%240>=61&&f%240<=180));}
+    // Consecutive frames with the previous frame's camera, ending at f.
+    int StillRun(int f) const {int n=0;while(f>=0&&SameCamera(f)){++n;--f;}return n;}
     int m_slot=0,m_frame=-60,m_frames=240;
     double m_lastProgress=0;
     std::wstring m_output;
@@ -55,9 +71,27 @@ class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
         m_done=true;const_cast<vaApplicationBase&>(m_parent.GetApplication()).Quit();
     }
 public:
-    BenchItemImprovedSmaaValidation(CMAA2Sample& parent,bool showcase,bool minecraft,std::wstring output,bool s2x=false):
-        AutoBenchToolWorkItem(parent),m_showcase(showcase),m_minecraft(minecraft),m_s2x(s2x),m_output(output) {
+    BenchItemImprovedSmaaValidation(CMAA2Sample& parent,bool showcase,bool minecraft,std::wstring output,bool s2x=false,bool micro=false):
+        AutoBenchToolWorkItem(parent),m_showcase(showcase),m_minecraft(minecraft),m_s2x(s2x),m_micro(micro),m_output(output) {
         using AA=CMAA2Sample::AAType;
+        if(micro) {
+            m_frames=480;
+            m_modes={{"SS-REF",AA::SuperSampleReference,vaSMAAWrapper::PRESET_ULTRA},{"O-1X",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA},
+                     {"O-T2X",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,0},{"O-T2X-R",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,1},
+                     {"O-SEL",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,2},{"A-SEL",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,2}};
+            // vaCameraControllerFreeFlight at 1000 FPS (deltaTime 0.001): rotation speed 0.5, 0.005 rad per unit,
+            // smoothing rate 200, yaw rounded to 5 decimals.
+            const float perCount=0.5f*0.005f,share=vaMath::TimeIndependentLerpF(0.001f,200.0f);
+            float accum=0.0f,yaw=0.0f;
+            for(int f=0;f<m_frames;f++) {
+                int counts=(f==60||f==100||f==140)?1:(f==180)?4:(f>=300&&f<420&&(f-300)%8==0)?1:0;
+                accum+=counts*perCount;
+                const float step=share*accum;accum=(1-share)*accum;
+                yaw=vaMath::Round((yaw+step)*100000.0f)/100000.0f;
+                m_yaw.push_back(yaw);
+            }
+            return;
+        }
         // IMPROVED_SMAA_QUICK=1: the first mode only and 12 frames, for startup trials that exit normally.
         char quick[8]={};const bool isQuick=GetEnvironmentVariableA("IMPROVED_SMAA_QUICK",quick,sizeof(quick))>0&&quick[0]=='1';
         struct Quick{BenchItemImprovedSmaaValidation& item;bool on;~Quick(){if(on){item.m_modes.resize(1);item.m_frames=12;}}} applyQuick{*this,isQuick};
@@ -90,11 +124,16 @@ public:
             vaUIManager::GetInstance().SetVisible(m_showcase);vaUIManager::GetInstance().SetConsoleVisible(false);
             auto& app=const_cast<vaApplicationBase&>(m_parent.GetApplication());app.SetVsync(false);app.SetFramerateLimit(0);
             tool.ReportStart();
-            tool.ReportAddText(std::string("Final SMAA demo validation (")+(m_showcase?"showcase":m_s2x?"S2x capture":"capture")+"). Scene: "+(m_minecraft?"minecraft":"bistro")+"\r\n");
+            tool.ReportAddText(std::string("Final SMAA demo validation (")+(m_showcase?"showcase":m_s2x?"S2x capture":m_micro?"micro-motion capture":"capture")+"). Scene: "+(m_minecraft?"minecraft":"bistro")+"\r\n");
+            if(m_micro) {
+                const auto camera=m_parent.Camera();
+                tool.ReportAddText(vaStringTools::Format("Micro-motion: yaw of the play time 2.0 pose, free-flight smoothing at 1000 FPS; YFOV %.6f rad, height 1061; one mouse count 0.0025 rad.\r\n",camera->GetYFOV()));
+                for(int f=0;f<m_frames;f++)tool.ReportAddRowValues({"camera",std::to_string(f),vaStringTools::Format("%.5f",m_yaw[f]),SameCamera(f)?"same":"moved"});
+            }
             tool.ReportAddText(m_showcase?"UI shown; flythrough from play time 2.0 at normal speed after 60 warm-up frames; back buffer with UI and final colour at frames 0/60/120/180/239.\r\n"
                 :"fixed60; warm-up 60 at play time 2.0; still60/move120/still60 from 2.0 to 4.0; history reset at frame 0; one PNG per frame.\r\n");
             std::wstring report=tool.ReportGetDir();while(!report.empty()&&(report.back()==L'\\'||report.back()==L'/'))report.pop_back();
-            m_output+=std::wstring(m_showcase?L"/showcase/":m_s2x?L"/s2x/":L"/capture/")+std::wstring(m_minecraft?L"minecraft/":L"bistro/")+report.substr(report.find_last_of(L"\\/")+1)+L"/";
+            m_output+=std::wstring(m_showcase?L"/showcase/":m_s2x?L"/s2x/":m_micro?L"/micro/":L"/capture/")+std::wstring(m_minecraft?L"minecraft/":L"bistro/")+report.substr(report.find_last_of(L"\\/")+1)+L"/";
             tool.ReportAddRowValues({"capture_root",vaStringTools::SimpleNarrow(m_output)});
             Configure();
         }else {
@@ -107,7 +146,18 @@ public:
             }
         }
         const int phase=m_frame<0?0:m_frame%240;
-        if(m_frame>=0&&phase==0)m_parent.GetSMAA()->ResetTemporalHistory();
+        if(m_frame>=0&&(m_micro?m_frame==0:phase==0))m_parent.GetSMAA()->ResetTemporalHistory();
+        if(m_micro) {
+            // The pose of play time 2.0 is taken once, after the flythrough has drawn it; from then on the harness
+            // sets the pose and no controller is attached.
+            auto camera=m_parent.Camera();
+            if(!m_basePose&&m_frame>-60){m_basePosition=camera->GetPosition();m_baseOrientation=camera->GetOrientation();m_basePose=true;m_parent.SetValidationManualCamera(true);}
+            if(!m_basePose){m_parent.GetFlythroughCameraController()->SetPlayTime(2.0f);return;}
+            const float yaw=m_frame<0?0.0f:m_yaw[m_frame];
+            camera->SetPosition(m_basePosition);
+            camera->SetOrientation(m_baseOrientation*vaQuaternion::RotationAxis(vaVector3(0.0f,0.0f,1.0f),yaw));
+            return;
+        }
         const float playTime=m_showcase?2.0f+float(phase)/60.0f:2.0f+float(vaMath::Clamp(phase-60,0,120))/60.0f;
         m_parent.GetFlythroughCameraController()->SetPlayTime(playTime);
     }
@@ -122,9 +172,8 @@ public:
         // Still phase of the capture timeline: the camera equals the previous frame's in phases 1..60 and 181..239.
         // k counts those frames after the reset or the stop: the jitter starts at k = 1 (the second such frame), the
         // first two replaced frames test the depth (variant 2) and the later ones compare colours (variant 1).
-        if(!m_showcase&&m_frame>=0) {
-            const int ph=m_frame%240,k=ph<=60?ph-1:ph-181;
-            const bool same=ph!=0&&!(ph>=61&&ph<=180),stage=improved&&same&&k>=1;
+        if(!m_showcase&&m_frame>=0&&c.aa!=CMAA2Sample::AAType::SuperSampleReference) {
+            const bool same=SameCamera(m_frame);const int k=StillRun(m_frame)-1;const bool stage=improved&&same&&k>=1;
             ok=ok&&s->LastFrameVelocitySkipped()==(improved&&same)&&s->LastFrameCameraJittered()==(stage||native)&&s->LastFrameStillVariant()==(stage?(k>=3?1:2):0);
         }
         if(color->GetSizeX()!=1920||color->GetSizeY()!=1061){ok=false;tool.ReportAddRowValues({"failed_size",c.name,std::to_string(m_frame),std::to_string(color->GetSizeX()),std::to_string(color->GetSizeY()),"FAIL"});}
@@ -144,11 +193,11 @@ public:
 static void QueueImprovedSmaaValidation(CMAA2Sample& parent,AutoBenchTool& tool) {
     for(const auto& p:parent.GetApplication().GetCommandLineParameters()) {
         const bool capture=_wcsicmp(p.first.c_str(),L"improvedSmaaCapture")==0,showcase=_wcsicmp(p.first.c_str(),L"improvedSmaaShowcase")==0;
-        const bool s2x=_wcsicmp(p.first.c_str(),L"improvedSmaaS2x")==0;
-        if(!capture&&!showcase&&!s2x)continue;
+        const bool s2x=_wcsicmp(p.first.c_str(),L"improvedSmaaS2x")==0,micro=_wcsicmp(p.first.c_str(),L"improvedSmaaMicro")==0;
+        if(!capture&&!showcase&&!s2x&&!micro)continue;
         std::wistringstream input(p.second);std::wstring scene,output;input>>scene>>output;
         if((scene!=L"bistro"&&scene!=L"minecraft")||output.empty()){VA_LOG_ERROR("Expected scene and output path without spaces");return;}
-        tool.AddTask(std::make_shared<BenchItemImprovedSmaaValidation>(parent,showcase,scene==L"minecraft",output,s2x));return;
+        tool.AddTask(std::make_shared<BenchItemImprovedSmaaValidation>(parent,showcase,scene==L"minecraft",output,s2x,micro));return;
     }
 }
 
