@@ -944,6 +944,7 @@ vaDrawResultFlags CMAA2Sample::RenderTick()
     vaCameraBase * sceneCamera = m_camera.get();
     if( temporalSMAAEnabled && m_settings.SceneChoice != CMAA2Sample::SceneSelectionType::StaticImage )
     {
+        m_SMAA->PrepareStillJitter( *m_camera );     // still-phase replacement: the jitter follows this frame's camera (no-op otherwise)
         vaVector2 jitterOffset = m_SMAA->GetTemporalJitterOffset( );
         temporalCamera.SetSubpixelOffset( jitterOffset );
         temporalCamera.Tick( 0.0f, false );

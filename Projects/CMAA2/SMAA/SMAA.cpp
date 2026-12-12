@@ -251,6 +251,9 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     selectedResolveTechnique=techniqueManagerInterface->CreateTechnique("SelectedResolvePS",defines);
     selectedSeedResolveTechnique=techniqueManagerInterface->CreateTechnique("SelectedSeedResolvePS",defines);
     selectedCross5ResolveTechnique=techniqueManagerInterface->CreateTechnique("SelectedResolveVelocityCross5PS",defines);
+    selectedNeighborhoodStillT2XTechnique=techniqueManagerInterface->CreateTechnique("SelectedNeighborhoodStillT2XPS",defines);
+    selectedNeighborhoodStillPhaseTechniques[0]=techniqueManagerInterface->CreateTechnique("SelectedNeighborhoodStillPhasePS",defines);
+    selectedNeighborhoodStillPhaseTechniques[1]=techniqueManagerInterface->CreateTechnique("SelectedNeighborhoodStillPhaseUncheckedPS",defines);
     resolveTechnique = techniqueManagerInterface->CreateTechnique("Resolve", defines);
     separateTechnique = techniqueManagerInterface->CreateTechnique("Separate", defines);
 
@@ -682,13 +685,24 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
 
     // Setup the technique (once again):
     // V(neighborhoodBlendingTechnique->GetPassByIndex(0)->Apply(0));
-    (selected ? selectedNeighborhoodTechnique : neighborhoodBlendingTechnique)->ApplyStates( context );
+    const bool still = selected && selected->stillPrevious;
+    const int phase = still ? selected->stillPhaseVariant : 0;
+    assert( phase >= 0 && phase <= 2 && ((phase == 1) == (still && selected->stillPrevious2 != nullptr)) );
+    (phase ? selectedNeighborhoodStillPhaseTechniques[phase - 1] : still ? selectedNeighborhoodStillT2XTechnique : selected ? selectedNeighborhoodTechnique : neighborhoodBlendingTechnique)->ApplyStates( context );
+    if( still )
+        texturesInterface->SetResource_colorTexPrev( context, selected->stillPrevious );
+    if( phase == 1 )
+        context->PSSetShaderResources( 13, 1, &selected->stillPrevious2 );
 
     // Do the final pass!
     ID3D11RenderTargetView *targets[2] = {dstRTV, selected ? selected->nextHistory : nullptr};
     context->OMSetRenderTargets(selected ? 2 : 1, targets, dsv);
     triangle->draw( context );
     context->OMSetRenderTargets(0, nullptr, nullptr);
+    if( still )
+        texturesInterface->SetResource_colorTexPrev( context, nullptr );
+    if( phase == 1 )
+    { ID3D11ShaderResourceView *none = nullptr; context->PSSetShaderResources( 13, 1, &none ); }
 }
 
 
