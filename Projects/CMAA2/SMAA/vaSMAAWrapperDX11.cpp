@@ -108,8 +108,17 @@ namespace VertexAsylum
         shared_ptr<vaTexture>       m_temporalVelocity              = nullptr;
         shared_ptr<vaTexture>       m_previousVelocity              = nullptr;
         shared_ptr<vaTexture>       m_presentedOutput               = nullptr;  // this frame's next history
-        int                         m_historyIndex                  = 0;
         bool                        m_temporalHistoryValid          = false;
+        // Still phase: the spatial frames t-1 and t-2 (a ring with m_feedbackCurrentSpatial), the count of replaced
+        // frames in a row, whether a velocity texture holds zero everywhere (the flags follow the Cross5 swap), and
+        // the previous frame's scene depth (the application's other depth buffer).
+        shared_ptr<vaTexture>       m_stillPreviousSpatial          = nullptr;
+        shared_ptr<vaTexture>       m_stillPrevious2Spatial         = nullptr;
+        bool                        m_stillPreviousSpatialValid     = false;
+        int                         m_stillReplacedRun              = 0;
+        bool                        m_temporalVelocityZero          = false;
+        bool                        m_previousVelocityZero          = false;
+        shared_ptr<vaTexture>       m_stillPreviousDepth            = nullptr;
         bool                        m_previousViewProjValid         = false;
         vaMatrix4x4                 m_previousViewProj              = vaMatrix4x4::Identity;
 
@@ -131,9 +140,11 @@ namespace VertexAsylum
                                                 const shared_ptr<vaTexture> & optionalDepth = nullptr, const vaCameraBase * optionalCamera = nullptr ) override;
         virtual void                    CleanupTemporaryResources( ) override;
         virtual void                    ResetTemporalHistory( ) override;
+        virtual void                    PrepareStillJitter( const vaCameraBase & camera ) override;
         virtual shared_ptr<vaTexture>   GetPresentedOutputOverride( ) const override { return m_presentedOutput; }
 
     private:
+        bool                            SameAsPreviousViewProj( const vaMatrix4x4 & viewProj ) const;
         bool                            UpdateResources( vaRenderDeviceContext & deviceContext, const shared_ptr<vaTexture> & inputColor );
         //void                            Reset( );
 
@@ -287,14 +298,51 @@ void vaSMAAWrapperDX11::CleanupTemporaryResources( )
     m_feedbackCurrentSpatial = nullptr;
     m_temporalVelocity = nullptr;
     m_previousVelocity = nullptr;
+    m_stillPreviousSpatial = nullptr;
+    m_stillPrevious2Spatial = nullptr;
     ResetTemporalHistory( );
+}
+
+// The view-projection without the still-phase jitter.
+static vaMatrix4x4 UnjitteredViewProj( const vaCameraBase & camera )
+{
+    vaCameraBase unjitteredCamera = camera;
+    vaVector2 zeroJitter( 0.0f, 0.0f );
+    unjitteredCamera.SetSubpixelOffset( zeroJitter );
+    unjitteredCamera.Tick( 0.0f, false );
+    return unjitteredCamera.GetViewMatrix( ) * unjitteredCamera.GetProjMatrix( );
+}
+
+// Element-wise comparison with the last drawn frame's unjittered view-projection (relative 1e-6).
+bool vaSMAAWrapperDX11::SameAsPreviousViewProj( const vaMatrix4x4 & viewProj ) const
+{
+    bool same = m_previousViewProjValid;
+    for( int r = 0; r < 4 && same; r++ )
+        for( int c = 0; c < 4 && same; c++ )
+            same = fabsf( viewProj.m[r][c] - m_previousViewProj.m[r][c] ) <= 1e-6f * (std::max)( 1.0f, fabsf( m_previousViewProj.m[r][c] ) );
+    return same;
+}
+
+// Still frames (jittered) start after two frames with the previous frame's camera.
+void vaSMAAWrapperDX11::PrepareStillJitter( const vaCameraBase & camera )
+{
+    if( !m_selectedTemporal )
+        return;
+    m_stillFrames = SameAsPreviousViewProj( UnjitteredViewProj( camera ) ) ? m_stillFrames + 1 : 0;
+    m_stillJitter = m_stillFrames >= 2;
 }
 
 void vaSMAAWrapperDX11::ResetTemporalHistory( )
 {
+    vaSMAAWrapper::ResetTemporalHistory( );
     m_presentedOutput = nullptr;
     m_temporalHistoryValid = false;
     m_previousViewProjValid = false;
+    m_stillPreviousSpatialValid = false;
+    m_stillReplacedRun = 0;
+    m_stillPreviousDepth = nullptr;
+    if( m_smaa != nullptr )
+        m_smaa->resetFrame( );
     if( !m_selectedTemporal )
     {
         m_temporalHistory[0] = nullptr;
@@ -302,6 +350,8 @@ void vaSMAAWrapperDX11::ResetTemporalHistory( )
         m_feedbackCurrentSpatial = nullptr;
         m_temporalVelocity = nullptr;
         m_previousVelocity = nullptr;
+        m_stillPreviousSpatial = nullptr;
+        m_stillPrevious2Spatial = nullptr;
     }
 }
 
@@ -359,10 +409,17 @@ bool vaSMAAWrapperDX11::UpdateResources( vaRenderDeviceContext & deviceContext, 
         m_temporalHistory[0] = colorTexture( );
         m_temporalHistory[1] = colorTexture( );
         m_feedbackCurrentSpatial = colorTexture( );
+        m_stillPreviousSpatial = colorTexture( );
+        m_stillPrevious2Spatial = colorTexture( );
         m_temporalVelocity = velocityTexture( );
         m_previousVelocity = velocityTexture( );
         m_temporalHistoryValid = false;
-        if( m_temporalHistory[0] == nullptr || m_temporalHistory[1] == nullptr || m_feedbackCurrentSpatial == nullptr || m_temporalVelocity == nullptr || m_previousVelocity == nullptr )
+        m_stillPreviousSpatialValid = false;
+        m_stillReplacedRun = 0;
+        m_temporalVelocityZero = false;
+        m_previousVelocityZero = false;
+        if( m_temporalHistory[0] == nullptr || m_temporalHistory[1] == nullptr || m_feedbackCurrentSpatial == nullptr || m_stillPreviousSpatial == nullptr || m_stillPrevious2Spatial == nullptr
+            || m_temporalVelocity == nullptr || m_previousVelocity == nullptr )
             return false;
     }
 
@@ -393,28 +450,46 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
     }
 
     // Selected route: camera velocity (current UV - previous UV) from the scene depth and the current and
-    // previous view-projection matrices.
+    // previous view-projection matrices. The camera carries the still-phase jitter; the previous matrix and the
+    // still test use the unjittered one.
+    bool cameraStill = false;
     if( m_selectedTemporal )
     {
         if( optionalDepth == nullptr || optionalCamera == nullptr || !m_generateCameraVelocityPS->IsCreated( ) )
             return vaDrawResultFlags::ShadersStillCompiling;
 
-        const vaMatrix4x4 viewProj = optionalCamera->GetViewMatrix( ) * optionalCamera->GetProjMatrix( );
-        m_reprojectionConstants.CurrentViewProjInv = viewProj.Inverse( );
-        m_reprojectionConstants.CurrentUnjitteredViewProj = viewProj;
-        m_reprojectionConstants.PreviousViewProj = m_previousViewProjValid? m_previousViewProj : viewProj;
-        m_reprojectionConstantsBuffer.Update( deviceContext, m_reprojectionConstants );
+        const vaMatrix4x4 viewProj = UnjitteredViewProj( *optionalCamera );
+        cameraStill = SameAsPreviousViewProj( viewProj );
+        if( cameraStill )
+        {
+            // With the previous frame's camera the velocity is zero everywhere: no pass, and the texture is
+            // cleared once (the edge pass and the next frame's Cross5 read it).
+            if( !m_temporalVelocityZero )
+            {
+                const float zero[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+                dx11Context->ClearRenderTargetView( m_temporalVelocity->SafeCast<vaTextureDX11*>( )->GetRTV( ), zero );
+                m_temporalVelocityZero = true;
+            }
+        }
+        else
+        {
+            m_reprojectionConstants.CurrentViewProjInv = (optionalCamera->GetViewMatrix( ) * optionalCamera->GetProjMatrix( )).Inverse( );
+            m_reprojectionConstants.CurrentUnjitteredViewProj = viewProj;
+            m_reprojectionConstants.PreviousViewProj = m_previousViewProjValid? m_previousViewProj : viewProj;
+            m_reprojectionConstantsBuffer.Update( deviceContext, m_reprojectionConstants );
 
-        deviceContext.SetRenderTarget( m_temporalVelocity, nullptr, true );
-        vaGraphicsItem velocityRenderItem;
-        deviceContext.FillFullscreenPassRenderItem( velocityRenderItem );
-        velocityRenderItem.ConstantBuffers[1] = m_reprojectionConstantsBuffer;
-        velocityRenderItem.ShaderResourceViews[6] = optionalDepth;
-        velocityRenderItem.PixelShader = m_generateCameraVelocityPS;
-        const vaDrawResultFlags velocityResult = deviceContext.ExecuteSingleItem( velocityRenderItem );
-        deviceContext.SetRenderTarget( nullptr, nullptr, false );
-        if( velocityResult != vaDrawResultFlags::None )
-            return velocityResult;
+            m_temporalVelocityZero = false;
+            deviceContext.SetRenderTarget( m_temporalVelocity, nullptr, true );
+            vaGraphicsItem velocityRenderItem;
+            deviceContext.FillFullscreenPassRenderItem( velocityRenderItem );
+            velocityRenderItem.ConstantBuffers[1] = m_reprojectionConstantsBuffer;
+            velocityRenderItem.ShaderResourceViews[6] = optionalDepth;
+            velocityRenderItem.PixelShader = m_generateCameraVelocityPS;
+            const vaDrawResultFlags velocityResult = deviceContext.ExecuteSingleItem( velocityRenderItem );
+            deviceContext.SetRenderTarget( nullptr, nullptr, false );
+            if( velocityResult != vaDrawResultFlags::None )
+                return velocityResult;
+        }
 
         m_previousViewProj = viewProj;
         m_previousViewProjValid = true;
@@ -429,28 +504,67 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
         //    copy and to the next history.
         // 2. resolveSelected(): the marked pixels of the next history mix in the previous history; the next
         //    history is this frame's output (GetPresentedOutputOverride).
+        // A still frame (m_stillJitter) runs go() with T2x's subsample indices. From the second one on it is a
+        // replaced frame: the neighborhood pass writes the output and the resolve does not run. The first two
+        // replaced frames of a run have no frame of the same jitter phase yet and test the depth instead.
+        const bool stillFrame = m_stillJitter;
+        const int stillVariant = (stillFrame && m_stillPreviousSpatialValid) ? (m_stillReplacedRun >= 2 ? 1 : 2) : 0;
+        const bool stillDepthUsable = m_stillPreviousDepth != nullptr && m_stillPreviousDepth != optionalDepth
+            && m_stillPreviousDepth->GetSizeX( ) == optionalDepth->GetSizeX( ) && m_stillPreviousDepth->GetSizeY( ) == optionalDepth->GetSizeY( );
+        // The previous frame of such a frame had the same camera, so it kept its depth and the application swapped.
+        assert( stillVariant != 2 || stillDepthUsable );
+        const bool replacedFrame = stillVariant == 1 || (stillVariant == 2 && stillDepthUsable);
+
         ID3D11ShaderResourceView * colorGammaSRV = (optionalInLuma == nullptr)? m_viewColorIgnoreSRGB0->SafeCast<vaTextureDX11*>( )->GetSRV( ) : optionalInLuma->SafeCast<vaTextureDX11*>( )->GetSRV( );
         SMAA::Input inputMode = (optionalInLuma == nullptr)? SMAA::INPUT_LUMA : SMAA::INPUT_LUMA_RAW;
-        const shared_ptr<vaTexture> & nextHistory = m_temporalHistory[m_historyIndex];
-        const shared_ptr<vaTexture> & previousHistory = m_temporalHistory[1 - m_historyIndex];
+        const shared_ptr<vaTexture> & nextHistory = m_temporalHistory[m_temporalFrameIndex];
+        const shared_ptr<vaTexture> & previousHistory = m_temporalHistory[1 - m_temporalFrameIndex];
         ID3D11RenderTargetView * nextHistoryRTV = nextHistory->SafeCast<vaTextureDX11*>( )->GetRTV( );
         ID3D11ShaderResourceView * velocitySRV = m_temporalVelocity->SafeCast<vaTextureDX11*>( )->GetSRV( );
         ID3D11DepthStencilView * dsv = m_texDepthStencil->SafeCast<vaTextureDX11*>( )->GetDSV( );
 
-        const SMAA::SelectedTemporalTargets selected = { nextHistoryRTV, m_temporalHistoryValid };
+        SMAA::SelectedTemporalTargets selected = { nextHistoryRTV, m_temporalHistoryValid };
+        if( replacedFrame )
+        {
+            selected.stillPrevious = m_stillPreviousSpatial->SafeCast<vaTextureDX11*>( )->GetSRV( );
+            selected.stillVariant = stillVariant;
+            if( stillVariant == 1 )
+                selected.stillPrevious2 = m_stillPrevious2Spatial->SafeCast<vaTextureDX11*>( )->GetSRV( );
+            else
+            {
+                selected.stillDepth = optionalDepth->SafeCast<vaTextureDX11*>( )->GetSRV( );
+                selected.stillPreviousDepth = m_stillPreviousDepth->SafeCast<vaTextureDX11*>( )->GetSRV( );
+            }
+        }
+        assert( m_smaa->getFrameIndex( ) == m_temporalFrameIndex );
         m_smaa->go( dx11Context, colorGammaSRV, m_viewColor0->SafeCast<vaTextureDX11*>( )->GetSRV( ), nullptr, velocitySRV,
-            m_feedbackCurrentSpatial->SafeCast<vaTextureDX11*>( )->GetRTV( ), dsv, inputMode, SMAA::MODE_SMAA_1X, 0, &selected );
+            m_feedbackCurrentSpatial->SafeCast<vaTextureDX11*>( )->GetRTV( ), dsv, inputMode, stillFrame? SMAA::MODE_SMAA_T2X : SMAA::MODE_SMAA_1X, 0, &selected );
 
-        // Without valid history the previous history is this frame's spatial colour (seed).
-        ID3D11ShaderResourceView * currentSpatialSRV = m_feedbackCurrentSpatial->SafeCast<vaTextureDX11*>( )->GetSRV( );
-        ID3D11ShaderResourceView * previousHistorySRV = m_temporalHistoryValid? previousHistory->SafeCast<vaTextureDX11*>( )->GetSRV( ) : currentSpatialSRV;
-        m_smaa->resolveSelected( dx11Context, currentSpatialSRV, previousHistorySRV, velocitySRV, nextHistoryRTV, dsv, !m_temporalHistoryValid,
-            m_previousVelocity->SafeCast<vaTextureDX11*>( )->GetSRV( ) );
+        if( !replacedFrame )
+        {
+            // Without valid history the previous history is this frame's spatial colour (seed).
+            ID3D11ShaderResourceView * currentSpatialSRV = m_feedbackCurrentSpatial->SafeCast<vaTextureDX11*>( )->GetSRV( );
+            ID3D11ShaderResourceView * previousHistorySRV = m_temporalHistoryValid? previousHistory->SafeCast<vaTextureDX11*>( )->GetSRV( ) : currentSpatialSRV;
+            m_smaa->resolveSelected( dx11Context, currentSpatialSRV, previousHistorySRV, velocitySRV, nextHistoryRTV, dsv, !m_temporalHistoryValid,
+                m_previousVelocity->SafeCast<vaTextureDX11*>( )->GetSRV( ) );
+        }
 
         std::swap( m_temporalVelocity, m_previousVelocity );
+        std::swap( m_temporalVelocityZero, m_previousVelocityZero );
         m_presentedOutput = nextHistory;
+        // This frame's spatial colour becomes the previous spatial frame, and that one the frame t-2.
+        std::swap( m_stillPreviousSpatial, m_stillPrevious2Spatial );
+        std::swap( m_feedbackCurrentSpatial, m_stillPreviousSpatial );
+        m_stillPreviousSpatialValid = true;
+        m_stillReplacedRun = replacedFrame? m_stillReplacedRun + 1 : 0;
+        // The next frame can be one of the first two replaced frames of a run only if this frame had the previous
+        // frame's camera. Then this frame's depth buffer is kept and the application renders into its other one.
+        m_stillPreviousDepth = (cameraStill && m_stillReplacedRun < 2)? optionalDepth : nullptr;
+        m_stillDepthSwapRequest = m_stillDepthSwapRequest || m_stillPreviousDepth != nullptr;
+        m_stillJitter = false;
         m_temporalHistoryValid = true;
-        m_historyIndex = 1 - m_historyIndex;
+        m_smaa->nextFrame( );
+        m_temporalFrameIndex = 1 - m_temporalFrameIndex;
     }
     else if( inputColor->GetArrayCount() == 1 )
     {
@@ -586,7 +700,10 @@ SMAATechniqueInterface* vaSMAAWrapperDX11::CreateTechnique( const char * _name, 
     // no depth, and the resolve runs on the marked pixels.
     if( name.substr( 0, 8 ) == "Selected" )
     {
-        const bool edge = name.find( "EdgePS" ) != string::npos, neighborhood = name == "SelectedNeighborhoodPS";
+        const bool edge = name.find( "EdgePS" ) != string::npos, neighborhood = name.find( "Neighborhood" ) != string::npos;
+        // The replaced still frames' second output keeps SMAA's packed velocity alpha, like the T2x pass they stand in for.
+        if( neighborhood && name != "SelectedNeighborhoodPS" )
+            shaderMacros.push_back( { "SMAA_REPROJECTION", "1" } );
         tech->VS->CreateShaderAndILFromFile( shaderFileName, vsVersion, edge? "DX10_SMAAEdgeDetectionVS" : (neighborhood? "DX10_SMAANeighborhoodBlendingVS" : "DX10_SMAAResolveVS"), inputElements, shaderMacros, true );
         tech->PS->CreateShaderFromFile( L"SMAA/SelectedTemporal.hlsl", "ps_5_0", name, shaderMacros, true );
         tech->DSS = edge? m_DisableDepthReplaceStencil : (neighborhood? m_DisableDepthNoStencil : m_DisableDepthUseStencil);

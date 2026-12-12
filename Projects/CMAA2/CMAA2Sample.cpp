@@ -937,6 +937,18 @@ vaDrawResultFlags CMAA2Sample::RenderTick()
     m_SMAA->SetAdaptiveSearch(improvedSMAA);
     m_SMAA->SetSelectedTemporal(improvedSMAA);
 
+    // Its still frames are drawn with SMAA T2x's paired projection jitter (zero while the camera moves).
+    vaCameraBase temporalCamera = *m_camera;
+    vaCameraBase* sceneCamera = m_camera.get();
+    if (improvedSMAA)
+    {
+        m_SMAA->PrepareStillJitter(*m_camera);
+        vaVector2 jitterOffset = m_SMAA->GetTemporalJitterOffset();
+        temporalCamera.SetSubpixelOffset(jitterOffset);
+        temporalCamera.Tick(0.0f, false);
+        sceneCamera = &temporalCamera;
+    }
+
     bool colorScratchContainsFinal = false;
 
     vaDrawResultFlags drawResults = vaDrawResultFlags::None;
@@ -1085,7 +1097,11 @@ vaDrawResultFlags CMAA2Sample::RenderTick()
     {
         m_SSGBuffer = nullptr;
 
-        drawResults |= DrawScene(*m_camera, *m_GBuffer, m_scratchPostProcessColor, colorScratchContainsFinal, mainViewport, 0.0f);
+        // The still phase keeps the previous frame's depth buffer for its depth test: draw into the other one.
+        if (m_SMAA->TakeStillDepthSwapRequest())
+            m_GBuffer->SwapDepthBuffer();
+
+        drawResults |= DrawScene(*sceneCamera, *m_GBuffer, m_scratchPostProcessColor, colorScratchContainsFinal, mainViewport, 0.0f);
     }
 
     {

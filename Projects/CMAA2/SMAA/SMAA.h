@@ -113,6 +113,12 @@ class SMAA {
         struct SelectedTemporalTargets {
             ID3D11RenderTargetView *nextHistory;    // Second neighborhood output.
             bool previousValid;                     // Previous raw edges belong to valid history.
+            // Replaced still frame (drawn with the paired T2x jitter): the second neighborhood output is this frame
+            // blended with the previous spatial frame where the pixel did not change. Null and 0 on other frames.
+            ID3D11ShaderResourceView *stillPrevious = nullptr;  // The previous spatial frame.
+            int stillVariant = 0;                               // 1: same-phase colour check; 2: depth test (first two replaced frames of a run).
+            ID3D11ShaderResourceView *stillPrevious2 = nullptr; // Variant 1: the spatial frame t-2.
+            ID3D11ShaderResourceView *stillDepth = nullptr, *stillPreviousDepth = nullptr; // Variant 2: scene depth of frames t and t-1.
         };
 
         /**
@@ -243,6 +249,7 @@ class SMAA {
          * Increases the subpixel counter.
          */
         void nextFrame();
+        void resetFrame() { frameIndex = 0; }
         int getFrameIndex() const { return frameIndex; }
 
         /**
@@ -330,6 +337,7 @@ class SMAA {
         SMAATechniqueInterface *        separateTechnique;
         SMAATechniqueInterface *        selectedEdgeTechniques[4];  // [input]
         SMAATechniqueInterface *        selectedNeighborhoodTechnique, *selectedSeedResolveTechnique, *selectedCross5ResolveTechnique;
+        SMAATechniqueInterface *        selectedNeighborhoodStillTechniques[2]; // replaced still frames: [stillVariant - 1]
 
         SMAATechniqueInterface * msaaOrderRenderTechnique;
         SMAATechniqueInterface * msaaOrderLoadTechnique  ;
