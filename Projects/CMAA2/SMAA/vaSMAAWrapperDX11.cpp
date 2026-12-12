@@ -632,8 +632,9 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
                 m_stillPreviousSpatialValid = true;
                 m_stillReplacedRun = stillReplaceFrame ? m_stillReplacedRun + 1 : 0;
             }
-            // The next frame can be a replaced frame only if this one had the previous frame's camera.
-            m_stillPreviousDepthFresh = stillDepthRescue && m_lastFrameVelocitySkipped;
+            // The next frame can be a replaced frame only if this one had the previous frame's camera. Mode 1 needs the depth
+            // only before the first two replaced frames of a run, so it skips the copy once two frames have been replaced.
+            m_stillPreviousDepthFresh = stillDepthRescue && m_lastFrameVelocitySkipped && (m_stillDepthRescue == 2 || m_stillReplacedRun < 2);
             if( m_stillPreviousDepthFresh )
                 dx11Context->CopyResource( m_stillPreviousDepth->SafeCast<vaTextureDX11*>( )->GetResource( ), optionalDepth->SafeCast<vaTextureDX11*>( )->GetResource( ) );
             m_lastFrameStillDepth = stillDepth;
