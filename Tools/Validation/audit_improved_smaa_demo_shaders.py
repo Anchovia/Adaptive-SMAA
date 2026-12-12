@@ -9,6 +9,9 @@ SMAA_RT_METRICS, SMAA_ADAPTIVE_SEARCH for the new items) and compares the DXBC w
      except SelectedNeighborhoodPS; the baseline compiles it without (which changes no entry point of the
      moving route) and adds SMAA_REPROJECTION=1 for the two still-phase passes, as 1227773 does.
   3. The camera-velocity shader (no macros) against 1227773.
+  4. T2x-R (SMAA built with SMAA_REPROJECTION=1): every SMAA entry point with the original search against
+     ee0020d and with the Adaptive search against 1227773, both with the same macros.
+  5. Improved temporal on SMAA (no Adaptive): the selected route and the still-phase passes against 1227773.
 
 usage: python audit_improved_smaa_demo_shaders.py --repo <repo root> --worktree <worktree> --out <json>
 """
@@ -89,9 +92,17 @@ def main():
                 check('new items', REFERENCE, minimal, file, entry, profile, app_macros(preset, True), ref)
             for file, entry, profile in STILL:
                 check('still phase', REFERENCE, minimal, file, entry, profile, app_macros(preset, True, reprojection=True), app_macros(preset, True, reprojection=True))
+            for file, entry, profile in CORE:
+                check('t2x-r original', 'ee0020d', original, file, entry, profile, app_macros(preset, False, reprojection=True), app_macros(preset, False, reprojection=True))
+                check('t2x-r adaptive', REFERENCE, minimal, file, entry, profile, app_macros(preset, True, reprojection=True), app_macros(preset, True, reprojection=True))
+            for file, entry, profile in SELECTED:
+                ref = app_macros(preset, False, reprojection=entry != 'SelectedNeighborhoodPS')
+                check('improved on SMAA', REFERENCE, minimal, file, entry, profile, app_macros(preset, False), ref)
+            for file, entry, profile in STILL:
+                check('improved on SMAA', REFERENCE, minimal, file, entry, profile, app_macros(preset, False, reprojection=True), app_macros(preset, False, reprojection=True))
         check('velocity', REFERENCE, minimal, W, 'DX10_SMAAGenerateCameraVelocityPS', 'ps_5_0', [], [])
     summary = {'fxc': str(FXC), 'all_same': ok, 'compared': len(rows), 'same': sum(r['same'] for r in rows),
-               'by_group': {g: [sum(r['same'] for r in rows if r['group'] == g), sum(r['group'] == g for r in rows)] for g in ('original', 'new items', 'still phase', 'velocity')},
+               'by_group': {g: [sum(r['same'] for r in rows if r['group'] == g), sum(r['group'] == g for r in rows)] for g in ('original', 'new items', 'still phase', 'velocity', 't2x-r original', 't2x-r adaptive', 'improved on SMAA')},
                'rows': rows}
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(summary, indent=1) + '\n', encoding='utf-8')
