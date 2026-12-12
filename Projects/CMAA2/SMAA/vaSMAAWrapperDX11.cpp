@@ -107,6 +107,8 @@ namespace VertexAsylum
         shared_ptr<vaTexture>       m_previousDepth;                // history rejection (b): the previous frame's raw depth
         shared_ptr<vaTexture>       m_previousVelocity;             // history rejection (c'): the previous frame's velocity (ping-pong with m_temporalVelocity)
         shared_ptr<vaTexture>       m_stillPreviousSpatial;         // still-phase T2x stage: the previous frame's spatial colour (ping-pong with m_feedbackCurrentSpatial)
+        shared_ptr<vaTexture>       m_stillPrevious2Spatial;        // same-phase colour check: the spatial colour of frame t-2 (three-texture ring)
+        int                         m_stillReplacedRun              = 0;        // consecutive replaced frames up to the last one
         shared_ptr<vaTexture>       m_stillStabilized;              // still-phase T2x stage: two-frame blend, input of the selected resolve
         bool                        m_stillPreviousSpatialValid      = false;
         // Still-phase replacement: the velocity ping-pong texture holds zero everywhere (cleared and not
@@ -300,6 +302,7 @@ void vaSMAAWrapperDX11::CleanupTemporaryResources( )
     m_previousDepth = nullptr;
     m_previousVelocity = nullptr;
     m_stillPreviousSpatial = nullptr;
+    m_stillPrevious2Spatial = nullptr;
     m_stillStabilized = nullptr;
     m_temporalVelocityZero = false;
     m_previousVelocityZero = false;
@@ -341,6 +344,7 @@ void vaSMAAWrapperDX11::ResetTemporalHistory( )
     m_temporalHistoryValid = false;
     m_previousViewProjValid = false;
     m_stillPreviousSpatialValid = false;
+    m_stillReplacedRun = 0;
     if( m_smaa != nullptr )
         m_smaa->resetFrame( );
 
@@ -350,6 +354,7 @@ void vaSMAAWrapperDX11::ResetTemporalHistory( )
         m_temporalHistory[1] = nullptr;
         m_feedbackCurrentSpatial = nullptr;
         m_stillPreviousSpatial = nullptr;
+        m_stillPrevious2Spatial = nullptr;
         m_stillStabilized = nullptr;
     }
 }
@@ -593,16 +598,28 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
             // Still-phase replacement: the neighborhood pass writes the two-frame blend (it needs the
             // previous spatial frame), and the separate blend and the selected resolve are skipped.
             const bool stillReplaceFrame = stillStageFrame && m_stillReplace && m_stillPreviousSpatialValid;
+            // Same-phase colour check: k is this frame's place in the run of replaced frames (1 = first).
+            // Frame t-2 shares the jitter phase from k = 3; the previous frame's flag is a real check from k = 4.
+            int stillPhaseVariant = 0;
+            if( stillReplaceFrame && m_stillPhaseColor != 0 )
+            {
+                const int k = m_stillReplacedRun + 1;
+                const bool checked = k >= 3, warm = m_stillPhaseColor == 2 && k < 4;
+                stillPhaseVariant = (checked ? 1 : 2) + (warm ? 2 : 0);
+            }
             bool stillBlendSkipped = false;
+            const bool stillPhaseRing = stillStage && m_stillReplace && m_stillPhaseColor != 0;
             if( stillStage )
             {
-                for( shared_ptr<vaTexture> * texture : { &m_stillPreviousSpatial, &m_stillStabilized } )
-                    if( *texture == nullptr || (*texture)->GetSizeX( ) != inputColor->GetSizeX( ) || (*texture)->GetSizeY( ) != inputColor->GetSizeY( ) )
+                for( shared_ptr<vaTexture> * texture : { &m_stillPreviousSpatial, &m_stillStabilized, &m_stillPrevious2Spatial } )
+                    if( (texture != &m_stillPrevious2Spatial || stillPhaseRing) &&
+                        (*texture == nullptr || (*texture)->GetSizeX( ) != inputColor->GetSizeX( ) || (*texture)->GetSizeY( ) != inputColor->GetSizeY( )) )
                     {
                         *texture = vaTexture::Create2D( inputColor->GetRenderDevice(), inputColor->GetResourceFormat(), inputColor->GetSizeX(), inputColor->GetSizeY(), 1, 1, 1,
                             vaResourceBindSupportFlags::RenderTarget | vaResourceBindSupportFlags::ShaderResource, vaResourceAccessFlags::Default, inputColor->GetSRVFormat(),
                             inputColor->GetRTVFormat(), vaResourceFormat::Unknown, vaResourceFormat::Unknown, vaTextureFlags::None, inputColor->GetContentsType() );
                         m_stillPreviousSpatialValid = false;
+                        m_stillReplacedRun = 0;
                     }
             }
             assert( m_temporalHistory[0] != nullptr && m_temporalHistory[1] != nullptr );
@@ -626,7 +643,8 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
                 vaScopeTimer spatialTimer("SF_Spatial", &deviceContext);
                 const SMAA::SelectedTemporalTargets selected = { nextHistoryRTV, m_temporalHistoryValid, m_velocityInEdgePass ? m_temporalVelocity->SafeCast<vaTextureDX11*>( )->GetRTV( ) : nullptr,
                     historyFilter == SelectedHistoryFilter::VelocityWeight,
-                    stillReplaceFrame ? m_stillPreviousSpatial->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr };
+                    stillReplaceFrame ? m_stillPreviousSpatial->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr, stillPhaseVariant,
+                    (stillPhaseVariant == 1 || stillPhaseVariant == 3) ? m_stillPrevious2Spatial->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr };
                 if( m_velocityInEdgePass )
                     m_reprojectionConstantsBuffer.GetBuffer()->SafeCast<vaConstantBufferDX11*>()->SetToAPISlot( deviceContext, 1 );
                 m_smaa->go( dx11Context, colorGammaSRV, spatialColorSRV, m_velocityInEdgePass ? optionalDepth->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr, velocitySRV, currentSpatialRTV, depthDSV, inputMode,
@@ -685,14 +703,19 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
             // frame, and the paired jitter of the next frame follows the still-frame count.
             if( stillStage )
             {
+                // Same-phase colour check: a three-texture ring (t-1 becomes t-2) instead of the ping-pong.
+                if( stillPhaseRing )
+                    std::swap( m_stillPreviousSpatial, m_stillPrevious2Spatial );
                 std::swap( m_feedbackCurrentSpatial, m_stillPreviousSpatial );
                 m_stillPreviousSpatialValid = true;
+                m_stillReplacedRun = stillReplaceFrame ? m_stillReplacedRun + 1 : 0;
                 // The immediate decision sets the jitter again before the next frame is drawn.
                 m_stillJitter = !m_stillImmediate && m_stillFrames >= (std::max)( 1, m_stillFramesToJitter );
                 m_stillPrepared = false;
             }
             m_lastFrameStillStage = stillStageFrame;
             m_lastFrameStillReplaced = stillReplaceFrame;
+            m_lastFrameStillPhaseVariant = stillPhaseVariant;
             m_lastFrameStillBlendSkipped = stillBlendSkipped;
             m_temporalHistoryValid = true;
             m_smaa->nextFrame( );

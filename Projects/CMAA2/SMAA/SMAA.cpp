@@ -258,6 +258,9 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     selectedStillT2XStageTechnique=techniqueManagerInterface->CreateTechnique("SelectedStillT2XStagePS",defines);
     selectedStillT2XStageClampTechnique=techniqueManagerInterface->CreateTechnique("SelectedStillT2XStageClampPS",defines);
     selectedNeighborhoodStillT2XTechnique=techniqueManagerInterface->CreateTechnique("SelectedNeighborhoodStillT2XPS",defines);
+    static const char *stillPhase[4]={"SelectedNeighborhoodStillPhasePS","SelectedNeighborhoodStillPhaseUncheckedPS",
+        "SelectedNeighborhoodStillPhaseWarmPS","SelectedNeighborhoodStillPhaseWarmUncheckedPS"};
+    for(int i=0;i<4;++i)selectedNeighborhoodStillPhaseTechniques[i]=techniqueManagerInterface->CreateTechnique(stillPhase[i],defines);
     resolveTechnique = techniqueManagerInterface->CreateTechnique("Resolve", defines);
     separateTechnique = techniqueManagerInterface->CreateTechnique("Separate", defines);
 
@@ -728,9 +731,13 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
     // Setup the technique (once again):
     // V(neighborhoodBlendingTechnique->GetPassByIndex(0)->Apply(0));
     const bool stillT2X = selected && selected->stillPrevious;
-    (stillT2X ? selectedNeighborhoodStillT2XTechnique : selected ? (selected->velocityAlpha ? selectedNeighborhoodVelocityAlphaTechnique : selectedNeighborhoodTechnique) : neighborhoodBlendingTechnique)->ApplyStates( context );
+    const int stillPhase = stillT2X ? selected->stillPhaseVariant : 0;
+    assert( stillPhase >= 0 && stillPhase <= 4 && ((stillPhase == 1 || stillPhase == 3) == (stillT2X && selected->stillPrevious2 != nullptr)) );
+    (stillPhase ? selectedNeighborhoodStillPhaseTechniques[stillPhase - 1] : stillT2X ? selectedNeighborhoodStillT2XTechnique : selected ? (selected->velocityAlpha ? selectedNeighborhoodVelocityAlphaTechnique : selectedNeighborhoodTechnique) : neighborhoodBlendingTechnique)->ApplyStates( context );
     if( stillT2X )
         texturesInterface->SetResource_colorTexPrev( context, selected->stillPrevious );
+    if( stillPhase == 1 || stillPhase == 3 )
+        context->PSSetShaderResources( 13, 1, &selected->stillPrevious2 );
 
     // Do the final pass!
     ID3D11RenderTargetView *targets[2] = {dstRTV, selected ? selected->nextHistory : nullptr};
@@ -739,6 +746,8 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
     context->OMSetRenderTargets(0, nullptr, nullptr);
     if( stillT2X )
         texturesInterface->SetResource_colorTexPrev( context, nullptr );
+    if( stillPhase == 1 || stillPhase == 3 )
+    { ID3D11ShaderResourceView *none = nullptr; context->PSSetShaderResources( 13, 1, &none ); }
 }
 
 

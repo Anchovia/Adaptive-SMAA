@@ -95,6 +95,12 @@ namespace VertexAsylum
         bool                        m_stillReplace                  = false;
         bool                        m_lastFrameStillReplaced        = false;    // the last drawn frame used the fused blend
         bool                        m_lastFrameVelocitySkipped      = false;    // the last drawn frame skipped the velocity pass
+        // Same-phase colour check on replaced frames (0 off, 1 Strict, 2 Warm): a pixel blends only where this
+        // frame matches frame t-2 and the previous frame matched frame t-3 (both of the same jitter phase).
+        // The first three replaced frames of a run cannot check both; Strict does not blend there, Warm
+        // blends as the replacement without the check.
+        int                         m_stillPhaseColor               = 0;
+        int                         m_lastFrameStillPhaseVariant    = 0;        // the shader variant of the last drawn frame (0 = none)
         vaVector2                   m_lastTemporalProjectionOffset  = vaVector2(0,0);
 
         //bool                        m_debugShowEdges;
@@ -168,6 +174,9 @@ namespace VertexAsylum
         bool GetStillT2XReplace() const {return m_stillReplace;}
         bool LastFrameStillReplaced() const {return m_lastFrameStillReplaced;}
         bool LastFrameVelocitySkipped() const {return m_lastFrameVelocitySkipped;}
+        void SetStillT2XPhaseColor(int mode) {if(m_stillPhaseColor!=mode){m_stillPhaseColor=mode;ResetTemporalHistory();}}
+        int GetStillT2XPhaseColor() const {return m_stillPhaseColor;}
+        int LastFrameStillPhaseVariant() const {return m_lastFrameStillPhaseVariant;}
         // Immediate decision (see m_stillImmediate); a no-op otherwise.
         virtual void                PrepareStillJitter( const vaCameraBase & ) { }
         // frame 0/S0 uses SMAA jitter (+0.25, -0.25), while frame 1/S1 uses
