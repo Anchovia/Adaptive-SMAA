@@ -115,6 +115,7 @@ class SMAA {
             bool previousValid;                     // Previous raw edges belong to valid history.
             ID3D11RenderTargetView *velocity;       // Case 19: the edge pass stores the camera velocity here (retained pixels only); depthSRV must be set. Null otherwise.
             bool velocityAlpha;                     // History rejection (c): neighborhood blending packs the velocity magnitude into alpha.
+            ID3D11ShaderResourceView *stillPrevious = nullptr; // Still-phase replacement: the previous spatial frame; the second output becomes the two-frame blend.
         };
 
         /**
@@ -345,6 +346,7 @@ class SMAA {
         SMAATechniqueInterface *selectedNeighborhoodVelocityAlphaTechnique, *selectedFilterResolveTechniques[7]; // history rejection (a)(b)(c)(c')(c' Keep, Cross5, Footprint12)
         SMAATechniqueInterface *selectedStillT2XStageTechnique; // still-phase T2x stage
         SMAATechniqueInterface *selectedStillT2XStageClampTechnique; // the same with the 3x3 clamp of the previous colour
+        SMAATechniqueInterface *selectedNeighborhoodStillT2XTechnique; // still-phase replacement: neighborhood blending + two-frame blend
         SMAATechniqueInterface *        resolveTechnique;
         SMAATechniqueInterface *        separateTechnique;
 

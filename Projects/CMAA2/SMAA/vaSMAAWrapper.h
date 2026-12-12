@@ -88,6 +88,13 @@ namespace VertexAsylum
         bool                        m_stillImmediate                = false;
         bool                        m_stillPrepared                 = false;    // PrepareStillJitter() ran for this frame
         bool                        m_stillDecisionMismatch         = false;    // the last Draw() disagreed with the decision
+        // Still-phase replacement (needs the immediate decision): frames whose camera equals the previous
+        // frame's skip the camera velocity pass (the velocity texture is cleared to zero once instead), and
+        // still-stage frames write the two-frame blend from the neighborhood pass and skip both the
+        // separate blend pass and the selected resolve.
+        bool                        m_stillReplace                  = false;
+        bool                        m_lastFrameStillReplaced        = false;    // the last drawn frame used the fused blend
+        bool                        m_lastFrameVelocitySkipped      = false;    // the last drawn frame skipped the velocity pass
         vaVector2                   m_lastTemporalProjectionOffset  = vaVector2(0,0);
 
         //bool                        m_debugShowEdges;
@@ -157,6 +164,10 @@ namespace VertexAsylum
         void SetStillT2XImmediate(bool enabled) {if(m_stillImmediate!=enabled){m_stillImmediate=enabled;ResetTemporalHistory();}}
         bool GetStillT2XImmediate() const {return m_stillImmediate;}
         bool LastFrameStillDecisionMismatch() const {return m_stillDecisionMismatch;}
+        void SetStillT2XReplace(bool enabled) {if(m_stillReplace!=enabled){m_stillReplace=enabled;ResetTemporalHistory();}}
+        bool GetStillT2XReplace() const {return m_stillReplace;}
+        bool LastFrameStillReplaced() const {return m_lastFrameStillReplaced;}
+        bool LastFrameVelocitySkipped() const {return m_lastFrameVelocitySkipped;}
         // Immediate decision (see m_stillImmediate); a no-op otherwise.
         virtual void                PrepareStillJitter( const vaCameraBase & ) { }
         // frame 0/S0 uses SMAA jitter (+0.25, -0.25), while frame 1/S1 uses

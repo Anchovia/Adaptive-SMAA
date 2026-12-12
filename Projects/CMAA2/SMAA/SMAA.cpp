@@ -257,6 +257,7 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     for(int i=0;i<7;++i)selectedFilterResolveTechniques[i]=techniqueManagerInterface->CreateTechnique(filterResolves[i],defines);
     selectedStillT2XStageTechnique=techniqueManagerInterface->CreateTechnique("SelectedStillT2XStagePS",defines);
     selectedStillT2XStageClampTechnique=techniqueManagerInterface->CreateTechnique("SelectedStillT2XStageClampPS",defines);
+    selectedNeighborhoodStillT2XTechnique=techniqueManagerInterface->CreateTechnique("SelectedNeighborhoodStillT2XPS",defines);
     resolveTechnique = techniqueManagerInterface->CreateTechnique("Resolve", defines);
     separateTechnique = techniqueManagerInterface->CreateTechnique("Separate", defines);
 
@@ -726,13 +727,18 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
 
     // Setup the technique (once again):
     // V(neighborhoodBlendingTechnique->GetPassByIndex(0)->Apply(0));
-    (selected ? (selected->velocityAlpha ? selectedNeighborhoodVelocityAlphaTechnique : selectedNeighborhoodTechnique) : neighborhoodBlendingTechnique)->ApplyStates( context );
+    const bool stillT2X = selected && selected->stillPrevious;
+    (stillT2X ? selectedNeighborhoodStillT2XTechnique : selected ? (selected->velocityAlpha ? selectedNeighborhoodVelocityAlphaTechnique : selectedNeighborhoodTechnique) : neighborhoodBlendingTechnique)->ApplyStates( context );
+    if( stillT2X )
+        texturesInterface->SetResource_colorTexPrev( context, selected->stillPrevious );
 
     // Do the final pass!
     ID3D11RenderTargetView *targets[2] = {dstRTV, selected ? selected->nextHistory : nullptr};
     context->OMSetRenderTargets(selected ? 2 : 1, targets, dsv);
     triangle->draw( context );
     context->OMSetRenderTargets(0, nullptr, nullptr);
+    if( stillT2X )
+        texturesInterface->SetResource_colorTexPrev( context, nullptr );
 }
 
 

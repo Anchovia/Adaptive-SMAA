@@ -58,6 +58,18 @@ void SelectedNeighborhoodPS(float4 p : SV_POSITION, float2 uv : TEXCOORD0, float
     history = spatial;
 }
 
+// Still-phase replacement (experiment/still-t2x-replace). On a still-stage frame the camera equals the
+// previous frame's, so the camera velocity is zero and the native resolve weight is 0.5. This pass then
+// also writes the two-frame blend of this frame's spatial colour and the previous frame's (same pixel)
+// as the next history, and neither the separate blend pass nor the selected resolve runs.
+// Compiled without SMAA_REPROJECTION like SelectedNeighborhoodPS, so the spatial output is the same.
+void SelectedNeighborhoodStillT2XPS(float4 p : SV_POSITION, float2 uv : TEXCOORD0, float4 offset : TEXCOORD1,
+                                    out float4 spatial : SV_TARGET0, out float4 history : SV_TARGET1) {
+    spatial = DX10_SMAANeighborhoodBlendingPS(p, uv, offset);
+    float4 previous = colorTexPrev.Load(int3(int2(p.xy), 0));
+    history = float4(lerp(spatial.rgb, previous.rgb, 0.5), spatial.a);
+}
+
 float3 SelectedHistoryRGB(float2 uv) {
     float2 historyUV = uv - velocityTex.SampleLevel(PointSampler, uv, 0).rg;
     return SampleHistoryCatmullRom5Tap(colorTexPrev, LinearSampler, historyUV, SMAA_RT_METRICS.zw);
