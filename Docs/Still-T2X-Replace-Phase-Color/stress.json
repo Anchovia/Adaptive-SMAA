@@ -1,5 +1,5 @@
 {
- "capture": "C:\\SMAA38\\po\\capture\\object-motion\\20261212_183908",
+ "capture": "C:\\SMAA38\\go\\capture\\object-motion\\20261212_200920",
  "rois": {
   "occluder_path": [
    576,
@@ -15,6 +15,10 @@
   ]
  },
  "stage_equal_final_frames": {
+  "guard": [
+   0,
+   1
+  ],
   "now2": [
    0,
    1
@@ -120,6 +124,51 @@
      0,
      0,
      0
+    ]
+   }
+  },
+  "guard": {
+   "psnr_f6_239": 45.30610270700413,
+   "roi_reference_mae": {
+    "occluder_path": 0.48452235287071294,
+    "rotor": 0.5917580576024504
+   },
+   "roi_adjacent_mae": {
+    "occluder_path": 0.9066093885618397,
+    "rotor": 4.078523292500749
+   },
+   "roi_ghost_pixels_mean": {
+    "occluder_path": 187.4188034188034,
+    "rotor": 203.25641025641025
+   },
+   "roi_ghost_pixels_f0_11": {
+    "occluder_path": [
+     0,
+     0,
+     65,
+     203,
+     120,
+     103,
+     95,
+     96,
+     122,
+     264,
+     133,
+     413
+    ],
+    "rotor": [
+     0,
+     0,
+     431,
+     468,
+     195,
+     188,
+     259,
+     234,
+     235,
+     213,
+     238,
+     195
     ]
    }
   },
