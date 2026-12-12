@@ -6,6 +6,9 @@
 // immediate decision after 2 still frames (Now2: paired jitter and a full-screen two-frame blend before
 // the edge resolve), and Swap: the same jitter, but still frames skip the camera velocity pass and stage
 // frames write the two-frame blend from the neighborhood pass instead of the blend pass and the resolve.
+// experiment/still-t2x-replace-phase-color adds SwapPhase and SwapPhaseWarm: Swap with the same-phase colour
+// check (a pixel blends only where frames t and t-2, and t-1 and t-3, match). Strict does not blend on the
+// first three replaced frames of a run, Warm blends there without the check.
 //   Capture:   RGB PNG for every frame of every mode (no diagnostics). On the procedural stress
 //              scene (thin-lines/object-motion/combined, from 487f5c9) a supersample reference is captured too.
 //   Smoke/Benchmark: GPU timing of the temporal modes, PNG/query/readback/pass timers Off.
@@ -16,7 +19,7 @@ public:
 private:
     using Route=vaSMAAWrapper::TemporalRoute;
     using Filter=vaSMAAWrapper::SelectedHistoryFilter;
-    struct Mode {const char *name; Route route; Filter filter=Filter::None; bool spatial=false; bool adaptive=false; int stillFrames=0; bool reference=false; bool motionGuard=false; bool clamp=false; bool immediate=false; bool replace=false;};
+    struct Mode {const char *name; Route route; Filter filter=Filter::None; bool spatial=false; bool adaptive=false; int stillFrames=0; bool reference=false; bool motionGuard=false; bool clamp=false; bool immediate=false; bool replace=false; int phase=0;};
     std::vector<Mode> m_modes;
     Phase m_phase;
     Stress m_stress;
@@ -33,7 +36,7 @@ private:
         const auto c=Current();auto s=m_parent.GetSMAA();
         s->CleanupTemporaryResources();
         m_parent.Settings().CurrentAAOption=c.reference?CMAA2Sample::AAType::SuperSampleReference:c.spatial?CMAA2Sample::AAType::SMAA:CMAA2Sample::AAType::SMAA_T2x_Reprojected;
-        s->SetSelectedHistoryFilter(c.filter);s->SetAdaptiveSearch(c.adaptive);s->SetStillT2XStage(c.stillFrames);s->SetStillT2XMotionGuard(c.motionGuard);s->SetStillT2XNeighborhoodClamp(c.clamp);s->SetStillT2XImmediate(c.immediate);s->SetStillT2XReplace(c.replace);
+        s->SetSelectedHistoryFilter(c.filter);s->SetAdaptiveSearch(c.adaptive);s->SetStillT2XStage(c.stillFrames);s->SetStillT2XMotionGuard(c.motionGuard);s->SetStillT2XNeighborhoodClamp(c.clamp);s->SetStillT2XImmediate(c.immediate);s->SetStillT2XReplace(c.replace);s->SetStillT2XPhaseColor(c.phase);
         if(!c.spatial&&!c.reference)s->ApplyTemporalRoute(c.route);
         s->ResetTemporalHistory();m_frame=Capturing()?-60:-300;
         m_samples.clear();m_rendered=false;m_lastProgress=m_lastTick=m_parent.GetApplication().GetTimeFromStart();
@@ -77,7 +80,9 @@ public:
             std::string("A-")+sel+"+HistoryVelocityPingPongCross5+StillT2X1GuardClamp",
             std::string("A-")+sel+"+HistoryVelocityPingPongCross5+StillT2X1Now",
             std::string("A-")+sel+"+HistoryVelocityPingPongCross5+StillT2X2Now",
-            std::string("A-")+sel+"+HistoryVelocityPingPongCross5+StillT2X2Swap"};
+            std::string("A-")+sel+"+HistoryVelocityPingPongCross5+StillT2X2Swap",
+            std::string("A-")+sel+"+HistoryVelocityPingPongCross5+StillT2X2SwapPhase",
+            std::string("A-")+sel+"+HistoryVelocityPingPongCross5+StillT2X2SwapPhaseWarm"};
         // SMAA 1X and the Original selected-route modes are in the c28 capture of the base branch; this
         // branch captures and times native case 4 and the final combination (both bridge to c28) and the
         // still-stage variants (wait 1 or 4 still frames; wait 1 with the motion guard, and also with the
@@ -90,6 +95,8 @@ public:
         m_modes.push_back({names[3].c_str(),Route::Selected,Filter::VelocityPingPongCross5,false,true});
         m_modes.push_back({names[9].c_str(),Route::Selected,Filter::VelocityPingPongCross5,false,true,2,false,false,false,true});
         m_modes.push_back({names[10].c_str(),Route::Selected,Filter::VelocityPingPongCross5,false,true,2,false,false,false,true,true});
+        m_modes.push_back({names[11].c_str(),Route::Selected,Filter::VelocityPingPongCross5,false,true,2,false,false,false,true,true,1});
+        m_modes.push_back({names[12].c_str(),Route::Selected,Filter::VelocityPingPongCross5,false,true,2,false,false,false,true,true,2});
         m_sceneName=StressScene()?CMAA2Sample::GetSMAATemporalStressScenarioName(stress):(minecraft?"minecraft":"bistro");
         // 2x resolution, 3x3 grid, 8x MSAA, no history: a spatial reference proxy, not temporal ground truth.
         if(StressScene())m_modes.push_back({"SS-Reference",Route::NativeT2XR,Filter::None,false,false,0,true});
@@ -106,7 +113,7 @@ public:
             auto& app=const_cast<vaApplicationBase&>(m_parent.GetApplication());app.SetVsync(false);app.SetFramerateLimit(0);
             tool.ReportStart();
             tool.ReportAddRowValues({"presentation_timeline","240","60","120","60","60fps","2.0"});
-            tool.ReportAddText("Still-phase replacement harness: native case4, Adaptive (Ultra 1% tiers, RGBA8 edge target) + selected route + (c') Cross5, the still-phase T2x stage with the immediate decision after 2 still frames (Now2), and Swap (Now2 jitter; still frames skip the velocity pass, stage frames blend in the neighborhood pass and skip the blend pass and the selected resolve).\r\n");
+            tool.ReportAddText("Still-phase replacement harness: native case4, Adaptive (Ultra 1% tiers, RGBA8 edge target) + selected route + (c') Cross5, the still-phase T2x stage with the immediate decision after 2 still frames (Now2), Swap (Now2 jitter; still frames skip the velocity pass, stage frames blend in the neighborhood pass and skip the blend pass and the selected resolve), and SwapPhase/SwapPhaseWarm (Swap with the same-phase colour check, t vs t-2 and t-1 vs t-3, tolerance 1.5/255 sRGB; Strict does not blend on the first three replaced frames, Warm blends there unchecked).\r\n");
             if(StressScene())tool.ReportAddText("Scene: SMAA Temporal Stress Test, scenario "+m_sceneName+"\r\nUltra; fixed60; procedural state at time frame/60 s (ca89855 timeline); camera fixed unless the scenario moves it; native paired pattern On; camera/depth reprojection only, object motion vectors not connected. SS-Reference: 2x resolution, 3x3 grid, 8x MSAA, no history.\r\n");
             else tool.ReportAddText(std::string("Scene: ")+(m_minecraft?"minecraft":"bistro")+"\r\nUltra; fixed60; still60/move120/still60 from play time 2.0; native paired pattern On; case17 pattern Off; camera/depth reprojection only.\r\n");
             static const char *phases[]={"Capture: RGB PNG every frame; production shaders only; no diagnostics.\r\n",
@@ -157,7 +164,7 @@ public:
     void OnRender(AutoBenchTool&) override {}
     void OnRenderComparePoint(AutoBenchTool& tool,vaImageCompareTool&,vaRenderDeviceContext& ctx,const shared_ptr<vaTexture>& color,shared_ptr<vaPostProcess>&) override {
         if(m_done)return;m_rendered=true;const auto s=m_parent.GetSMAA();const auto c=Current();
-        bool ok=s->GetSelectedHistoryFilter()==c.filter&&s->GetAdaptiveSearch()==c.adaptive&&s->GetStillT2XStage()==c.stillFrames&&s->GetStillT2XMotionGuard()==c.motionGuard&&s->GetStillT2XNeighborhoodClamp()==c.clamp&&s->GetStillT2XImmediate()==c.immediate&&s->GetStillT2XReplace()==c.replace;
+        bool ok=s->GetSelectedHistoryFilter()==c.filter&&s->GetAdaptiveSearch()==c.adaptive&&s->GetStillT2XStage()==c.stillFrames&&s->GetStillT2XMotionGuard()==c.motionGuard&&s->GetStillT2XNeighborhoodClamp()==c.clamp&&s->GetStillT2XImmediate()==c.immediate&&s->GetStillT2XReplace()==c.replace&&s->GetStillT2XPhaseColor()==c.phase;
         const bool stage=s->LastFrameUsedStillT2XStage();
         const auto jitter=s->GetLastTemporalProjectionOffset();
         if(c.reference)ok=m_parent.Settings().CurrentAAOption==CMAA2Sample::AAType::SuperSampleReference;
@@ -172,6 +179,8 @@ public:
             // frames whose camera equals the previous frame's (phases 1..60 and 181..239 after the reset).
             ok=ok&&s->LastFrameStillReplaced()==(c.replace&&stage);
             ok=ok&&(!s->LastFrameVelocitySkipped()||c.replace);
+            // Same-phase check: a variant exactly on the replaced frames of the phase modes.
+            ok=ok&&((s->LastFrameStillPhaseVariant()!=0)==(c.phase!=0&&s->LastFrameStillReplaced()));
             // (On the stress scene only object-motion keeps the camera fixed for all 240 frames.)
             if(m_frame>=0&&(!StressScene()||m_stress==Stress::ObjectMotionDisocclusion)){const int ph=m_frame%240;
                 const bool same=ph!=0&&(StressScene()||!MovingPhase(ph));ok=ok&&s->LastFrameVelocitySkipped()==(c.replace&&same);}
@@ -184,6 +193,7 @@ public:
         m_failed=m_failed||!ok;if(!Capturing()||m_frame<0)return;
         tool.ReportAddRowValues({"mode_check",c.name,std::to_string(m_frame),vaStringTools::Format("%.6f",jitter.x),vaStringTools::Format("%.6f",jitter.y),c.reference?"reference":stage?(s->LastFrameSkippedStillT2XBlend()?"still_t2x_stage_guarded":s->LastFrameStillReplaced()?"still_t2x_stage_replaced":"still_t2x_stage"):"no_stage",
             s->LastFrameVelocitySkipped()?"velocity_skipped":"velocity_computed",ok?"PASS":"FAIL"});
+        if(c.phase)tool.ReportAddRowValues({"phase_check",c.name,std::to_string(m_frame),std::to_string(s->LastFrameStillPhaseVariant())});
         const auto dir=m_output+vaStringTools::SimpleWiden(c.name)+L"/";vaFileTools::EnsureDirectoryExists(dir);
         if(!color->SaveToPNGFile(ctx,dir+vaStringTools::SimpleWiden(vaStringTools::Format("frame_%05d.png",m_frame)))){m_failed=true;tool.ReportAddRowValues({"failed_png",c.name,std::to_string(m_frame),"FAIL"});}
     }
