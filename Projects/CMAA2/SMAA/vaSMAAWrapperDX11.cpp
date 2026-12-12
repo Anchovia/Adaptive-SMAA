@@ -37,6 +37,8 @@
 
 #include "vaSMAAWrapper.h"
 
+#include <chrono>
+
 #include "SMAA.h"
 #include "Core/Misc/vaProfiler.h"
 
@@ -571,10 +573,16 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
                 if( countSelected )
                 {
                     dx11Context->End( m_selectedOcclusionQuery ); dx11Context->End( m_selectedStatisticsQuery );
+                    // Bounded wait: a result that is not ready within 2 s is reported as -2 instead of hanging.
                     UINT64 samples = 0; D3D11_QUERY_DATA_PIPELINE_STATISTICS stats = {};
-                    while( dx11Context->GetData( m_selectedOcclusionQuery, &samples, sizeof( samples ), 0 ) == S_FALSE ) {}
-                    while( dx11Context->GetData( m_selectedStatisticsQuery, &stats, sizeof( stats ), 0 ) == S_FALSE ) {}
-                    m_lastFrameSelectedPixels = (long long)samples; m_lastFrameSelectedPSInvocations = (long long)stats.PSInvocations;
+                    const auto waitStart = std::chrono::steady_clock::now( );
+                    auto waiting = [&]( ) { return std::chrono::steady_clock::now( ) - waitStart < std::chrono::seconds( 2 ); };
+                    HRESULT occlusionResult, statisticsResult;
+                    while( ( occlusionResult = dx11Context->GetData( m_selectedOcclusionQuery, &samples, sizeof( samples ), 0 ) ) == S_FALSE && waiting( ) ) {}
+                    while( ( statisticsResult = dx11Context->GetData( m_selectedStatisticsQuery, &stats, sizeof( stats ), 0 ) ) == S_FALSE && waiting( ) ) {}
+                    const bool ready = occlusionResult == S_OK && statisticsResult == S_OK;
+                    if( !ready ) VA_LOG_ERROR( "Coverage query not ready (0x%08x, 0x%08x)", (unsigned)occlusionResult, (unsigned)statisticsResult );
+                    m_lastFrameSelectedPixels = ready ? (long long)samples : -2; m_lastFrameSelectedPSInvocations = ready ? (long long)stats.PSInvocations : -2;
                 }
                 if( depthFilter )
                     m_reprojectionConstantsBuffer.GetBuffer()->SafeCast<vaConstantBufferDX11*>()->UnsetFromAPISlot( deviceContext, 1 );
