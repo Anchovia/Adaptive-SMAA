@@ -1247,7 +1247,9 @@ vaDrawResultFlags CMAA2Sample::RenderTick()
 
     // keyboard-based selection
     {
-        if (m_application.HasFocus() && !vaInputMouseBase::GetCurrent()->IsCaptured()
+        // Hotkeys are ignored during AutoBench runs: a hidden validation window can hold the keyboard focus, and keys
+        // typed elsewhere (R, T, Y, 1-9) would change the mode under test.
+        if (m_application.HasFocus() && !m_autoBench->IsActive() && !vaInputMouseBase::GetCurrent()->IsCaptured()
 #ifdef VA_IMGUI_INTEGRATION_ENABLED
             && !ImGui::GetIO().WantCaptureKeyboard
 #endif
