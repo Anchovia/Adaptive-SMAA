@@ -127,6 +127,8 @@ class SMAA {
             ID3D11RenderTargetView *output;         // Resolved colour (what reproject() would write).
             ID3D11ShaderResourceView *previous;     // The previous spatial frame (valid history).
             bool edgeSelective;                     // Edge T2x-R: only pixels next to a current or reprojected previous edge resolve.
+            int edgeVariant;                        // ... 0 both sides of an edge, 1 the 3x3 neighbourhood of an edge pixel (EDGE_SELECT_SIDES 3),
+                                                    // 2 both sides plus jitter-consistent detail (EDGE_SELECT_DETAIL 1).
         };
 
         /**
@@ -350,7 +352,7 @@ class SMAA {
         SMAATechniqueInterface *        selectedEdgeTechniques[4];  // [input]
         SMAATechniqueInterface *        selectedNeighborhoodTechnique, *selectedSeedResolveTechnique, *selectedCross5ResolveTechnique;
         SMAATechniqueInterface *        fusedReprojectionNeighborhoodTechnique;    // only with reprojection
-        SMAATechniqueInterface *        fusedEdgeNeighborhoodTechnique;            // Edge T2x-R, only with reprojection
+        SMAATechniqueInterface *        fusedEdgeNeighborhoodTechniques[3];        // Edge T2x-R [edgeVariant], only with reprojection
         SMAATechniqueInterface *        selectedNeighborhoodStillTechniques[2]; // replaced still frames: [stillVariant - 1]
 
         SMAATechniqueInterface * msaaOrderRenderTechnique;

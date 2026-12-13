@@ -50,20 +50,58 @@ float4 FusedHistoryRoundTrip(float4 c) {
 // neighbour has a top edge, i.e. both pixels of every edge. The jitter moves both of them, so marking only the pixel
 // with the flag (as the selected route does) would leave the other one alternating. The current and the
 // camera-reprojected previous raw edges both count: each holds one jitter phase, so an edge found in one phase only
-// still selects its pixels in both. EDGE_SELECT_SIDES 1 keeps only the flagged pixel and EDGE_SELECT_PREVIOUS 0 drops
-// the previous edges (ablations). The history is the spatial frame, as in SMAA T2x-R, so the selection never feeds back.
+// still selects its pixels in both. EDGE_SELECT_SIDES 3 widens the selection to the 3x3 neighbourhood of every
+// flagged pixel (it contains both sides and the diagonal neighbours, which the diagonal jitter also changes at corners).
+// EDGE_SELECT_SIDES 1 keeps only the flagged pixel and EDGE_SELECT_PREVIOUS 0 drops the previous edges (ablations).
+//
+// EDGE_SELECT_DETAIL 1 also selects detail that the jitter changes but SMAA does not mark (texture and highlights below the
+// edge threshold): a pixel whose previous colour differs from this frame's by more than EDGE_DETAIL_THRESHOLD and lies in
+// the range of this frame's 3x3 input colours (widened by EDGE_DETAIL_TOLERANCE). The other jitter phase samples the same
+// surface half a pixel away, so its colour stays in that range; a disoccluded or moving surface usually does not, and
+// those pixels stay unselected. Compared in square-root space (close to the display encoding). The history is the spatial frame, as in SMAA T2x-R, so the selection never feeds back.
 #ifndef EDGE_SELECT_SIDES
 #define EDGE_SELECT_SIDES 2
 #endif
 #ifndef EDGE_SELECT_PREVIOUS
 #define EDGE_SELECT_PREVIOUS 1
 #endif
+#ifndef EDGE_SELECT_DETAIL
+#define EDGE_SELECT_DETAIL 0
+#endif
+#ifndef EDGE_DETAIL_THRESHOLD
+#define EDGE_DETAIL_THRESHOLD (3.0 / 255.0)
+#endif
+#ifndef EDGE_DETAIL_TOLERANCE
+#define EDGE_DETAIL_TOLERANCE (1.0 / 255.0)
+#endif
 Texture2D fusedPreviousEdges : register(t10);
+bool FusedJitterDetail(int2 p, float3 current, float3 previous) {
+    const float3 a = sqrt(saturate(current)), b = sqrt(saturate(previous)), d = abs(a - b);
+    bool inRange = false;
+    [branch] if (max(d.r, max(d.g, d.b)) > EDGE_DETAIL_THRESHOLD) {
+        const int2 last = int2(SMAA_RT_METRICS.zw) - 1;
+        float3 lo = 1.0, hi = 0.0;
+        [unroll] for (int y = -1; y <= 1; ++y)
+            [unroll] for (int x = -1; x <= 1; ++x) {
+                const float3 s = sqrt(saturate(colorTex.Load(int3(clamp(p + int2(x, y), int2(0, 0), last), 0)).rgb));
+                lo = min(lo, s); hi = max(hi, s);
+            }
+        inRange = all(b >= lo - EDGE_DETAIL_TOLERANCE) && all(b <= hi + EDGE_DETAIL_TOLERANCE);
+    }
+    return inRange;
+}
 bool FusedNearEdge(Texture2D edges, int2 p) {
     const int2 last = int2(SMAA_RT_METRICS.zw) - 1;
+#if EDGE_SELECT_SIDES == 3
+    bool near = false;
+    [unroll] for (int y = -1; y <= 1; ++y)
+        [unroll] for (int x = -1; x <= 1; ++x)
+            near = near || any(edges.Load(int3(clamp(p + int2(x, y), int2(0, 0), last), 0)).rg > 0.0);
+#else
     bool near = any(edges.Load(int3(p, 0)).rg > 0.0);
 #if EDGE_SELECT_SIDES == 2
     near = near || edges.Load(int3(min(p + int2(1, 0), last), 0)).r > 0.0 || edges.Load(int3(min(p + int2(0, 1), last), 0)).g > 0.0;
+#endif
 #endif
     return near;
 }
@@ -80,11 +118,17 @@ void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 te
     if (!selected && all(previousUV >= 0.0) && all(previousUV < 1.0))
         selected = FusedNearEdge(fusedPreviousEdges, int2(floor(previousUV * SMAA_RT_METRICS.zw)));
 #endif
+#if EDGE_SELECT_DETAIL
+    float4 previous = SMAASamplePoint(colorTexPrev, texcoord + velocity);
+    [branch] if (!selected) selected = FusedJitterDetail(int2(position.xy), spatial.rgb, previous.rgb);
+#endif
     output = spatial;
     [branch] if (selected) {
 #endif
     float4 current = FusedHistoryRoundTrip(spatial);
+#if !(FUSED_EDGE_SELECTIVE && EDGE_SELECT_DETAIL)
     float4 previous = SMAASamplePoint(colorTexPrev, texcoord + velocity);
+#endif
     float delta = abs(current.a * current.a - previous.a * previous.a) / 5.0;
     float weight = 0.5 * saturate(1.0 - sqrt(delta) * SMAA_REPROJECTION_WEIGHT_SCALE);
     output = lerp(current, previous, weight);

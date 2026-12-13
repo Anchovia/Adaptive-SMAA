@@ -47,7 +47,8 @@ static void ImprovedSmaaInstallAbortStack() {
 class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
     // temporal: -1 off, else vaSMAAWrapper::Temporal (0 T2x, 1 T2x Reprojected, 2 Selected + Cross5, 3 T2x-R Fast)
     // noSkip: T2x-R Fast with the velocity pass on every frame (validation only).
-    struct Mode {const char *name; CMAA2Sample::AAType aa; int preset; int temporal=-1; bool noSkip=false;};
+    // edge: Edge T2x-R selection, 0 both sides of an edge, 1 3x3 neighbourhood, 2 both sides + jitter-consistent detail (validation only).
+    struct Mode {const char *name; CMAA2Sample::AAType aa; int preset; int temporal=-1; bool noSkip=false; int edge=0;};
     std::vector<Mode> m_modes;
     bool m_showcase,m_minecraft,m_s2x,m_micro=false,m_started=false,m_done=false,m_failed=false,m_rendered=false;
     std::string m_only;   // IMPROVED_SMAA_ONLY
@@ -68,7 +69,7 @@ class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
         s->GetSettings().Preset=(vaSMAAWrapper::Preset)c.preset;
         s->GetSettings().TemporalEnabled=c.temporal>=0;
         if(c.temporal>=0)s->GetSettings().TemporalMethod=(vaSMAAWrapper::Temporal)c.temporal;
-        s->SetFusedStillSkipDisabled(c.noSkip);
+        s->SetFusedStillSkipDisabled(c.noSkip);s->SetFusedEdgeVariant(c.edge);
         m_parent.Settings().CurrentAAOption=c.aa;
         s->ResetTemporalHistory();m_frame=-60;m_rendered=false;
         m_lastProgress=m_parent.GetApplication().GetTimeFromStart();
@@ -81,13 +82,25 @@ public:
     BenchItemImprovedSmaaValidation(CMAA2Sample& parent,bool showcase,bool minecraft,std::wstring output,bool s2x=false,bool micro=false):
         AutoBenchToolWorkItem(parent),m_showcase(showcase),m_minecraft(minecraft),m_s2x(s2x),m_micro(micro),m_output(output) {
         using AA=CMAA2Sample::AAType;
+        // Declared first so that they also apply to the lists below that return early (micro).
+        // IMPROVED_SMAA_QUICK=1: the first mode only and 12 frames, for startup trials that exit normally.
+        char quick[8]={};const bool isQuick=GetEnvironmentVariableA("IMPROVED_SMAA_QUICK",quick,sizeof(quick))>0&&quick[0]=='1';
+        struct Quick{BenchItemImprovedSmaaValidation& item;bool on;~Quick(){if(on){item.m_modes.resize(1);item.m_frames=12;}}} applyQuick{*this,isQuick};
+        // IMPROVED_SMAA_ONLY=<name,name,...>: only these modes of the list (for short trials; the report records them).
+        struct Only{BenchItemImprovedSmaaValidation& item;~Only(){
+            char only[512]={};if(GetEnvironmentVariableA("IMPROVED_SMAA_ONLY",only,sizeof(only))==0)return;
+            const std::string list=std::string(",")+only+",";std::vector<Mode> kept;
+            for(const auto& m:item.m_modes)if(list.find(std::string(",")+m.name+",")!=std::string::npos)kept.push_back(m);
+            item.m_modes=kept;item.m_only=only;}} applyOnly{*this};
         if(micro) {
             m_frames=480;
             m_modes={{"SS-REF",AA::SuperSampleReference,vaSMAAWrapper::PRESET_ULTRA},{"O-1X",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA},
                      {"O-T2X",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,0},{"O-T2X-R",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,1},
                      {"O-SEL",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,2},{"A-SEL",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,2},
                      {"O-FR",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3},{"A-FR",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3},
-                     {"O-ER",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4},{"A-ER",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4}};
+                     {"O-ER",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4},{"A-ER",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4},
+                     {"O-ER3",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,1},{"A-ER3",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,1},
+                     {"O-ERD",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,2},{"A-ERD",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,2}};
             // vaCameraControllerFreeFlight at 1000 FPS (deltaTime 0.001): rotation speed 0.5, 0.005 rad per unit,
             // smoothing rate 200, yaw rounded to 5 decimals.
             const float perCount=0.5f*0.005f,share=vaMath::TimeIndependentLerpF(0.001f,200.0f);
@@ -101,15 +114,6 @@ public:
             }
             return;
         }
-        // IMPROVED_SMAA_QUICK=1: the first mode only and 12 frames, for startup trials that exit normally.
-        char quick[8]={};const bool isQuick=GetEnvironmentVariableA("IMPROVED_SMAA_QUICK",quick,sizeof(quick))>0&&quick[0]=='1';
-        struct Quick{BenchItemImprovedSmaaValidation& item;bool on;~Quick(){if(on){item.m_modes.resize(1);item.m_frames=12;}}} applyQuick{*this,isQuick};
-        // IMPROVED_SMAA_ONLY=<name,name,...>: only these modes of the list (for short trials; the report records them).
-        struct Only{BenchItemImprovedSmaaValidation& item;~Only(){
-            char only[512]={};if(GetEnvironmentVariableA("IMPROVED_SMAA_ONLY",only,sizeof(only))==0)return;
-            const std::string list=std::string(",")+only+",";std::vector<Mode> kept;
-            for(const auto& m:item.m_modes)if(list.find(std::string(",")+m.name+",")!=std::string::npos)kept.push_back(m);
-            item.m_modes=kept;item.m_only=only;}} applyOnly{*this};
         if(s2x) {
             m_modes={{"O-S2X",AA::SMAA_S2x,vaSMAAWrapper::PRESET_ULTRA},{"O-S2X-High",AA::SMAA_S2x,vaSMAAWrapper::PRESET_HIGH},
                      {"O-S2X-Medium",AA::SMAA_S2x,vaSMAAWrapper::PRESET_MEDIUM},{"O-S2X-Low",AA::SMAA_S2x,vaSMAAWrapper::PRESET_LOW}};
@@ -130,7 +134,9 @@ public:
                  // T2x-R Fast (fused resolve, still frames without the velocity pass) and the fused resolve alone
                  {"O-FR",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3},{"O-FR-NS",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3,true},{"A-FR",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3},
                  // Edge T2x-R (the T2x-R Fast resolve only next to SMAA edges, jitter on in every frame)
-                 {"O-ER",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4},{"A-ER",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4}};
+                 {"O-ER",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4},{"A-ER",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4},
+                 {"O-ER3",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,1},{"A-ER3",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,1},
+                     {"O-ERD",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,2},{"A-ERD",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,2}};
     }
     void Tick(AutoBenchTool& tool,float) override {
         const double now=m_parent.GetApplication().GetTimeFromStart();
@@ -217,7 +223,7 @@ public:
 // frame ID 6 frames later (x: metrics). After a 30 s precondition each mode renders 300 warm-up frames and 240 (Smoke,
 // 1 run) or 4,800 (Benchmark, 6 runs, mode order reversed every other run) measured frames. No PNG; UI hidden.
 class BenchItemImprovedSmaaTiming : public AutoBenchToolWorkItem {
-    struct Mode {const char *name; CMAA2Sample::AAType aa; int temporal; bool noSkip=false;};
+    struct Mode {const char *name; CMAA2Sample::AAType aa; int temporal; bool noSkip=false; int edge=0;};
     std::vector<Mode> m_modes;
     bool m_minecraft,m_started=false,m_done=false,m_failed=false,m_rendered=false;
     std::deque<std::pair<int64,int>> m_pending;   // measured frames not read yet: (frame ID, harness frame)
@@ -235,7 +241,7 @@ class BenchItemImprovedSmaaTiming : public AutoBenchToolWorkItem {
         s->GetSettings().Preset=vaSMAAWrapper::PRESET_ULTRA;
         s->GetSettings().TemporalEnabled=c.temporal>=0;
         if(c.temporal>=0)s->GetSettings().TemporalMethod=(vaSMAAWrapper::Temporal)c.temporal;
-        s->SetFusedStillSkipDisabled(c.noSkip);
+        s->SetFusedStillSkipDisabled(c.noSkip);s->SetFusedEdgeVariant(c.edge);
         m_parent.Settings().CurrentAAOption=c.aa;
         s->ResetTemporalHistory();m_frame=-300;m_samples.clear();m_pending.clear();m_rendered=false;
         m_lastProgress=m_parent.GetApplication().GetTimeFromStart();
@@ -272,7 +278,7 @@ public:
         using AA=CMAA2Sample::AAType;
         // case 4 (SMAA + T2x-R), the shipped Improved, T2x-R Fast, its parts (fused resolve alone) and T2x-R with Adaptive.
         m_modes={{"O-T2X-R",AA::SMAA,1},{"O-FR-NS",AA::SMAA,3,true},{"O-FR",AA::SMAA,3},{"A-T2X-R",AA::SMAA_Adaptive,1},{"A-FR",AA::SMAA_Adaptive,3},{"A-SEL",AA::SMAA_Adaptive,2},
-                 {"O-ER",AA::SMAA,4},{"A-ER",AA::SMAA_Adaptive,4}};
+                 {"O-ER",AA::SMAA,4},{"A-ER",AA::SMAA_Adaptive,4},{"O-ER3",AA::SMAA,4,false,1},{"A-ER3",AA::SMAA_Adaptive,4,false,1},{"O-ERD",AA::SMAA,4,false,2},{"A-ERD",AA::SMAA_Adaptive,4,false,2}};
         // IMPROVED_SMAA_ONLY=<name,name,...>: only these modes (short trials; the report records the list).
         char only[512]={};
         if(GetEnvironmentVariableA("IMPROVED_SMAA_ONLY",only,sizeof(only))>0) {
