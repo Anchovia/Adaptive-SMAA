@@ -112,6 +112,11 @@ namespace VertexAsylum
         shared_ptr<vaTexture>       m_temporalHistoryPrevious2      = nullptr;
         int                         m_phaseFrames                   = 0;
         int                         m_fusedSameCameraRun            = 0;
+        // Edge T2x-R variants 10 and 11: the accumulated history ping-pong ([0] is written this frame, [1] holds the
+        // previous output) and whether [1] holds an output since the reset. Variant 10 also swaps the velocity with
+        // m_previousVelocity for Cross5.
+        shared_ptr<vaTexture>       m_accumHistory[2]               = { nullptr, nullptr };
+        bool                        m_accumValid                    = false;
         shared_ptr<vaTexture>       m_feedbackCurrentSpatial        = nullptr;
         shared_ptr<vaTexture>       m_temporalVelocity              = nullptr;
         shared_ptr<vaTexture>       m_previousVelocity              = nullptr;
@@ -331,6 +336,8 @@ void vaSMAAWrapperDX11::ReleaseTemporalTextures( )
     m_temporalHistory[0] = nullptr;
     m_temporalHistory[1] = nullptr;
     m_temporalHistoryPrevious2 = nullptr;
+    m_accumHistory[0] = nullptr;
+    m_accumHistory[1] = nullptr;
     m_feedbackCurrentSpatial = nullptr;
     m_temporalVelocity = nullptr;
     m_previousVelocity = nullptr;
@@ -379,6 +386,7 @@ void vaSMAAWrapperDX11::ResetTemporalHistory( )
     m_stillPreviousDepth = nullptr;
     m_phaseFrames = 0;
     m_fusedSameCameraRun = 0;
+    m_accumValid = false;
     if( m_smaa != nullptr )
         m_smaa->resetFrame( );
     if( !GetTemporalActive( ) )
@@ -452,6 +460,26 @@ bool vaSMAAWrapperDX11::UpdateResources( vaRenderDeviceContext & deviceContext, 
             vaResourceFormat::Unknown, vaResourceFormat::Unknown, vaTextureFlags::None, inputColor->GetContentsType() );
         m_phaseFrames = 0;
         if( m_temporalHistoryPrevious2 == nullptr )
+            return false;
+    }
+    const bool accumVariant = m_fusedEdgeSelective && (m_fusedEdgeVariant == 10 || m_fusedEdgeVariant == 11);
+    if( accumVariant && m_accumHistory[0] == nullptr )
+    {
+        for( shared_ptr<vaTexture> & history : m_accumHistory )
+            history = vaTexture::Create2D( inputColor->GetRenderDevice(), inputColor->GetResourceFormat(), inputColor->GetSizeX(), inputColor->GetSizeY(), 1, 1, 1,
+                vaResourceBindSupportFlags::RenderTarget | vaResourceBindSupportFlags::ShaderResource, vaResourceAccessFlags::Default, inputColor->GetSRVFormat(), inputColor->GetRTVFormat(),
+                vaResourceFormat::Unknown, vaResourceFormat::Unknown, vaTextureFlags::None, inputColor->GetContentsType() );
+        m_accumValid = false;
+        if( m_accumHistory[0] == nullptr || m_accumHistory[1] == nullptr )
+            return false;
+    }
+    if( accumVariant && m_previousVelocity == nullptr )
+    {
+        m_previousVelocity = vaTexture::Create2D( inputColor->GetRenderDevice(), vaResourceFormat::R16G16_FLOAT, inputColor->GetSizeX(), inputColor->GetSizeY(), 1, 1, 1,
+            vaResourceBindSupportFlags::RenderTarget | vaResourceBindSupportFlags::ShaderResource, vaResourceAccessFlags::Default );
+        m_previousVelocityZero = false;
+        m_accumValid = false;
+        if( m_previousVelocity == nullptr )
             return false;
     }
 
@@ -740,6 +768,21 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
         m_lastFramePhaseCheck = fused.previous2 != nullptr && !phaseMotion;   // validation harness
         m_lastFramePhaseMotionCheck = phaseMotion;
         const bool fusedFrame = m_fusedResolve && m_temporalHistoryValid;
+        // Variants 10 and 11: the first fused frame since the reset takes the previous spatial frame as the accumulated
+        // history and a zero previous velocity.
+        const bool accumFrame = fusedFrame && m_fusedEdgeSelective && (m_fusedEdgeVariant == 10 || m_fusedEdgeVariant == 11) && m_accumHistory[0] != nullptr;
+        if( accumFrame )
+        {
+            if( !m_accumValid && !m_previousVelocityZero )
+            {
+                const float zero[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+                dx11Context->ClearRenderTargetView( m_previousVelocity->SafeCast<vaTextureDX11*>( )->GetRTV( ), zero );
+                m_previousVelocityZero = true;
+            }
+            fused.accumOutput = m_accumHistory[0]->SafeCast<vaTextureDX11*>( )->GetRTV( );
+            fused.accumPrevious = m_accumValid? m_accumHistory[1]->SafeCast<vaTextureDX11*>( )->GetSRV( ) : fused.previous;
+            fused.previousVelocity = m_previousVelocity->SafeCast<vaTextureDX11*>( )->GetSRV( );
+        }
         m_smaa->go( dx11Context, colorGammaSRV, m_viewColor0->SafeCast<vaTextureDX11*>( )->GetSRV( ), nullptr, velocitySRV,
             currentHistory->SafeCast<vaTextureDX11*>( )->GetRTV( ), m_texDepthStencil->SafeCast<vaTextureDX11*>( )->GetDSV( ), inputMode, SMAA::MODE_SMAA_T2X, 0, nullptr,
             fusedFrame? &fused : nullptr );
@@ -750,6 +793,13 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
                 dstRT->SafeCast<vaTextureDX11*>( )->GetRTV( ) );
         stage( nullptr );
         m_temporalHistoryValid = true;
+        if( accumFrame )
+        {   // This frame's output becomes the accumulated history and its velocity the previous velocity.
+            std::swap( m_accumHistory[0], m_accumHistory[1] );
+            m_accumValid = true;
+            std::swap( m_temporalVelocity, m_previousVelocity );
+            std::swap( m_temporalVelocityZero, m_previousVelocityZero );
+        }
         if( phaseRing )
         {   // The previous frame becomes t-2 and the old t-2 the next frame's history slot.
             std::swap( m_temporalHistory[1 - m_temporalFrameIndex], m_temporalHistoryPrevious2 );

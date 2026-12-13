@@ -248,6 +248,42 @@ bool FusedChangedSincePhase(int2 p, float2 texcoord, float3 colour) {
 }
 #endif
 Texture2D fusedPreviousEdges : register(t10);
+// EDGE_ACCUM (edge variants 10 and 11, experiment/aersp-ov-thin-line-history): the selected pixels of frames whose camera
+// moved take the accumulated history of the selected route instead of the previous spatial frame. The history is the
+// previous frame's output (t14, written by every frame of these variants as SV_TARGET2), read at the camera-reprojected
+// position with the 5-tap Catmull-Rom filter, and mixed with weight 0.8 in squared display-encoded space, as
+// SelectedResolveVelocityCross5PS does. EDGE_ACCUM_CROSS5 1 scales the weight with Cross5 (the previous-frame velocity
+// that differs most in speed among the texel under the history position and its four axis neighbours, t15); 0 keeps 0.8.
+// The selection is variant 4's and the jitter stays on. EDGE_ACCUM 2 is variant 5's still frame (same-phase check, no
+// accumulation) that also writes its output to SV_TARGET2, so the history is the shown image in every frame.
+#ifndef EDGE_ACCUM
+#define EDGE_ACCUM 0
+#endif
+#ifndef EDGE_ACCUM_CROSS5
+#define EDGE_ACCUM_CROSS5 1
+#endif
+#if EDGE_ACCUM == 1
+#include "CatmullRomHistory5Tap.hlsli"
+Texture2D fusedAccumPrevious : register(t14);
+Texture2D fusedPreviousVelocity : register(t15);
+float4 FusedAccumResolve(float2 texcoord, float2 velocity, float4 spatial) {
+    const float2 historyUV = texcoord + velocity;
+#if EDGE_ACCUM_CROSS5
+    const int2 n = int2(floor(historyUV * SMAA_RT_METRICS.zw)), last = int2(SMAA_RT_METRICS.zw) - 1;
+    const int2 offsets[5] = { int2(0, 0), int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1) };
+    const float speed = length(velocity);
+    float delta = 0.0;
+    [unroll] for (int i = 0; i < 5; ++i)
+        delta = max(delta, abs(speed - length(fusedPreviousVelocity.Load(int3(clamp(n + offsets[i], int2(0, 0), last), 0)).rg)));
+    const float weight = 0.8 * saturate(1.0 - sqrt(delta) * SMAA_REPROJECTION_WEIGHT_SCALE);
+#else
+    const float weight = 0.8;
+#endif
+    const float3 c = FusedLinearToSRGB(spatial.rgb);
+    const float3 h = FusedLinearToSRGB(SampleHistoryCatmullRom5Tap(fusedAccumPrevious, LinearSampler, historyUV, SMAA_RT_METRICS.zw));
+    return float4(FusedSRGBToLinear(sqrt(lerp(c * c, h * h, weight))), spatial.a);
+}
+#endif
 bool FusedJitterDetail(int2 p, float3 current, float3 previous) {
     const float3 a = sqrt(saturate(current)), b = sqrt(saturate(previous)), d = abs(a - b);
     const float maxDiff = max(d.r, max(d.g, d.b));
@@ -292,8 +328,12 @@ bool FusedNearEdge(Texture2D edges, int2 p) {
 }
 #endif
 
+#if FUSED_EDGE_SELECTIVE && EDGE_ACCUM
+void FusedT2xReprojectionNeighborhoodBody(float4 position, float2 texcoord, float4 offset, out float4 output, out float4 spatial) {
+#else
 void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 texcoord : TEXCOORD0, float4 offset : TEXCOORD1,
                                         out float4 output : SV_TARGET0, out float4 spatial : SV_TARGET1) {
+#endif
     spatial = DX10_SMAANeighborhoodBlendingPS(position, texcoord, offset);
     float2 velocity = -SMAA_DECODE_VELOCITY(SMAASamplePoint(velocityTex, texcoord).rg);
 #if FUSED_EDGE_SELECTIVE
@@ -320,6 +360,9 @@ void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 te
 #endif
     [branch] if (selected) {
 #endif
+#if FUSED_EDGE_SELECTIVE && EDGE_ACCUM == 1
+    output = FusedAccumResolve(texcoord, velocity, spatial);
+#else
     float4 current = FusedHistoryRoundTrip(spatial);
 #if !(FUSED_EDGE_SELECTIVE && EDGE_SELECT_DETAIL)
     float4 previous = SMAASamplePoint(colorTexPrev, texcoord + velocity);
@@ -346,7 +389,16 @@ void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 te
     if (previous.a >= 0.5) weight = 0.0;
 #endif
     output = lerp(current, previous, weight);
+#endif
 #if FUSED_EDGE_SELECTIVE
     }
 #endif
 }
+#if FUSED_EDGE_SELECTIVE && EDGE_ACCUM
+// Variants 10 and 11: the shown image is also the next frame's accumulated history.
+void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 texcoord : TEXCOORD0, float4 offset : TEXCOORD1,
+                                        out float4 output : SV_TARGET0, out float4 spatial : SV_TARGET1, out float4 accum : SV_TARGET2) {
+    FusedT2xReprojectionNeighborhoodBody(position, texcoord, offset, output, spatial);
+    accum = output;
+}
+#endif

@@ -263,15 +263,18 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     selectedSeedResolveTechnique    = techniqueManagerInterface->CreateTechnique("SelectedSeedResolvePS", defines);
     selectedCross5ResolveTechnique  = techniqueManagerInterface->CreateTechnique("SelectedResolveVelocityCross5PS", defines);
     fusedReprojectionNeighborhoodTechnique = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS", defines) : nullptr;
-    static const char * const detailRange[] = { "9", "9", "9", "5", "0", "0", "0", "0", "0", "0" };
-    for (int variant = 0; variant < 10; variant++) {
+    static const char * const detailRange[] = { "9", "9", "9", "5", "0", "0", "0", "0", "0", "0", "0", "0", "0" };
+    static const char * const phaseCheck[] = { "0", "0", "0", "0", "0", "1", "2", "2", "3", "4", "0", "0", "1" };
+    for (int variant = 0; variant < 13; variant++) {
         std::vector<D3D_SHADER_MACRO> edgeDefines(defines.begin(), defines.end() - 1);
         edgeDefines.push_back({ "FUSED_EDGE_SELECTIVE", "1" });
         edgeDefines.push_back({ "EDGE_SELECT_SIDES", variant == 1 ? "3" : "2" });
         edgeDefines.push_back({ "EDGE_SELECT_DETAIL", variant >= 2 ? "1" : "0" });
         edgeDefines.push_back({ "EDGE_DETAIL_RANGE", detailRange[variant] });
-        edgeDefines.push_back({ "EDGE_PHASE_CHECK", variant == 5 ? "1" : variant == 8 ? "3" : variant == 9 ? "4" : variant >= 6 ? "2" : "0" });
+        edgeDefines.push_back({ "EDGE_PHASE_CHECK", phaseCheck[variant] });
         edgeDefines.push_back({ "EDGE_PHASE_REVERSE", variant == 7 ? "1" : "0" });
+        edgeDefines.push_back({ "EDGE_ACCUM", variant == 10 || variant == 11 ? "1" : variant == 12 ? "2" : "0" });
+        edgeDefines.push_back({ "EDGE_ACCUM_CROSS5", variant == 11 ? "0" : "1" });
         edgeDefines.push_back(defines.back());
         fusedEdgeNeighborhoodTechniques[variant] = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS", edgeDefines) : nullptr;
         // Selection cost implementations of variants 4 and 5 (FusedResolveTargets::edgeImpl).
@@ -723,6 +726,8 @@ void SMAA::blendingWeightsCalculationPass(ID3D11DeviceContext * context, ID3D11D
 // while t, t-1 and t-2 share the camera and their own reprojected check otherwise.
 // Variant 8 runs variant 5's still check while t, t-1 and t-2 share the camera and its own history test otherwise.
 static int FusedEdgeTechnique( const SMAA::FusedResolveTargets & fused ) {
+    if( fused.edgeVariant == 10 || fused.edgeVariant == 11 )
+        return fused.previous2 != nullptr ? 12 : fused.edgeVariant;
     if( fused.edgeVariant == 8 )
         return fused.previous2 != nullptr ? 5 : 8;
     if( fused.edgeVariant >= 5 && fused.previous2 == nullptr )
@@ -779,11 +784,19 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
             context->PSSetShaderResources( 13, 1, &fused->depth );
             context->PSSetConstantBuffers( 1, 1, &fused->reprojectionConstants );
         }
+        // Variants 10 and 11: the accumulated history (t14) and the previous frame's velocity (t15).
+        if( technique >= 10 )
+        {
+            assert( fused->accumOutput != nullptr && fused->accumPrevious != nullptr && (technique != 10 || fused->previousVelocity != nullptr) );
+            ID3D11ShaderResourceView *accumViews[2] = { fused->accumPrevious, fused->previousVelocity };
+            context->PSSetShaderResources( 14, 2, accumViews );
+        }
     }
 
     // Do the final pass! (selected route: also to the next history)
-    ID3D11RenderTargetView *targets[2] = {fused ? fused->output : dstRTV, selected ? selected->nextHistory : fused ? dstRTV : nullptr};
-    context->OMSetRenderTargets((selected || fused) ? 2 : 1, targets, dsv);
+    const bool accum = fused && fused->edgeSelective && FusedEdgeTechnique( *fused ) >= 10;
+    ID3D11RenderTargetView *targets[3] = {fused ? fused->output : dstRTV, selected ? selected->nextHistory : fused ? dstRTV : nullptr, accum ? fused->accumOutput : nullptr};
+    context->OMSetRenderTargets(accum ? 3 : (selected || fused) ? 2 : 1, targets, dsv);
     triangle->draw( context );
     context->OMSetRenderTargets(0, nullptr, nullptr);
     if( fused )
@@ -794,6 +807,8 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
         context->PSSetShaderResources( 10, 1, &none );
         context->PSSetShaderResources( 12, 1, &none );
         context->PSSetShaderResources( 13, 1, &none );
+        ID3D11ShaderResourceView *noViews[2] = { nullptr, nullptr };
+        context->PSSetShaderResources( 14, 2, noViews );
         ID3D11Buffer *noBuffer = nullptr;
         context->PSSetConstantBuffers( 1, 1, &noBuffer );
     }

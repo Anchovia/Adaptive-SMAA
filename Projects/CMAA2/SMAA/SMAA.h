@@ -147,6 +147,12 @@ class SMAA {
                                                     // 3 both; diagnostics with another output: 4 no previous edges
                                                     // (EDGE_SELECT_PREVIOUS 0), 5 selection without resolve (EDGE_SELECT_ONLY);
                                                     // 6 as 0 compiled as ps_5_0 (control for 1 and 3, which need ps_5_0).
+            // Variants 10 and 11 (experiment/aersp-ov-thin-line-history): variant 5 whose selected pixels outside the
+            // same-phase still check mix in the accumulated history (the previous output) with the selected route's
+            // 5-tap Catmull-Rom filter and weight 0.8, scaled by Cross5 (variant 10) or fixed (variant 11).
+            ID3D11RenderTargetView *accumOutput = nullptr;      // This frame's output again, the next frame's accumulated history.
+            ID3D11ShaderResourceView *accumPrevious = nullptr;  // The accumulated history (t14).
+            ID3D11ShaderResourceView *previousVelocity = nullptr; // Variant 10: the previous frame's velocity for Cross5 (t15).
         };
 
         /**
@@ -373,7 +379,8 @@ class SMAA {
         SMAATechniqueInterface *        selectedEdgeTechniques[4];  // [input]
         SMAATechniqueInterface *        selectedNeighborhoodTechnique, *selectedSeedResolveTechnique, *selectedCross5ResolveTechnique;
         SMAATechniqueInterface *        fusedReprojectionNeighborhoodTechnique;    // only with reprojection
-        SMAATechniqueInterface *        fusedEdgeNeighborhoodTechniques[10];        // Edge T2x-R [edgeVariant], only with reprojection
+        SMAATechniqueInterface *        fusedEdgeNeighborhoodTechniques[13];        // Edge T2x-R [edgeVariant], only with reprojection; 12 is the still
+                                                                                    // frame of variants 10 and 11 (variant 5 that also writes accumOutput)
         SMAATechniqueInterface *        fusedEdgeImplTechniques[7][2] = {};         // Edge T2x-R [edgeImpl][variant 4 or 5], edgeImpl 1..6
         SMAATechniqueInterface *        selectedNeighborhoodStillTechniques[2]; // replaced still frames: [stillVariant - 1]
 
