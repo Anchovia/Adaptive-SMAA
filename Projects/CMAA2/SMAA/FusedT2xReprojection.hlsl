@@ -225,7 +225,17 @@ void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 te
     spatial = FusedNeighborhood(int2(position.xy), texcoord, offset, pixelVelocity);
     float2 velocity = -pixelVelocity;
 #endif
+    // Timing trial (FUSED_ROUNDTRIP): 0 this frame's colour as computed, 1 the exact sRGB curve, 2 the measured GPU tables.
+#ifndef FUSED_ROUNDTRIP
+#define FUSED_ROUNDTRIP 2
+#endif
+#if FUSED_ROUNDTRIP == 0
+    float4 current = spatial;
+#elif FUSED_ROUNDTRIP == 1
+    float4 current = float4(FusedSRGBToLinear(round(FusedLinearToSRGB(spatial.rgb) * 255.0) / 255.0), round(saturate(spatial.a) * 255.0) / 255.0);
+#else
     float4 current = FusedHistoryRoundTrip(spatial);
+#endif
     float4 previous = SMAASamplePoint(colorTexPrev, texcoord + velocity);
     float delta = abs(current.a * current.a - previous.a * previous.a) / 5.0;
     float weight = 0.5 * saturate(1.0 - sqrt(delta) * SMAA_REPROJECTION_WEIGHT_SCALE);
