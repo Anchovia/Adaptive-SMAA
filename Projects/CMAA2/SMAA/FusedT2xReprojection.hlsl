@@ -58,7 +58,10 @@ float4 FusedHistoryRoundTrip(float4 c) {
 // edge threshold): a pixel whose previous colour differs from this frame's by more than EDGE_DETAIL_THRESHOLD and lies in
 // the range of this frame's 3x3 input colours (widened by EDGE_DETAIL_TOLERANCE). The other jitter phase samples the same
 // surface half a pixel away, so its colour stays in that range; a disoccluded or moving surface usually does not, and
-// those pixels stay unselected. Compared in square-root space (close to the display encoding). The history is the spatial frame, as in SMAA T2x-R, so the selection never feeds back.
+// those pixels stay unselected. Compared in square-root space (close to the display encoding).
+// EDGE_DETAIL_RANGE 9 tests the 3x3 range, 5 the centre and its four axis neighbours (cheaper), 0 no range at all but an
+// upper bound EDGE_DETAIL_MAX on the difference (no extra reads; the history is the previous spatial frame, so a wrong
+// pick blends in one frame of another surface at most). The history is the spatial frame, as in SMAA T2x-R, so the selection never feeds back.
 #ifndef EDGE_SELECT_SIDES
 #define EDGE_SELECT_SIDES 2
 #endif
@@ -71,24 +74,36 @@ float4 FusedHistoryRoundTrip(float4 c) {
 #ifndef EDGE_DETAIL_THRESHOLD
 #define EDGE_DETAIL_THRESHOLD (3.0 / 255.0)
 #endif
+#ifndef EDGE_DETAIL_RANGE
+#define EDGE_DETAIL_RANGE 9
+#endif
+#ifndef EDGE_DETAIL_MAX
+#define EDGE_DETAIL_MAX (32.0 / 255.0)
+#endif
 #ifndef EDGE_DETAIL_TOLERANCE
 #define EDGE_DETAIL_TOLERANCE (1.0 / 255.0)
 #endif
 Texture2D fusedPreviousEdges : register(t10);
 bool FusedJitterDetail(int2 p, float3 current, float3 previous) {
     const float3 a = sqrt(saturate(current)), b = sqrt(saturate(previous)), d = abs(a - b);
+    const float maxDiff = max(d.r, max(d.g, d.b));
+#if EDGE_DETAIL_RANGE == 0
+    return maxDiff > EDGE_DETAIL_THRESHOLD && maxDiff < EDGE_DETAIL_MAX;
+#else
     bool inRange = false;
-    [branch] if (max(d.r, max(d.g, d.b)) > EDGE_DETAIL_THRESHOLD) {
+    [branch] if (maxDiff > EDGE_DETAIL_THRESHOLD) {
         const int2 last = int2(SMAA_RT_METRICS.zw) - 1;
         float3 lo = 1.0, hi = 0.0;
         [unroll] for (int y = -1; y <= 1; ++y)
             [unroll] for (int x = -1; x <= 1; ++x) {
+                if (EDGE_DETAIL_RANGE == 5 && x != 0 && y != 0) continue;
                 const float3 s = sqrt(saturate(colorTex.Load(int3(clamp(p + int2(x, y), int2(0, 0), last), 0)).rgb));
                 lo = min(lo, s); hi = max(hi, s);
             }
         inRange = all(b >= lo - EDGE_DETAIL_TOLERANCE) && all(b <= hi + EDGE_DETAIL_TOLERANCE);
     }
     return inRange;
+#endif
 }
 bool FusedNearEdge(Texture2D edges, int2 p) {
     const int2 last = int2(SMAA_RT_METRICS.zw) - 1;

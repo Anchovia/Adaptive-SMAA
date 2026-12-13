@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-MODES = ['SS-REF', 'O-1X', 'O-T2X', 'O-T2X-R', 'O-SEL', 'A-SEL', 'O-FR', 'A-FR', 'O-ER', 'A-ER', 'O-ER3', 'A-ER3', 'O-ERD', 'A-ERD']
+MODES = ['SS-REF', 'O-1X', 'O-T2X', 'O-T2X-R', 'O-SEL', 'A-SEL', 'O-FR', 'A-FR', 'O-ER', 'A-ER', 'O-ER3', 'A-ER3', 'O-ERD', 'A-ERD', 'O-ERD5', 'A-ERD5', 'O-ERDB', 'A-ERDB']
 
 
 def load(p):

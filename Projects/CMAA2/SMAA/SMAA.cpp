@@ -263,11 +263,13 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     selectedSeedResolveTechnique    = techniqueManagerInterface->CreateTechnique("SelectedSeedResolvePS", defines);
     selectedCross5ResolveTechnique  = techniqueManagerInterface->CreateTechnique("SelectedResolveVelocityCross5PS", defines);
     fusedReprojectionNeighborhoodTechnique = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS", defines) : nullptr;
-    for (int variant = 0; variant < 3; variant++) {
+    static const char * const detailRange[] = { "9", "9", "9", "5", "0" };
+    for (int variant = 0; variant < 5; variant++) {
         std::vector<D3D_SHADER_MACRO> edgeDefines(defines.begin(), defines.end() - 1);
         edgeDefines.push_back({ "FUSED_EDGE_SELECTIVE", "1" });
         edgeDefines.push_back({ "EDGE_SELECT_SIDES", variant == 1 ? "3" : "2" });
-        edgeDefines.push_back({ "EDGE_SELECT_DETAIL", variant == 2 ? "1" : "0" });
+        edgeDefines.push_back({ "EDGE_SELECT_DETAIL", variant >= 2 ? "1" : "0" });
+        edgeDefines.push_back({ "EDGE_DETAIL_RANGE", detailRange[variant] });
         edgeDefines.push_back(defines.back());
         fusedEdgeNeighborhoodTechniques[variant] = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS", edgeDefines) : nullptr;
     }

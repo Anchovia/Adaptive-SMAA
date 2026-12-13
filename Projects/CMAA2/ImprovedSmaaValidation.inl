@@ -47,7 +47,7 @@ static void ImprovedSmaaInstallAbortStack() {
 class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
     // temporal: -1 off, else vaSMAAWrapper::Temporal (0 T2x, 1 T2x Reprojected, 2 Selected + Cross5, 3 T2x-R Fast)
     // noSkip: T2x-R Fast with the velocity pass on every frame (validation only).
-    // edge: Edge T2x-R selection, 0 both sides of an edge, 1 3x3 neighbourhood, 2 both sides + jitter-consistent detail (validation only).
+    // edge: Edge T2x-R selection, 0 both sides of an edge, 1 3x3 neighbourhood, 2 both sides + jitter-consistent detail, 3 the same with a cross range, 4 with a difference band (validation only).
     struct Mode {const char *name; CMAA2Sample::AAType aa; int preset; int temporal=-1; bool noSkip=false; int edge=0;};
     std::vector<Mode> m_modes;
     bool m_showcase,m_minecraft,m_s2x,m_micro=false,m_started=false,m_done=false,m_failed=false,m_rendered=false;
@@ -100,7 +100,9 @@ public:
                      {"O-FR",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3},{"A-FR",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3},
                      {"O-ER",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4},{"A-ER",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4},
                      {"O-ER3",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,1},{"A-ER3",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,1},
-                     {"O-ERD",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,2},{"A-ERD",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,2}};
+                     {"O-ERD",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,2},{"A-ERD",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,2},
+                     {"O-ERD5",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,3},{"A-ERD5",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,3},
+                     {"O-ERDB",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,4},{"A-ERDB",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,4}};
             // vaCameraControllerFreeFlight at 1000 FPS (deltaTime 0.001): rotation speed 0.5, 0.005 rad per unit,
             // smoothing rate 200, yaw rounded to 5 decimals.
             const float perCount=0.5f*0.005f,share=vaMath::TimeIndependentLerpF(0.001f,200.0f);
@@ -136,7 +138,9 @@ public:
                  // Edge T2x-R (the T2x-R Fast resolve only next to SMAA edges, jitter on in every frame)
                  {"O-ER",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4},{"A-ER",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4},
                  {"O-ER3",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,1},{"A-ER3",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,1},
-                     {"O-ERD",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,2},{"A-ERD",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,2}};
+                     {"O-ERD",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,2},{"A-ERD",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,2},
+                     {"O-ERD5",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,3},{"A-ERD5",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,3},
+                     {"O-ERDB",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,4},{"A-ERDB",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,4}};
     }
     void Tick(AutoBenchTool& tool,float) override {
         const double now=m_parent.GetApplication().GetTimeFromStart();
@@ -278,7 +282,7 @@ public:
         using AA=CMAA2Sample::AAType;
         // case 4 (SMAA + T2x-R), the shipped Improved, T2x-R Fast, its parts (fused resolve alone) and T2x-R with Adaptive.
         m_modes={{"O-T2X-R",AA::SMAA,1},{"O-FR-NS",AA::SMAA,3,true},{"O-FR",AA::SMAA,3},{"A-T2X-R",AA::SMAA_Adaptive,1},{"A-FR",AA::SMAA_Adaptive,3},{"A-SEL",AA::SMAA_Adaptive,2},
-                 {"O-ER",AA::SMAA,4},{"A-ER",AA::SMAA_Adaptive,4},{"O-ER3",AA::SMAA,4,false,1},{"A-ER3",AA::SMAA_Adaptive,4,false,1},{"O-ERD",AA::SMAA,4,false,2},{"A-ERD",AA::SMAA_Adaptive,4,false,2}};
+                 {"O-ER",AA::SMAA,4},{"A-ER",AA::SMAA_Adaptive,4},{"O-ER3",AA::SMAA,4,false,1},{"A-ER3",AA::SMAA_Adaptive,4,false,1},{"O-ERD",AA::SMAA,4,false,2},{"A-ERD",AA::SMAA_Adaptive,4,false,2},{"O-ERD5",AA::SMAA,4,false,3},{"A-ERD5",AA::SMAA_Adaptive,4,false,3},{"O-ERDB",AA::SMAA,4,false,4},{"A-ERDB",AA::SMAA_Adaptive,4,false,4}};
         // IMPROVED_SMAA_ONLY=<name,name,...>: only these modes (short trials; the report records the list).
         char only[512]={};
         if(GetEnvironmentVariableA("IMPROVED_SMAA_ONLY",only,sizeof(only))>0) {
