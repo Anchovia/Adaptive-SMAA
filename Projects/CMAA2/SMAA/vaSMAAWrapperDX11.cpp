@@ -723,6 +723,9 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
         // T2x-R Fast: the neighborhood pass also resolves (with valid history; the first frame resolves as T2x-R does).
         SMAA::FusedResolveTargets fused = { dstRT->SafeCast<vaTextureDX11*>( )->GetRTV( ), m_temporalHistoryValid? previousHistory->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr,
             m_fusedEdgeSelective, m_fusedEdgeVariant };
+        if( m_fusedEdgeImpl != 0 && (!m_fusedEdgeSelective || (m_fusedEdgeVariant != 4 && m_fusedEdgeVariant != 5) || m_fusedEdgeImpl < 0 || m_fusedEdgeImpl > 6) )
+            return vaDrawResultFlags::UnspecifiedError;   // SetFusedEdgeImpl: variants 4 and 5 only
+        fused.edgeImpl = m_fusedEdgeImpl;
         // Same-phase check (edge variant 5): frames t, t-1 and t-2 with one camera and a spatial frame t-2 since the reset.
         // Variant 6 also checks the other frames with a spatial frame t-2 (reprojected, phaseMotion).
         const bool phaseRing = m_fusedEdgeSelective && m_fusedEdgeVariant >= 5 && m_temporalHistoryPrevious2 != nullptr;
@@ -889,7 +892,10 @@ SMAATechniqueInterface* vaSMAAWrapperDX11::CreateTechnique( const char * _name, 
     if( name == "FusedT2xReprojectionNeighborhoodPS" )
     {
         tech->VS->CreateShaderAndILFromFile( shaderFileName, vsVersion, "DX10_SMAANeighborhoodBlendingVS", inputElements, shaderMacros, true );
-        tech->PS->CreateShaderFromFile( L"SMAA/FusedT2xReprojection.hlsl", psVersion, name, shaderMacros, true );
+        // Edge T2x-R selection cost: the gather implementations (FUSED_PS_5_0) and their control compile as ps_5_0.
+        bool ps50 = false;
+        for( const auto & m : shaderMacros ) ps50 = ps50 || (m.first == "FUSED_PS_5_0" && m.second == "1");
+        tech->PS->CreateShaderFromFile( L"SMAA/FusedT2xReprojection.hlsl", ps50? "ps_5_0" : psVersion, name, shaderMacros, true );
         tech->DSS = m_DisableDepthStencil;
         tech->BS = m_NoBlending;
         for( int i = 0; i < 4; i++ ) tech->BlendFactor[i] = 0;

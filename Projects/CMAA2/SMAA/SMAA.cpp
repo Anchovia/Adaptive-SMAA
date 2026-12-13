@@ -274,6 +274,18 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
         edgeDefines.push_back({ "EDGE_PHASE_REVERSE", variant == 7 ? "1" : "0" });
         edgeDefines.push_back(defines.back());
         fusedEdgeNeighborhoodTechniques[variant] = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS", edgeDefines) : nullptr;
+        // Selection cost implementations of variants 4 and 5 (FusedResolveTargets::edgeImpl).
+        for (int impl = 1; impl < 7 && (variant == 4 || variant == 5); impl++) {
+            std::vector<D3D_SHADER_MACRO> implDefines(edgeDefines.begin(), edgeDefines.end() - 1);
+            implDefines.push_back({ "EDGE_SELECT_GATHER", (impl == 1 || impl == 3) ? "1" : "0" });
+            implDefines.push_back({ "EDGE_SELECT_ORDER", (impl == 2 || impl == 3) ? "1" : "0" });
+            implDefines.push_back({ "EDGE_SELECT_PREVIOUS", impl == 4 ? "0" : "1" });
+            implDefines.push_back({ "EDGE_SELECT_ONLY", impl == 5 ? "1" : "0" });
+            if (impl == 1 || impl == 3 || impl == 6)
+                implDefines.push_back({ "FUSED_PS_5_0", "1" });   // GatherRed/GatherGreen need ps_5_0 (vaSMAAWrapperDX11::CreateTechnique)
+            implDefines.push_back(edgeDefines.back());
+            fusedEdgeImplTechniques[impl][variant - 4] = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS", implDefines) : nullptr;
+        }
     }
     selectedNeighborhoodStillTechniques[0] = techniqueManagerInterface->CreateTechnique("SelectedNeighborhoodStillPhasePS", defines);
     selectedNeighborhoodStillTechniques[1] = techniqueManagerInterface->CreateTechnique("SelectedNeighborhoodStillPhaseDepthUncheckedPS", defines);
@@ -731,7 +743,15 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
     const int still = (selected && selected->stillPrevious) ? selected->stillVariant : 0;
     assert( (selected == nullptr || (selected->stillPrevious != nullptr) == (selected->stillVariant != 0)) && still >= 0 && still <= 2 );
     assert( (still == 1) == (selected && selected->stillPrevious2 != nullptr) && (still == 2) == (selected && selected->stillDepth != nullptr && selected->stillPreviousDepth != nullptr) );
-    (still ? selectedNeighborhoodStillTechniques[still - 1] : selected ? selectedNeighborhoodTechnique : fused ? (fused->edgeSelective ? fusedEdgeNeighborhoodTechniques[FusedEdgeTechnique( *fused )] : fusedReprojectionNeighborhoodTechnique) : neighborhoodBlendingTechnique)->ApplyStates( context );
+    SMAATechniqueInterface *fusedTechnique = fused ? fusedReprojectionNeighborhoodTechnique : nullptr;
+    if( fused && fused->edgeSelective )
+    {
+        const int variant = FusedEdgeTechnique( *fused );
+        // The selection cost implementations exist for variants 4 and 5 only (variant 5 runs 4 without frame t-2).
+        assert( fused->edgeImpl >= 0 && fused->edgeImpl < 7 && (fused->edgeImpl == 0 || variant == 4 || variant == 5) );
+        fusedTechnique = fused->edgeImpl != 0 ? fusedEdgeImplTechniques[fused->edgeImpl][variant - 4] : fusedEdgeNeighborhoodTechniques[variant];
+    }
+    (still ? selectedNeighborhoodStillTechniques[still - 1] : selected ? selectedNeighborhoodTechnique : fused ? fusedTechnique : neighborhoodBlendingTechnique)->ApplyStates( context );
     // Replaced still frame: the previous spatial frame (t4), then the spatial frame t-2 (t13) or the two depths (t14, t15).
     ID3D11ShaderResourceView *stillViews[3] = { still ? selected->stillPrevious2 : nullptr, still ? selected->stillDepth : nullptr, still ? selected->stillPreviousDepth : nullptr };
     if( still )

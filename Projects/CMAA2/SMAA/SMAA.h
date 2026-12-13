@@ -142,6 +142,11 @@ class SMAA {
             bool phaseMotion = false;               // Variants 6 and 7: the camera moved in t-2..t (reprojected check, needs depth and reprojectionConstants).
             ID3D11ShaderResourceView *depth = nullptr;          // Variant 6 with phaseMotion: this frame's depth (t13).
             ID3D11Buffer *reprojectionConstants = nullptr;      // Variant 6 with phaseMotion: SMAAReprojectionConstants (b1) with PreviousViewProj2.
+            int edgeImpl = 0;                       // Variants 4 and 5 (experiment/edge-t2xr-selection-cost): 0 as is, 1 gathers
+                                                    // (EDGE_SELECT_GATHER), 2 band before the previous edges (EDGE_SELECT_ORDER),
+                                                    // 3 both; diagnostics with another output: 4 no previous edges
+                                                    // (EDGE_SELECT_PREVIOUS 0), 5 selection without resolve (EDGE_SELECT_ONLY);
+                                                    // 6 as 0 compiled as ps_5_0 (control for 1 and 3, which need ps_5_0).
         };
 
         /**
@@ -369,6 +374,7 @@ class SMAA {
         SMAATechniqueInterface *        selectedNeighborhoodTechnique, *selectedSeedResolveTechnique, *selectedCross5ResolveTechnique;
         SMAATechniqueInterface *        fusedReprojectionNeighborhoodTechnique;    // only with reprojection
         SMAATechniqueInterface *        fusedEdgeNeighborhoodTechniques[10];        // Edge T2x-R [edgeVariant], only with reprojection
+        SMAATechniqueInterface *        fusedEdgeImplTechniques[7][2] = {};         // Edge T2x-R [edgeImpl][variant 4 or 5], edgeImpl 1..6
         SMAATechniqueInterface *        selectedNeighborhoodStillTechniques[2]; // replaced still frames: [stillVariant - 1]
 
         SMAATechniqueInterface * msaaOrderRenderTechnique;

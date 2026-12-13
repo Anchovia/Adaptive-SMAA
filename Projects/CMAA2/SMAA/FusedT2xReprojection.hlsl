@@ -62,6 +62,20 @@ float4 FusedHistoryRoundTrip(float4 c) {
 // EDGE_DETAIL_RANGE 9 tests the 3x3 range, 5 the centre and its four axis neighbours (cheaper), 0 no range at all but an
 // upper bound EDGE_DETAIL_MAX on the difference (no extra reads; the history is the previous spatial frame, so a wrong
 // pick blends in one frame of another surface at most). The history is the spatial frame, as in SMAA T2x-R, so the selection never feeds back.
+// Selection cost (experiment/edge-t2xr-selection-cost; variants 4 and 5 only). EDGE_SELECT_GATHER 1 reads the three
+// texels of each near-edge test with two gathers. EDGE_SELECT_ORDER 1 runs the difference band before the previous-edge
+// test, so pixels that the band selects skip those reads. Both select the same pixels as 0. Diagnostics (the output
+// differs): EDGE_SELECT_PREVIOUS 0 drops the previous-edge test, EDGE_SELECT_ONLY 1 selects but never resolves (the
+// output alpha holds the selection, so it is not optimised away).
+#ifndef EDGE_SELECT_GATHER
+#define EDGE_SELECT_GATHER 0
+#endif
+#ifndef EDGE_SELECT_ORDER
+#define EDGE_SELECT_ORDER 0
+#endif
+#ifndef EDGE_SELECT_ONLY
+#define EDGE_SELECT_ONLY 0
+#endif
 #ifndef EDGE_SELECT_SIDES
 #define EDGE_SELECT_SIDES 2
 #endif
@@ -262,6 +276,12 @@ bool FusedNearEdge(Texture2D edges, int2 p) {
     [unroll] for (int y = -1; y <= 1; ++y)
         [unroll] for (int x = -1; x <= 1; ++x)
             near = near || any(edges.Load(int3(clamp(p + int2(x, y), int2(0, 0), last), 0)).rg > 0.0);
+#elif EDGE_SELECT_SIDES == 2 && EDGE_SELECT_GATHER
+    // The 2x2 footprint whose top-left texel is p: w = p, z = p + (1, 0), x = p + (0, 1). The clamp sampler (s1) repeats
+    // the last column and row as min() does below.
+    const float2 uv = (float2(p) + 1.0) * SMAA_RT_METRICS.xy;
+    const float4 r = edges.GatherRed(PointSampler, uv), g = edges.GatherGreen(PointSampler, uv);
+    bool near = r.w > 0.0 || g.w > 0.0 || r.z > 0.0 || g.x > 0.0;
 #else
     bool near = any(edges.Load(int3(p, 0)).rg > 0.0);
 #if EDGE_SELECT_SIDES == 2
@@ -278,16 +298,24 @@ void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 te
     float2 velocity = -SMAA_DECODE_VELOCITY(SMAASamplePoint(velocityTex, texcoord).rg);
 #if FUSED_EDGE_SELECTIVE
     bool selected = FusedNearEdge(edgesTex, int2(position.xy));
+#if EDGE_SELECT_DETAIL && EDGE_SELECT_ORDER
+    float4 previous = SMAASamplePoint(colorTexPrev, texcoord + velocity);
+    [branch] if (!selected) selected = FusedJitterDetail(int2(position.xy), spatial.rgb, previous.rgb);
+#endif
 #if EDGE_SELECT_PREVIOUS
     const float2 previousUV = texcoord + velocity;
     if (!selected && all(previousUV >= 0.0) && all(previousUV < 1.0))
         selected = FusedNearEdge(fusedPreviousEdges, int2(floor(previousUV * SMAA_RT_METRICS.zw)));
 #endif
-#if EDGE_SELECT_DETAIL
+#if EDGE_SELECT_DETAIL && !EDGE_SELECT_ORDER
     float4 previous = SMAASamplePoint(colorTexPrev, texcoord + velocity);
     [branch] if (!selected) selected = FusedJitterDetail(int2(position.xy), spatial.rgb, previous.rgb);
 #endif
     output = spatial;
+#if EDGE_SELECT_ONLY
+    output.a = selected ? 1.0 : 0.0;
+    selected = false;
+#endif
     [branch] if (selected) {
 #endif
     float4 current = FusedHistoryRoundTrip(spatial);

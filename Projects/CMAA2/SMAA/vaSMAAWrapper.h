@@ -92,6 +92,7 @@ namespace VertexAsylum
         bool                        m_objectMotionVectors           = false;  // object motion vectors over the camera velocity (experiment, not -R)
         int                         m_lastFrameMovingObjects        = 0;      // validation harness: moving rigid draws written to the velocity
         bool                        m_stageTimers                   = false;  // validation harness: profiler scopes per pass (SetStageTimers)
+        int                         m_fusedEdgeImpl                 = 0;      // validation harness: SMAA::FusedResolveTargets::edgeImpl (SetFusedEdgeImpl)
 
         //bool                        m_debugShowEdges;
 
@@ -117,6 +118,11 @@ namespace VertexAsylum
         // SMAAStageObjectVelocity, SMAAStageEdges (with the clears), SMAAStageWeights, SMAAStageNeighborhood (with the
         // fused resolve) and SMAAStageResolve (T2x-R's resolve pass; empty when fused). Off by default.
         void                        SetStageTimers( bool enabled )      { m_stageTimers = enabled; }
+        // Edge T2x-R selection cost (experiment/edge-t2xr-selection-cost): SMAA::FusedResolveTargets::edgeImpl for edge
+        // variants 4 and 5 (1 gathers, 2 band first, 3 both; 4 and 5 are diagnostics with another output; 6 is 0 compiled
+        // as ps_5_0, the control for 1 and 3). 0 by default;
+        // Draw() fails with another variant.
+        void                        SetFusedEdgeImpl( int impl )        { m_fusedEdgeImpl = impl; }
         bool                        LastFrameCameraJittered( ) const    { return m_lastFrameCameraJittered; }
         // Adaptive SMAA (SMAA_ADAPTIVE_SEARCH): per-preset search tiers stored with the edges in an RGBA8 target.
         void                        SetAdaptiveSearch( bool enabled )   { m_adaptiveSearch = enabled; }
