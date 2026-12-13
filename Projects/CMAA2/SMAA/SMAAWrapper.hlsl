@@ -49,6 +49,22 @@ struct SMAAReprojectionConstants
 #endif
 };
 
+// Object motion vectors (experiment/edge-t2xr-object-velocity): per-draw matrices of a rigid object whose world
+// transform changed since the previous frame. Separate from the camera/depth reprojection above: the -R cases stay
+// camera-only, and the modes that add these are named differently.
+struct SMAAObjectVelocityConstants
+{
+#ifndef INCLUDED_FROM_CPP
+    float4x4 CurrentObjectToJitteredClip;
+    float4x4 CurrentObjectToUnjitteredClip;
+    float4x4 PreviousObjectToClip;
+#else
+    VertexAsylum::vaMatrix4x4 CurrentObjectToJitteredClip;
+    VertexAsylum::vaMatrix4x4 CurrentObjectToUnjitteredClip;
+    VertexAsylum::vaMatrix4x4 PreviousObjectToClip;
+#endif
+};
+
 // the rest below is shader only code
 #ifndef INCLUDED_FROM_CPP
 
@@ -66,6 +82,11 @@ cbuffer SMAAGlobals : register( b0 )
 cbuffer SMAAReprojectionGlobals : register( b1 )
 {
     SMAAReprojectionConstants g_SMAAReprojection;
+}
+
+cbuffer SMAAObjectVelocityGlobals : register( b3 )
+{
+    SMAAObjectVelocityConstants g_SMAAObjectVelocity;
 }
 
 
@@ -238,6 +259,45 @@ float2 DX10_SMAAGenerateCameraVelocityPS(float4 position : SV_POSITION,
     // Official SMAA resolve negates this value before adding it to the current
     // UV, so store currentUV - previousUV (the motion-blur convention).
     return currentUnjitteredUV - previousUV;
+}
+
+// Object motion vectors: the moving rigid objects are drawn again over the camera velocity with their current and
+// previous world transforms (the same mesh vertex layout as the scene pass). Only the pixels where the object is the
+// visible surface are written: the rasterised depth must equal the scene depth of this frame (the scene pass drew it
+// with the same jittered matrix), which also leaves out alpha-tested holes and occluded parts.
+struct SMAAObjectVelocityVertexInput
+{
+    float3 Position : SV_Position;
+    float4 Color : COLOR;
+    float4 Normal : NORMAL;
+    float2 Texcoord0 : TEXCOORD0;
+    float2 Texcoord1 : TEXCOORD1;
+};
+
+struct SMAAObjectVelocityVertexOutput
+{
+    float4 Position : SV_Position;
+    float4 CurrentUnjitteredClip : TEXCOORD0;
+    float4 PreviousClip : TEXCOORD1;
+};
+
+SMAAObjectVelocityVertexOutput DX10_SMAAGenerateObjectVelocityVS(const in SMAAObjectVelocityVertexInput input)
+{
+    SMAAObjectVelocityVertexOutput output;
+    const float4 localPosition = float4(input.Position, 1.0);
+    output.Position = mul(g_SMAAObjectVelocity.CurrentObjectToJitteredClip, localPosition);
+    output.CurrentUnjitteredClip = mul(g_SMAAObjectVelocity.CurrentObjectToUnjitteredClip, localPosition);
+    output.PreviousClip = mul(g_SMAAObjectVelocity.PreviousObjectToClip, localPosition);
+    return output;
+}
+
+float2 DX10_SMAAGenerateObjectVelocityPS(const in SMAAObjectVelocityVertexOutput input) : SV_TARGET
+{
+    // clip() and not discard: SelectedTemporal.hlsl redefines discard while it includes this file.
+    clip(1.0e-5 - abs(input.Position.z - depthTex.Load(int3(int2(input.Position.xy), 0)).r));
+    const float2 currentNDC = input.CurrentUnjitteredClip.xy / input.CurrentUnjitteredClip.w;
+    const float2 previousNDC = input.PreviousClip.xy / input.PreviousClip.w;
+    return float2(currentNDC.x * 0.5 + 0.5, 0.5 - currentNDC.y * 0.5) - float2(previousNDC.x * 0.5 + 0.5, 0.5 - previousNDC.y * 0.5);
 }
 
 void DX10_SMAASeparatePS(float4 position : SV_POSITION,

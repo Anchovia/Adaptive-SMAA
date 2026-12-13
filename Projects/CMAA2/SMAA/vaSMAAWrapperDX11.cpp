@@ -136,6 +136,11 @@ namespace VertexAsylum
         vaTypedConstantBufferWrapper<SMAAReprojectionConstants>
                                     m_reprojectionConstantsBuffer;
         vaAutoRMI<vaPixelShader>    m_generateCameraVelocityPS;
+        SMAAObjectVelocityConstants m_objectVelocityConstants;     // object motion vectors (SetObjectMotionVectors)
+        vaTypedConstantBufferWrapper<SMAAObjectVelocityConstants>
+                                    m_objectVelocityConstantsBuffer;
+        vaAutoRMI<vaVertexShader>   m_generateObjectVelocityVS;
+        vaAutoRMI<vaPixelShader>    m_generateObjectVelocityPS;
 
         // m_scratchPostProcessColorIgnoreSRGBConvView = vaTexture::CreateView( *m_scratchPostProcessColor, m_scratchPostProcessColor->GetBindSupportFlags(), 
         //     vaResourceFormatHelpers::StripSRGB( m_scratchPostProcessColor->GetSRVFormat() ), vaResourceFormatHelpers::StripSRGB( m_scratchPostProcessColor->GetRTVFormat() ), vaResourceFormatHelpers::StripSRGB( m_scratchPostProcessColor->GetDSVFormat() ), vaResourceFormatHelpers::StripSRGB( m_scratchPostProcessColor->GetUAVFormat() ) );
@@ -147,7 +152,8 @@ namespace VertexAsylum
 
     private:
         virtual vaDrawResultFlags       Draw( vaRenderDeviceContext & deviceContext, const shared_ptr<vaTexture> & inputColor, const shared_ptr<vaTexture> & optionalInLuma = nullptr,
-                                                const shared_ptr<vaTexture> & optionalDepth = nullptr, const vaCameraBase * optionalCamera = nullptr ) override;
+                                                const shared_ptr<vaTexture> & optionalDepth = nullptr, const vaCameraBase * optionalCamera = nullptr,
+                                                const vaRenderMeshDrawList * optionalObjectDrawList = nullptr ) override;
         virtual void                    CleanupTemporaryResources( ) override;
         virtual void                    ReleaseTemporalTextures( ) override;
         virtual void                    ResetTemporalHistory( ) override;
@@ -193,10 +199,11 @@ namespace VertexAsylum
 
         // Applies SMAA to currently selected render target using provided inputs
         virtual vaDrawResultFlags   Draw( vaRenderDeviceContext & deviceContext, const shared_ptr<vaTexture> & inputColor, const shared_ptr<vaTexture> & optionalInLuma = nullptr,
-                                            const shared_ptr<vaTexture> & optionalDepth = nullptr, const vaCameraBase * optionalCamera = nullptr ) override
+                                            const shared_ptr<vaTexture> & optionalDepth = nullptr, const vaCameraBase * optionalCamera = nullptr,
+                                            const vaRenderMeshDrawList * optionalObjectDrawList = nullptr ) override
         {
             // NOT IMPLEMENTED IN DX12
-            deviceContext; inputColor, optionalInLuma, optionalDepth, optionalCamera;
+            deviceContext; inputColor, optionalInLuma, optionalDepth, optionalCamera, optionalObjectDrawList;
             deviceContext.GetRenderTarget()->ClearRTV( deviceContext, vaVector4( 1.0f, 0.0f, 1.0f, 0.0f ) );
             return vaDrawResultFlags::None;  
         }
@@ -213,12 +220,23 @@ using namespace VertexAsylum;
 static const bool c_useTypedUAVStores = false;
 
 vaSMAAWrapperDX11::vaSMAAWrapperDX11( const vaRenderingModuleParams & params ) : vaSMAAWrapper( params ),
-    m_reprojectionConstantsBuffer( params ), m_generateCameraVelocityPS( params.RenderDevice )
+    m_reprojectionConstantsBuffer( params ), m_generateCameraVelocityPS( params.RenderDevice ),
+    m_objectVelocityConstantsBuffer( params ), m_generateObjectVelocityVS( params.RenderDevice ), m_generateObjectVelocityPS( params.RenderDevice )
 {
     params; // unreferenced
 
     ID3D11Device * device = params.RenderDevice.SafeCast<vaRenderDeviceDX11*>( )->GetPlatformDevice();
     m_generateCameraVelocityPS->CreateShaderFromFile( L"SMAA/SMAAWrapper.hlsl", "ps_5_0", "DX10_SMAAGenerateCameraVelocityPS", {}, true );
+    {   // object motion vectors: the vertex layout of vaRenderMesh::StandardVertex
+        std::vector<vaVertexInputElementDesc> inputElements;
+        inputElements.push_back( { "SV_Position", 0, vaResourceFormat::R32G32B32_FLOAT, 0, vaVertexInputElementDesc::AppendAlignedElement, vaVertexInputElementDesc::InputClassification::PerVertexData, 0 } );
+        inputElements.push_back( { "COLOR", 0, vaResourceFormat::R8G8B8A8_UNORM, 0, vaVertexInputElementDesc::AppendAlignedElement, vaVertexInputElementDesc::InputClassification::PerVertexData, 0 } );
+        inputElements.push_back( { "NORMAL", 0, vaResourceFormat::R32G32B32A32_FLOAT, 0, vaVertexInputElementDesc::AppendAlignedElement, vaVertexInputElementDesc::InputClassification::PerVertexData, 0 } );
+        inputElements.push_back( { "TEXCOORD", 0, vaResourceFormat::R32G32_FLOAT, 0, vaVertexInputElementDesc::AppendAlignedElement, vaVertexInputElementDesc::InputClassification::PerVertexData, 0 } );
+        inputElements.push_back( { "TEXCOORD", 1, vaResourceFormat::R32G32_FLOAT, 0, vaVertexInputElementDesc::AppendAlignedElement, vaVertexInputElementDesc::InputClassification::PerVertexData, 0 } );
+        m_generateObjectVelocityVS->CreateShaderAndILFromFile( L"SMAA/SMAAWrapper.hlsl", "vs_5_0", "DX10_SMAAGenerateObjectVelocityVS", inputElements, {}, true );
+        m_generateObjectVelocityPS->CreateShaderFromFile( L"SMAA/SMAAWrapper.hlsl", "ps_5_0", "DX10_SMAAGenerateObjectVelocityPS", {}, true );
+    }
     HRESULT hr;
     {
         CD3D11_DEPTH_STENCIL_DESC desc = CD3D11_DEPTH_STENCIL_DESC( CD3D11_DEFAULT( ) );
@@ -467,7 +485,7 @@ bool vaSMAAWrapperDX11::UpdateResources( vaRenderDeviceContext & deviceContext, 
 }
 
 vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext, const shared_ptr<vaTexture> & inputColor, const shared_ptr<vaTexture> & optionalInLuma,
-    const shared_ptr<vaTexture> & optionalDepth, const vaCameraBase * optionalCamera )
+    const shared_ptr<vaTexture> & optionalDepth, const vaCameraBase * optionalCamera, const vaRenderMeshDrawList * optionalObjectDrawList )
 {
     vaRenderDeviceContext::RenderOutputsState rtState = deviceContext.GetOutputs( );
 
@@ -493,7 +511,7 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
     // and previous view-projection matrices. The camera carries the jitter; the previous matrix and the still test
     // use the unjittered one. The selected route and T2x-R Fast skip the pass on frames with the previous frame's camera.
     bool cameraStill = false;
-    m_lastFrameStillVariant = 0; m_lastFrameVelocitySkipped = false; m_lastFrameCameraJittered = false; m_lastFramePhaseCheck = false; m_lastFramePhaseMotionCheck = false;   // validation harness
+    m_lastFrameStillVariant = 0; m_lastFrameVelocitySkipped = false; m_lastFrameCameraJittered = false; m_lastFramePhaseCheck = false; m_lastFramePhaseMotionCheck = false; m_lastFrameMovingObjects = 0;   // validation harness
     bool phaseMotion = false;   // Edge T2x-R variant 6: the reprojected same-phase check runs in this frame
     if( m_selectedTemporal || m_nativeReprojection )
     {
@@ -534,6 +552,49 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
             deviceContext.SetRenderTarget( nullptr, nullptr, false );
             if( velocityResult != vaDrawResultFlags::None )
                 return velocityResult;
+        }
+
+        // Object motion vectors (SetObjectMotionVectors): the rigid objects whose world transform changed since the
+        // previous frame are drawn over the camera velocity with their current and previous transforms, where they are
+        // the visible surface. A still frame then holds them over the cleared texture and the next still frame clears it.
+        if( m_objectMotionVectors && optionalObjectDrawList != nullptr )
+        {
+            if( !m_generateObjectVelocityVS->IsCreated( ) || !m_generateObjectVelocityPS->IsCreated( ) )
+                return vaDrawResultFlags::ShadersStillCompiling;
+            vaRenderMeshDrawList moving;
+            for( int i = 0; i < optionalObjectDrawList->Count( ); i++ )
+            {
+                const vaRenderMeshDrawList::Entry & entry = (*optionalObjectDrawList)[i];
+                if( entry.PreviousTransformValid && !vaMatrix4x4::NearEqual( entry.Transform, entry.PreviousTransform, 1.0e-6f ) )
+                    moving.Insert( entry.Mesh, entry.Transform, entry.PreviousTransform, true, optionalCamera->GetPosition( ), vaSortType::None );
+            }
+            m_lastFrameMovingObjects = moving.Count( );
+            if( moving.Count( ) > 0 )
+            {
+                m_temporalVelocityZero = false;
+                const vaMatrix4x4 jittered = optionalCamera->GetViewMatrix( ) * optionalCamera->GetProjMatrix( );
+                const vaMatrix4x4 previous = m_previousViewProjValid ? m_previousViewProj : viewProj;
+                deviceContext.SetRenderTarget( m_temporalVelocity, nullptr, true );
+                vaSceneDrawContext drawContext( deviceContext, *const_cast<vaCameraBase *>( optionalCamera ), vaDrawContextOutputType::Forward );
+                const vaDrawResultFlags objectResult = GetRenderDevice( ).GetMeshManager( ).Draw( drawContext, moving, vaBlendMode::Opaque, vaRenderMeshDrawFlags::SkipTransparencies,
+                    [&]( const vaRenderMeshDrawList::Entry & entry, const vaRenderMaterial &, vaGraphicsItem & item )
+                    {
+                        m_objectVelocityConstants.CurrentObjectToJitteredClip = entry.Transform * jittered;
+                        m_objectVelocityConstants.CurrentObjectToUnjitteredClip = entry.Transform * viewProj;
+                        m_objectVelocityConstants.PreviousObjectToClip = entry.PreviousTransform * previous;
+                        m_objectVelocityConstantsBuffer.Update( deviceContext, m_objectVelocityConstants );
+                        item.ConstantBuffers[3] = m_objectVelocityConstantsBuffer;
+                        item.ShaderResourceViews[6] = optionalDepth;
+                        item.VertexShader = m_generateObjectVelocityVS;
+                        item.PixelShader = m_generateObjectVelocityPS;
+                        item.BlendMode = vaBlendMode::Opaque;
+                        item.DepthEnable = false;
+                        item.DepthWriteEnable = false;
+                    } );
+                deviceContext.SetRenderTarget( nullptr, nullptr, false );
+                if( objectResult != vaDrawResultFlags::None )
+                    return objectResult;
+            }
         }
 
         // Edge T2x-R variant 6: frames whose camera moved in t-2..t (not two frames in a row with the previous frame's

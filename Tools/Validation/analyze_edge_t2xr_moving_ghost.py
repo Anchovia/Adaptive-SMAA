@@ -33,7 +33,7 @@ from analyze_edge_t2xr_quality import FRAMES, REF, bridge, check, frame, luma, p
 
 PHASES = {'still_before': range(5, 60), 'moving': range(60, 180), 'object': range(62, 181), 'fast': range(75, 106),
           'transition': range(180, 210), 'settled': range(220, 240)}
-ORDER = ['O-1X', 'O-T2X-R', 'O-SEL', 'O-FR', 'O-ERDB', 'O-ERSP', 'A-1X', 'A-T2X-R', 'A-SEL', 'A-FR', 'A-ERDB', 'A-ERSP']
+ORDER = [f'{k}-{m}' for k in 'OA' for m in ('1X', 'T2X-R', 'T2X-OV', 'SEL', 'FR', 'ERDB', 'ERSP', 'ERSP-OV', 'ERSW', 'ERSC', 'ERSC-OV')]
 KERNEL = cv2.getStructuringElement(cv2.MORPH_RECT, (9, 9))
 
 

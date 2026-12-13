@@ -973,7 +973,7 @@ vaDrawResultFlags CMAA2Sample::DrawScene(vaCameraBase& camera, vaGBuffer& gbuffe
                     if (m_settings.CurrentAAOption == CMAA2Sample::AAType::SMAA_S2x)
                         drawResults |= m_SMAA->Draw(mainContext, m_MSTonemappedColor);
                     else if (m_SMAA->GetTemporalActive())   // SMAA or SMAA Adaptive with the Temporal setting on
-                        drawResults |= m_SMAA->Draw(mainContext, mainColorRT, m_exportedLuma, mainDepthRT, &camera);
+                        drawResults |= m_SMAA->Draw(mainContext, mainColorRT, m_exportedLuma, mainDepthRT, &camera, m_currentSceneMainRenderSelection.MeshList.get());
                     else
                         //m_SMAA->Draw( mainContext, mainColorRT ); 
                         drawResults |= m_SMAA->Draw(mainContext, mainColorRT, m_exportedLuma);

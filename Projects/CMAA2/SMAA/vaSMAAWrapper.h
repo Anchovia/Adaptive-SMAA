@@ -30,6 +30,7 @@
 namespace VertexAsylum
 {
     class vaCameraBase;
+    class vaRenderMeshDrawList;
 
     class vaSMAAWrapper : public VertexAsylum::vaRenderingModule, public vaUIPanel
     {
@@ -88,6 +89,8 @@ namespace VertexAsylum
         bool                        m_lastFrameCameraJittered       = false;  // validation harness
         bool                        m_lastFramePhaseCheck           = false;  // validation harness: Edge T2x-R ran the same-phase check
         bool                        m_lastFramePhaseMotionCheck     = false;  // validation harness: Edge T2x-R ran the reprojected same-phase check (variant 6)
+        bool                        m_objectMotionVectors           = false;  // object motion vectors over the camera velocity (experiment, not -R)
+        int                         m_lastFrameMovingObjects        = 0;      // validation harness: moving rigid draws written to the velocity
 
         //bool                        m_debugShowEdges;
 
@@ -102,6 +105,12 @@ namespace VertexAsylum
         bool                        LastFrameVelocitySkipped( ) const   { return m_lastFrameVelocitySkipped; }
         bool                        LastFramePhaseCheck( ) const        { return m_lastFramePhaseCheck; }
         bool                        LastFramePhaseMotionCheck( ) const  { return m_lastFramePhaseMotionCheck; }
+        int                         LastFrameMovingObjects( ) const     { return m_lastFrameMovingObjects; }
+        // Object motion vectors (experiment/edge-t2xr-object-velocity): T2x-R and Edge T2x-R also write the velocity of
+        // the rigid objects whose world transform changed since the previous frame (Draw()'s draw list). Off by default;
+        // the camera/depth-only -R cases do not use it.
+        void                        SetObjectMotionVectors( bool enabled )      { if( m_objectMotionVectors != enabled ) { m_objectMotionVectors = enabled; ResetTemporalHistory( ); } }
+        bool                        GetObjectMotionVectors( ) const     { return m_objectMotionVectors; }
         bool                        LastFrameCameraJittered( ) const    { return m_lastFrameCameraJittered; }
         // Adaptive SMAA (SMAA_ADAPTIVE_SEARCH): per-preset search tiers stored with the edges in an RGBA8 target.
         void                        SetAdaptiveSearch( bool enabled )   { m_adaptiveSearch = enabled; }
@@ -139,7 +148,8 @@ namespace VertexAsylum
 
         // Applies SMAA to currently selected render target using provided inputs
         virtual vaDrawResultFlags   Draw( vaRenderDeviceContext & deviceContext, const shared_ptr<vaTexture> & inputColor, const shared_ptr<vaTexture> & optionalInLuma = nullptr,
-                                            const shared_ptr<vaTexture> & optionalDepth = nullptr, const vaCameraBase * optionalCamera = nullptr )  = 0;
+                                            const shared_ptr<vaTexture> & optionalDepth = nullptr, const vaCameraBase * optionalCamera = nullptr,
+                                            const vaRenderMeshDrawList * optionalObjectDrawList = nullptr )  = 0;
 
         // if SMAA is no longer used make sure it's not reserving any memory
         virtual void                CleanupTemporaryResources( )                                                            = 0;
