@@ -1,6 +1,6 @@
 param(
     [ValidateSet('Capture','Showcase','Screens','S2x','Micro','Smoke','Benchmark')][string]$Mode='Capture',
-    [ValidateSet('bistro','minecraft')][string]$Scene='bistro',
+    [ValidateSet('bistro','minecraft','bistro-object')][string]$Scene='bistro',
     [Parameter(Mandatory=$true)][string]$Label,
     [string]$OutputRoot='D:\SMAAResearchCaptures\c39',
     [int]$TimeoutSeconds=1800,
@@ -54,7 +54,7 @@ $gpuProcesses=@(& nvidia-smi)
 $settings=Join-Path $root 'Projects\CMAA2\ApplicationSettings.xml'
 if(!(Test-Path -LiteralPath $settings)){throw "Missing $settings (start the demo once or copy one in)"}
 $content=[System.IO.File]::ReadAllText($settings)
-$sceneIndex=if($Scene -eq 'bistro'){0}else{2}
+$sceneIndex=if($Scene -eq 'minecraft'){2}else{0}
 # Timing: vaFullscreenState 3 (borderless) at (0, 0), 1920x1080 (the screen; a 1920x1061 window does not fit with the taskbar).
 $window=if($timing){[ordered]@{WindowPositionX=0;WindowPositionY=0;WindowClientSizeX=1920;WindowClientSizeY=1080;FullscreenState=3}}else{[ordered]@{WindowPositionX=-1;WindowPositionY=-1;WindowClientSizeX=1920;WindowClientSizeY=1061;FullscreenState=1}}
 $window.SceneChoice=$sceneIndex;$window.CurrentAAOption=0

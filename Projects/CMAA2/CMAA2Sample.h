@@ -217,6 +217,12 @@ namespace VertexAsylum
         float                                   m_fixedDeltaTime                = 0.0f;     // validation harness: fixed tick
         wstring                                 m_saveBackbufferAfterUI;                    // validation harness: next back buffer with the UI
 
+        // Validation harness (moving-object ghost check): Bistro exterior triangles moved as one object.
+        shared_ptr<vaSceneObject>               m_bistroMovingObject;
+        vector<shared_ptr<vaRenderMesh>>        m_bistroMovingMeshes;       // the split meshes (scene objects hold weak refs)
+        vaMatrix4x4                             m_bistroMovingBase          = vaMatrix4x4::Identity;
+        vaBoundingBox                           m_bistroMovingBox           = vaBoundingBox::Degenerate;
+
         //bool                                    m_debugTexturingDisabled        = false;
 
     protected:
@@ -242,6 +248,10 @@ namespace VertexAsylum
         void                                    ImprovedSmaaScreensTick( bool lastFrameComplete );  // validation harness
         bool                                    m_validationManualCamera        = false;    // validation harness: no camera controller, the harness sets the pose
         void                                    SetValidationManualCamera( bool manual )    { m_validationManualCamera = manual; }  // validation harness
+        // Validation harness: the first call moves the Bistro exterior triangles whose three vertices lie in 'box' (world
+        // space) into their own object (rows list what moved); every call places that object at 'offset' (world space).
+        // False if the exterior is not found, not loaded, the box holds no triangle, or a later call names another box.
+        bool                                    SetBistroMovingObject( const vaBoundingBox & box, const vaVector3 & offset, vector<string> * rows );
 
         const char *                            GetAAName( AAType aaType );
         int                                     GetSSResScale( ) const              { return m_SSResScale; }

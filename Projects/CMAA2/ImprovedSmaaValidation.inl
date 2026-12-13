@@ -7,6 +7,11 @@
 //     frame's still-phase state (velocity pass skipped, camera jittered, replaced-frame variant) must follow the
 //     timeline: after the reset or a stop, frame 1 skips the velocity pass, frames 2 and 3 are replaced with
 //     the depth test and the later still frames with the same-phase colour check.
+//     The list starts with the supersample reference SS-REF (2x resolution, 3x3 grid, 8x MSAA, no history).
+//   -improvedSmaaCapture "bistro-object <output dir>": moving-object ghost check (validation/edge-t2xr-quality). The
+//     Bistro camera stays at play time 2.0 for all 240 frames (history reset at frame 0) and the exterior triangles in
+//     kBistroObjectBox (the scooter: the four vespa materials) move as one object in phases 61..180, as on
+//     experiment/still-phase-bistro-moving-object (16e5985). Shadow maps are not redrawn (static lights).
 //   -improvedSmaaS2x "<bistro|minecraft> <output dir>": the same timeline for the original SMAA S2x at the four
 //     presets (O-S2X = Ultra, O-S2X-High, O-S2X-Medium, O-S2X-Low). Used to compare builds with and without the
 //     stencil clear of the original SMAA paths.
@@ -44,6 +49,16 @@ static void ImprovedSmaaInstallAbortStack() {
     _set_purecall_handler([](){ImprovedSmaaAbortStack("purecall");abort();});
 }
 
+// bistro-object: the world box around the scooter at the still pose (found with ProbeCapture on 16e5985; material vespa)
+// and its travel at the peak of the motion (phase 120, world metres): 1.2 m to the left on screen (world -y), behind the
+// bollard in front of it (about 134 px, at most 3.5 px per frame).
+static const vaBoundingBox kBistroObjectBox(vaVector3(-5.30f,-0.41f,0.234f),vaVector3(1.36f,1.48f,1.30f));
+static const vaVector3 kBistroObjectTravel(0,-1.2f,0);
+static vaVector3 BistroObjectOffset(int phase) {
+    const float t=float(vaMath::Clamp(phase-60,0,120))/120.0f;
+    return kBistroObjectTravel*(0.5f-0.5f*vaMath::Cos(2.0f*VA_PIf*t));
+}
+
 class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
     // temporal: -1 off, else vaSMAAWrapper::Temporal (0 T2x, 1 T2x Reprojected, 2 Selected + Cross5, 3 T2x-R Fast)
     // noSkip: T2x-R Fast with the velocity pass on every frame (validation only).
@@ -51,11 +66,12 @@ class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
     struct Mode {const char *name; CMAA2Sample::AAType aa; int preset; int temporal=-1; bool noSkip=false; int edge=0;};
     std::vector<Mode> m_modes;
     bool m_showcase,m_minecraft,m_s2x,m_micro=false,m_started=false,m_done=false,m_failed=false,m_rendered=false;
+    bool m_object=false,m_objectLogged=false;   // bistro-object: camera still for all frames, the scooter moves
     std::string m_only;   // IMPROVED_SMAA_ONLY
     // -improvedSmaaMicro: yaw per frame, the base pose and whether it has been taken from the flythrough.
     std::vector<float> m_yaw;
     bool m_basePose=false;vaVector3 m_basePosition;vaQuaternion m_baseOrientation;
-    bool SameCamera(int f) const {return m_micro?(f>0&&m_yaw[f]==m_yaw[f-1]):(f%240!=0&&!(f%240>=61&&f%240<=180));}
+    bool SameCamera(int f) const {return m_micro?(f>0&&m_yaw[f]==m_yaw[f-1]):m_object?(f%240!=0):(f%240!=0&&!(f%240>=61&&f%240<=180));}
     // Consecutive frames with the previous frame's camera, ending at f.
     int StillRun(int f) const {int n=0;while(f>=0&&SameCamera(f)){++n;--f;}return n;}
     int m_slot=0,m_frame=-60,m_frames=240;
@@ -79,8 +95,8 @@ class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
         m_done=true;const_cast<vaApplicationBase&>(m_parent.GetApplication()).Quit();
     }
 public:
-    BenchItemImprovedSmaaValidation(CMAA2Sample& parent,bool showcase,bool minecraft,std::wstring output,bool s2x=false,bool micro=false):
-        AutoBenchToolWorkItem(parent),m_showcase(showcase),m_minecraft(minecraft),m_s2x(s2x),m_micro(micro),m_output(output) {
+    BenchItemImprovedSmaaValidation(CMAA2Sample& parent,bool showcase,bool minecraft,std::wstring output,bool s2x=false,bool micro=false,bool object=false):
+        AutoBenchToolWorkItem(parent),m_showcase(showcase),m_minecraft(minecraft),m_s2x(s2x),m_micro(micro),m_object(object),m_output(output) {
         using AA=CMAA2Sample::AAType;
         // Declared first so that they also apply to the lists below that return early (micro).
         // IMPROVED_SMAA_QUICK=1: the first mode only and 12 frames, for startup trials that exit normally.
@@ -125,7 +141,8 @@ public:
             m_modes={{"A-SEL",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,2},{"O-1X",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA}};
             return;
         }
-        m_modes={{"O-1X",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA},{"O-High",AA::SMAA,vaSMAAWrapper::PRESET_HIGH},
+        m_modes={{"SS-REF",AA::SuperSampleReference,vaSMAAWrapper::PRESET_ULTRA},
+                 {"O-1X",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA},{"O-High",AA::SMAA,vaSMAAWrapper::PRESET_HIGH},
                  {"O-Medium",AA::SMAA,vaSMAAWrapper::PRESET_MEDIUM},{"O-Low",AA::SMAA,vaSMAAWrapper::PRESET_LOW},
                  {"A-1X",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA},{"A-High",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_HIGH},
                  {"A-Medium",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_MEDIUM},{"A-Low",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_LOW},
@@ -153,7 +170,8 @@ public:
             vaUIManager::GetInstance().SetVisible(m_showcase);vaUIManager::GetInstance().SetConsoleVisible(false);
             auto& app=const_cast<vaApplicationBase&>(m_parent.GetApplication());app.SetVsync(false);app.SetFramerateLimit(0);
             tool.ReportStart();
-            tool.ReportAddText(std::string("Final SMAA demo validation (")+(m_showcase?"showcase":m_s2x?"S2x capture":m_micro?"micro-motion capture":"capture")+"). Scene: "+(m_minecraft?"minecraft":"bistro")+"\r\n");
+            tool.ReportAddText(std::string("Final SMAA demo validation (")+(m_showcase?"showcase":m_s2x?"S2x capture":m_micro?"micro-motion capture":"capture")+"). Scene: "+(m_minecraft?"minecraft":m_object?"bistro-object":"bistro")+"\r\n");
+            if(m_object)tool.ReportAddText("bistro-object: camera still at play time 2.0 for all 240 frames; the exterior triangles in the world box (scooter) move as one object, offset = (0,-1.2,0) m * (1 - cos(2 pi t)) / 2, t = (phase - 60) / 120 clamped to 0..1; camera/depth reprojection only, no object motion vectors; shadow maps not redrawn.\r\n");
             if(!m_only.empty())tool.ReportAddText("Modes limited by IMPROVED_SMAA_ONLY: "+m_only+"\r\n");
             if(m_micro) {
                 const auto camera=m_parent.Camera();
@@ -161,9 +179,10 @@ public:
                 for(int f=0;f<m_frames;f++)tool.ReportAddRowValues({"camera",std::to_string(f),vaStringTools::Format("%.5f",m_yaw[f]),SameCamera(f)?"same":"moved"});
             }
             tool.ReportAddText(m_showcase?"UI shown; flythrough from play time 2.0 at normal speed after 60 warm-up frames; back buffer with UI and final colour at frames 0/60/120/180/239.\r\n"
+                :m_object?"fixed60; warm-up 60; camera at play time 2.0 throughout; history reset at frame 0; one PNG per frame.\r\n"
                 :"fixed60; warm-up 60 at play time 2.0; still60/move120/still60 from 2.0 to 4.0; history reset at frame 0; one PNG per frame.\r\n");
             std::wstring report=tool.ReportGetDir();while(!report.empty()&&(report.back()==L'\\'||report.back()==L'/'))report.pop_back();
-            m_output+=std::wstring(m_showcase?L"/showcase/":m_s2x?L"/s2x/":m_micro?L"/micro/":L"/capture/")+std::wstring(m_minecraft?L"minecraft/":L"bistro/")+report.substr(report.find_last_of(L"\\/")+1)+L"/";
+            m_output+=std::wstring(m_showcase?L"/showcase/":m_s2x?L"/s2x/":m_micro?L"/micro/":L"/capture/")+std::wstring(m_minecraft?L"minecraft/":m_object?L"bistro-object/":L"bistro/")+report.substr(report.find_last_of(L"\\/")+1)+L"/";
             tool.ReportAddRowValues({"capture_root",vaStringTools::SimpleNarrow(m_output)});
             Configure();
         }else {
@@ -188,8 +207,15 @@ public:
             camera->SetOrientation(m_baseOrientation*vaQuaternion::RotationAxis(vaVector3(0.0f,0.0f,1.0f),yaw));
             return;
         }
-        const float playTime=m_showcase?2.0f+float(phase)/60.0f:2.0f+float(vaMath::Clamp(phase-60,0,120))/60.0f;
+        const float playTime=m_showcase?2.0f+float(phase)/60.0f:m_object?2.0f:2.0f+float(vaMath::Clamp(phase-60,0,120))/60.0f;
         m_parent.GetFlythroughCameraController()->SetPlayTime(playTime);
+        if(m_object) {
+            std::vector<std::string> rows;
+            const bool placed=m_parent.SetBistroMovingObject(kBistroObjectBox,BistroObjectOffset(m_frame<0?0:phase),m_objectLogged?nullptr:&rows);
+            // The exterior meshes are still loading on the first ticks: the setup is retried until warm-up frame -30.
+            if(placed&&!m_objectLogged){for(const auto& r:rows)tool.ReportAddText(r+"\r\n");m_objectLogged=true;}
+            if(!placed&&(m_objectLogged||m_frame>=-30)){for(const auto& r:rows)tool.ReportAddText(r+"\r\n");m_failed=true;tool.ReportAddText("Moving object setup failed.\r\n");Finish(tool);}
+        }
     }
     void OnRender(AutoBenchTool&) override {}
     void OnRenderComparePoint(AutoBenchTool& tool,vaImageCompareTool&,vaRenderDeviceContext& ctx,const shared_ptr<vaTexture>& color,shared_ptr<vaPostProcess>&) override {
@@ -361,8 +387,10 @@ static void QueueImprovedSmaaValidation(CMAA2Sample& parent,AutoBenchTool& tool)
         if(!capture&&!showcase&&!s2x&&!micro&&!smoke&&!benchmark)continue;
         std::wistringstream input(p.second);std::wstring scene,output;input>>scene>>output;
         if((smoke||benchmark)&&(scene==L"bistro"||scene==L"minecraft")){tool.AddTask(std::make_shared<BenchItemImprovedSmaaTiming>(parent,benchmark,scene==L"minecraft"));return;}
-        if((scene!=L"bistro"&&scene!=L"minecraft")||output.empty()){VA_LOG_ERROR("Expected scene and output path without spaces");return;}
-        tool.AddTask(std::make_shared<BenchItemImprovedSmaaValidation>(parent,showcase,scene==L"minecraft",output,s2x,micro));return;
+        const bool object=scene==L"bistro-object";
+        if(object&&!capture){VA_LOG_ERROR("bistro-object is for -improvedSmaaCapture only");return;}
+        if((scene!=L"bistro"&&scene!=L"minecraft"&&!object)||output.empty()){VA_LOG_ERROR("Expected scene and output path without spaces");return;}
+        tool.AddTask(std::make_shared<BenchItemImprovedSmaaValidation>(parent,showcase,scene==L"minecraft",output,s2x,micro,object));return;
     }
 }
 
