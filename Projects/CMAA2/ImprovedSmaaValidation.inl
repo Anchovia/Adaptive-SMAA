@@ -302,6 +302,7 @@ class BenchItemImprovedSmaaTiming : public AutoBenchToolWorkItem {
     double m_until=0,m_lastProgress=0;
     std::map<std::string,std::vector<double>> m_samples;
     std::string m_only;
+    bool m_stages=false;   // IMPROVED_SMAA_STAGES=1: also the per-pass scopes of vaSMAAWrapper::SetStageTimers
     const Mode& Current() const {return m_modes[m_run%2?m_modes.size()-1-m_slot:m_slot];}
     static bool MovingPhase(int phase) {return phase>=61&&phase<=180;}
     static const vaNestedProfilerNode* Node(const char *name) {auto p=vaProfiler::GetInstancePtr();return p?p->FindNode(name):nullptr;}
@@ -312,7 +313,7 @@ class BenchItemImprovedSmaaTiming : public AutoBenchToolWorkItem {
         s->GetSettings().Preset=vaSMAAWrapper::PRESET_ULTRA;
         s->GetSettings().TemporalEnabled=c.temporal>=0;
         if(c.temporal>=0)s->GetSettings().TemporalMethod=(vaSMAAWrapper::Temporal)c.temporal;
-        s->SetFusedStillSkipDisabled(c.noSkip);s->SetFusedEdgeVariant(c.edge);s->SetObjectMotionVectors(c.objVel);
+        s->SetFusedStillSkipDisabled(c.noSkip);s->SetFusedEdgeVariant(c.edge);s->SetObjectMotionVectors(c.objVel);s->SetStageTimers(m_stages);
         m_parent.Settings().CurrentAAOption=c.aa;
         s->ResetTemporalHistory();m_frame=-300;m_samples.clear();m_pending.clear();m_rendered=false;
         m_lastProgress=m_parent.GetApplication().GetTimeFromStart();
@@ -321,7 +322,8 @@ class BenchItemImprovedSmaaTiming : public AutoBenchToolWorkItem {
         const int64 now=CurrentFrameID();
         while(!m_pending.empty()&&m_pending.front().first<=now-6) {
             const int64 id=m_pending.front().first;const int ph=m_pending.front().second%240;m_pending.pop_front();
-            for(const char *name:{"WholeFrame","SMAA"}) {
+            static const char *const kStages[]={"WholeFrame","SMAA","SMAAStageVelocity","SMAAStageObjectVelocity","SMAAStageEdges","SMAAStageWeights","SMAAStageNeighborhood","SMAAStageResolve"};
+            for(int i=0;i<(m_stages?8:2);i++) {const char *name=kStages[i];
                 const auto node=Node(name);double t=0;
                 const bool found=node&&node->GetGPUTimer()&&node->GetGPUTimer()->GetFrameTime(id,t);
                 if(!found||!std::isfinite(t)||t<0)m_failed=true;
@@ -353,6 +355,7 @@ public:
                  {"O-T2X-OV",AA::SMAA,1,false,0,true},{"A-T2X-OV",AA::SMAA_Adaptive,1,false,0,true},{"O-ERSP-OV",AA::SMAA,4,false,5,true},{"A-ERSP-OV",AA::SMAA_Adaptive,4,false,5,true},{"O-ERSC-OV",AA::SMAA,4,false,9,true},{"A-ERSC-OV",AA::SMAA_Adaptive,4,false,9,true}};
         // IMPROVED_SMAA_ONLY=<name,name,...>: only these modes (short trials; the report records the list).
         char only[512]={};
+        char stages[8]={};m_stages=GetEnvironmentVariableA("IMPROVED_SMAA_STAGES",stages,sizeof(stages))>0&&stages[0]=='1';
         if(GetEnvironmentVariableA("IMPROVED_SMAA_ONLY",only,sizeof(only))>0) {
             const std::string list=std::string(",")+only+",";std::vector<Mode> kept;
             for(const auto& m:m_modes)if(list.find(std::string(",")+m.name+",")!=std::string::npos)kept.push_back(m);
@@ -374,6 +377,7 @@ public:
             tool.ReportAddText(vaStringTools::Format("fixed60; still60/move120/still60 from play time 2.0; history reset every 240 frames; 30 s precondition; 300 warm-up; %d frames x %d runs; Ultra; no PNG; UI hidden.\r\n",m_measureFrames,m_repeats));
             tool.ReportAddText("x: metrics: each measured frame's own GPU result by frame ID, read 6 frames later.\r\n");
             if(!m_only.empty())tool.ReportAddText("Modes limited by IMPROVED_SMAA_ONLY: "+m_only+"\r\n");
+            if(m_stages)tool.ReportAddText("IMPROVED_SMAA_STAGES: per-pass scopes inside SMAA (diagnostic; the scopes add timestamp queries to the SMAA time).\r\n");
             tool.ReportAddText("timing columns: type,mode,run,metric,samples,mean_ms,median_ms,p95_ms,p99_ms,stddev_ms\r\n");
             Configure();m_until=now+30;
         }else if(m_until!=0) {
@@ -389,7 +393,7 @@ public:
                 if(m_frame>m_measureFrames+30){m_failed=true;tool.ReportAddText("Exact GPU results not read 30 frames after the run.\r\n");Finish(tool);return;}
             }else if(m_frame>=m_measureFrames) {
                 for(auto& kv:m_samples)Summarize(tool,kv.first,kv.second);
-                if(m_samples.size()!=6){m_failed=true;tool.ReportAddRowValues({"failed_metrics",Current().name,std::to_string(m_samples.size()),"FAIL"});}
+                if(m_samples.size()!=(m_stages?24u:6u)){m_failed=true;tool.ReportAddRowValues({"failed_metrics",Current().name,std::to_string(m_samples.size()),"FAIL"});}
                 if(++m_slot==int(m_modes.size())){m_slot=0;++m_run;}
                 if(m_run==m_repeats){Finish(tool);return;}
                 Configure();

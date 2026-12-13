@@ -336,6 +336,8 @@ void SMAA::go(ID3D11DeviceContext * context,
     // Reset the render target:
     context->OMSetRenderTargets(0, nullptr, nullptr);
 
+    if(stageHook) stageHook("SMAAStageEdges");
+
     // Selected route and Edge T2x-R: ping-pong the raw RG edges; the temporal selection itself is never fed back.
     if(selected || edgeSelective) {
         if(!previousRawEdgesRT) {
@@ -400,9 +402,12 @@ void SMAA::go(ID3D11DeviceContext * context,
     edgesDetectionPass(context, dsv, input, selected);
     if(selected) {ID3D11ShaderResourceView *none=nullptr;context->PSSetShaderResources(10,1,&none);}
     texturesInterface->SetResource_edgesTex(context, *edgesRT);
+    if(stageHook) stageHook("SMAAStageWeights");
     blendingWeightsCalculationPass(context, dsv, mode, subsampleIndex);
     texturesInterface->SetResource_blendTex(context, *blendRT);
+    if(stageHook) stageHook("SMAAStageNeighborhood");
     neighborhoodBlendingPass(context, dstRTV, dsv, selected, fused);
+    if(stageHook) stageHook(nullptr);
 
     // Reset external inputs, to avoid warnings:
     // V(colorTexGammaVariable->SetResource(nullptr));

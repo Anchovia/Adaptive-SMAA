@@ -501,6 +501,13 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
     if( !UpdateResources( deviceContext, inputColor ) )
     { assert( false ); return vaDrawResultFlags::UnspecifiedError; }
 
+    // Stage timers (SetStageTimers): one scope at a time inside the caller's SMAA scope; the last one closes on return.
+    std::unique_ptr<vaScopeTimer> stageScope;
+    auto stage = [&]( const char * name ) { stageScope.reset( ); if( m_stageTimers && name != nullptr ) stageScope = std::make_unique<vaScopeTimer>( name, &deviceContext ); };
+    struct StageHookReset { SMAA * smaa; ~StageHookReset( ) { if( smaa != nullptr ) smaa->stageHook = nullptr; } } stageHookReset = { m_smaa };
+    if( m_smaa != nullptr )
+        m_smaa->stageHook = m_stageTimers? std::function<void( const char * )>( stage ) : std::function<void( const char * )>( );
+
     for( const shared_ptr<TechniqueThingieDX11> technique : m_techniques )
     {
         if( !technique->PS->IsCreated( ) || !technique->VS->IsCreated( ) )
@@ -518,6 +525,7 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
         if( optionalDepth == nullptr || optionalCamera == nullptr || !m_generateCameraVelocityPS->IsCreated( ) )
             return vaDrawResultFlags::ShadersStillCompiling;
 
+        stage( "SMAAStageVelocity" );
         const vaMatrix4x4 viewProj = UnjitteredViewProj( *optionalCamera );
         m_fusedSameCameraRun = SameAsPreviousViewProj( viewProj ) ? m_fusedSameCameraRun + 1 : 0;
         cameraStill = (m_selectedTemporal || (m_fusedResolve && !m_fusedStillSkipDisabled)) && SameAsPreviousViewProj( viewProj );
@@ -557,6 +565,7 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
         // Object motion vectors (SetObjectMotionVectors): the rigid objects whose world transform changed since the
         // previous frame are drawn over the camera velocity with their current and previous transforms, where they are
         // the visible surface. A still frame then holds them over the cleared texture and the next still frame clears it.
+        stage( "SMAAStageObjectVelocity" );
         if( m_objectMotionVectors && optionalObjectDrawList != nullptr )
         {
             if( !m_generateObjectVelocityVS->IsCreated( ) || !m_generateObjectVelocityPS->IsCreated( ) )
@@ -596,6 +605,7 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
                     return objectResult;
             }
         }
+        stage( nullptr );
 
         // Edge T2x-R variant 6: frames whose camera moved in t-2..t (not two frames in a row with the previous frame's
         // camera) reproject frame t-2. A still frame skipped the velocity pass above, so it fills the constants here.
@@ -666,6 +676,7 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
         m_smaa->go( dx11Context, colorGammaSRV, m_viewColor0->SafeCast<vaTextureDX11*>( )->GetSRV( ), nullptr, velocitySRV,
             m_feedbackCurrentSpatial->SafeCast<vaTextureDX11*>( )->GetRTV( ), dsv, inputMode, stillFrame? SMAA::MODE_SMAA_T2X : SMAA::MODE_SMAA_1X, 0, &selected );
 
+        stage( "SMAAStageResolve" );   // entered every frame, so a replaced frame has an (empty) result too
         if( !replacedFrame )
         {
             // Without valid history the previous history is this frame's spatial colour (seed).
@@ -674,6 +685,7 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
             m_smaa->resolveSelected( dx11Context, currentSpatialSRV, previousHistorySRV, velocitySRV, nextHistoryRTV, dsv, !m_temporalHistoryValid,
                 m_previousVelocity->SafeCast<vaTextureDX11*>( )->GetSRV( ) );
         }
+        stage( nullptr );
 
         std::swap( m_temporalVelocity, m_previousVelocity );
         std::swap( m_temporalVelocityZero, m_previousVelocityZero );
@@ -729,9 +741,11 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
             currentHistory->SafeCast<vaTextureDX11*>( )->GetRTV( ), m_texDepthStencil->SafeCast<vaTextureDX11*>( )->GetDSV( ), inputMode, SMAA::MODE_SMAA_T2X, 0, nullptr,
             fusedFrame? &fused : nullptr );
         ID3D11ShaderResourceView * currentSRV = currentHistory->SafeCast<vaTextureDX11*>( )->GetSRV( );
+        stage( "SMAAStageResolve" );   // entered every frame, so a fused frame has an (empty) result too
         if( !fusedFrame )
             m_smaa->reproject( dx11Context, currentSRV, m_temporalHistoryValid? previousHistory->SafeCast<vaTextureDX11*>( )->GetSRV( ) : currentSRV, velocitySRV,
                 dstRT->SafeCast<vaTextureDX11*>( )->GetRTV( ) );
+        stage( nullptr );
         m_temporalHistoryValid = true;
         if( phaseRing )
         {   // The previous frame becomes t-2 and the old t-2 the next frame's history slot.

@@ -91,6 +91,7 @@ namespace VertexAsylum
         bool                        m_lastFramePhaseMotionCheck     = false;  // validation harness: Edge T2x-R ran the reprojected same-phase check (variant 6)
         bool                        m_objectMotionVectors           = false;  // object motion vectors over the camera velocity (experiment, not -R)
         int                         m_lastFrameMovingObjects        = 0;      // validation harness: moving rigid draws written to the velocity
+        bool                        m_stageTimers                   = false;  // validation harness: profiler scopes per pass (SetStageTimers)
 
         //bool                        m_debugShowEdges;
 
@@ -111,6 +112,11 @@ namespace VertexAsylum
         // the camera/depth-only -R cases do not use it.
         void                        SetObjectMotionVectors( bool enabled )      { if( m_objectMotionVectors != enabled ) { m_objectMotionVectors = enabled; ResetTemporalHistory( ); } }
         bool                        GetObjectMotionVectors( ) const     { return m_objectMotionVectors; }
+        // Stage timers (validation/edge-t2xr-stage-timing): T2x-R, T2x-R Fast and Edge T2x-R open a profiler scope per
+        // pass inside the caller's SMAA scope, every frame: SMAAStageVelocity (camera velocity or its clear),
+        // SMAAStageObjectVelocity, SMAAStageEdges (with the clears), SMAAStageWeights, SMAAStageNeighborhood (with the
+        // fused resolve) and SMAAStageResolve (T2x-R's resolve pass; empty when fused). Off by default.
+        void                        SetStageTimers( bool enabled )      { m_stageTimers = enabled; }
         bool                        LastFrameCameraJittered( ) const    { return m_lastFrameCameraJittered; }
         // Adaptive SMAA (SMAA_ADAPTIVE_SEARCH): per-preset search tiers stored with the edges in an RGBA8 target.
         void                        SetAdaptiveSearch( bool enabled )   { m_adaptiveSearch = enabled; }

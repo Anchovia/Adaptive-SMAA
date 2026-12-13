@@ -34,6 +34,7 @@
 //#include <dxgi.h>
 //#include <d3d10.h>
 #include "RenderTarget.h"
+#include <functional>
 
 /**
  * IMPORTANT NOTICE: please note that the documentation given in this file is
@@ -272,6 +273,9 @@ class SMAA {
          * Increases the subpixel counter.
          */
         void nextFrame();
+        // Stage timers (validation harness, vaSMAAWrapper::SetStageTimers): go() calls it with a stage name before the
+        // edge (with the clears), weight and neighborhood passes and with nullptr after the last one.
+        std::function<void(const char *)> stageHook;
         void resetFrame() { frameIndex = 0; }
         int getFrameIndex() const { return frameIndex; }
 
