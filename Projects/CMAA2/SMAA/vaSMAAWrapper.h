@@ -55,12 +55,8 @@ namespace VertexAsylum
                                     m_constantsBuffer;
 
         bool                        m_adaptiveSearch                = false;  // Adaptive SMAA: 1% contrast-tiered search lengths
-        bool                        m_selectedTemporal              = false;  // selected temporal route with (c') Cross5
-        // Still phase of the selected route (see PrepareStillJitter).
+        bool                        m_edgeTemporal                  = false;  // Edge T2x-R with the same-phase check and object motion vectors
         int                         m_temporalFrameIndex            = 0;      // history and jitter phase of this frame (0 or 1)
-        int                         m_stillFrames                   = 0;      // consecutive frames with the previous frame's camera
-        bool                        m_stillJitter                   = false;  // this frame is drawn with the paired T2x jitter
-        bool                        m_stillDepthSwapRequest         = false;  // see TakeStillDepthSwapRequest
 
         //bool                        m_debugShowEdges;
 
@@ -74,32 +70,27 @@ namespace VertexAsylum
         void                        SetAdaptiveSearch( bool enabled )   { m_adaptiveSearch = enabled; }
         bool                        GetAdaptiveSearch( ) const          { return m_adaptiveSearch; }
 
-        // Selected temporal route: SMAA 1X, then history (weight 0.8, Catmull-Rom 5-tap) at the current raw
-        // edges and the camera-reprojected previous raw edges, with the (c') Cross5 velocity weight. Camera/depth
-        // reprojection only, no jitter while the camera moves. Draw() then needs the scene depth and camera.
-        void                        SetSelectedTemporal( bool enabled ) { if( m_selectedTemporal != enabled ) { m_selectedTemporal = enabled; ResetTemporalHistory( ); } }
-        bool                        GetSelectedTemporal( ) const        { return m_selectedTemporal; }
-        // Still phase. Once the camera has equalled the previous frame's for two frames, frames are drawn with SMAA
-        // T2x's paired jitter and the output is this frame blended with the previous one where the pixel did not
-        // change: a same-phase colour check against the frame two back, and a 3x3 depth range test on the first two
-        // such frames. Frames with the previous frame's camera also skip the camera velocity pass.
-        // Each frame the application calls PrepareStillJitter() with its camera, draws the scene with that camera
-        // offset by GetTemporalJitterOffset(), and passes the offset camera to Draw().
-        virtual void                PrepareStillJitter( const vaCameraBase & ) { }
-        // Frame 0 uses SMAA's jitter (+0.25, -0.25) and frame 1 (-0.25, +0.25) in clip space; vaCameraBase::SetSubpixelOffset
-        // flips Y. Zero unless this is a still frame.
-        vaVector2                   GetTemporalJitterOffset( ) const    { return !(m_selectedTemporal && m_stillJitter) ? vaVector2( 0.0f, 0.0f ) : (m_temporalFrameIndex == 0 ? vaVector2( 0.25f, 0.25f ) : vaVector2( -0.25f, -0.25f )); }
-        // The depth test reads the previous frame's scene depth. Instead of copying it, Draw() keeps the depth buffer
-        // it was given and asks the application to render the next frame into another one (true once per request).
-        bool                        TakeStillDepthSwapRequest( )        { const bool request = m_stillDepthSwapRequest; m_stillDepthSwapRequest = false; return request; }
+        // Edge T2x-R (A-ERSP-OV in the research), the temporal part of SMAA Adaptive + Temporal. SMAA 1x runs with SMAA
+        // T2x's paired projection jitter and subsample indices on every frame, and its neighborhood pass resolves the
+        // pixels next to a current or camera-reprojected previous SMAA edge (and jitter detail below the edge threshold)
+        // against the previous spatial frame, as SMAA T2x-R does; every other pixel keeps this frame's spatial colour.
+        // The velocity is the camera/depth velocity plus the velocity of the rigid objects that moved since the previous
+        // frame (Draw()'s draw list). While frames t, t-1 and t-2 share the camera, a selected pixel whose colour differs
+        // from frame t-2 (the same jitter phase) keeps this frame's colour. Frames with the previous frame's camera skip
+        // the camera velocity pass. Draw() then needs the scene depth, the camera and the draw list.
+        void                        SetEdgeTemporal( bool enabled )     { if( m_edgeTemporal != enabled ) { m_edgeTemporal = enabled; ResetTemporalHistory( ); } }
+        bool                        GetEdgeTemporal( ) const            { return m_edgeTemporal; }
+        // Each frame the application draws the scene with its camera offset by GetTemporalJitterOffset() and passes the
+        // offset camera to Draw(). Frame 0 uses SMAA's jitter (+0.25, -0.25) and frame 1 (-0.25, +0.25) in clip space;
+        // vaCameraBase::SetSubpixelOffset flips Y. Zero without the temporal part.
+        vaVector2                   GetTemporalJitterOffset( ) const    { return !m_edgeTemporal ? vaVector2( 0.0f, 0.0f ) : (m_temporalFrameIndex == 0 ? vaVector2( 0.25f, 0.25f ) : vaVector2( -0.25f, -0.25f )); }
         // The next frame starts again from a seed (camera load, scene or image change; resize recreates everything).
-        virtual void                ResetTemporalHistory( )             { m_temporalFrameIndex = 0; m_stillFrames = 0; m_stillJitter = false; m_stillDepthSwapRequest = false; }
-        // Non-null only for a frame drawn on the selected route: its next history, which is the final colour.
-        virtual shared_ptr<vaTexture> GetPresentedOutputOverride( ) const { return nullptr; }
+        virtual void                ResetTemporalHistory( )             { m_temporalFrameIndex = 0; }
 
         // Applies SMAA to currently selected render target using provided inputs
         virtual vaDrawResultFlags   Draw( vaRenderDeviceContext & deviceContext, const shared_ptr<vaTexture> & inputColor, const shared_ptr<vaTexture> & optionalInLuma = nullptr,
-                                            const shared_ptr<vaTexture> & optionalDepth = nullptr, const vaCameraBase * optionalCamera = nullptr )  = 0;
+                                            const shared_ptr<vaTexture> & optionalDepth = nullptr, const vaCameraBase * optionalCamera = nullptr,
+                                            const vaRenderMeshDrawList * optionalObjectDrawList = nullptr )  = 0;
 
         // if SMAA is no longer used make sure it's not reserving any memory
         virtual void                CleanupTemporaryResources( )                                                            = 0;

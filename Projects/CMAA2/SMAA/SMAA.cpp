@@ -36,6 +36,7 @@
 
 #include "AreaTex.h"
 #include "SearchTex.h"
+#include "FusedHistoryRounding.h"
 #include "SMAA.h"
 using namespace std;
 
@@ -209,6 +210,16 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     loadAreaTex();
     loadSearchTex();
 
+    // Edge T2x-R reads this table in the neighborhood pass (t11).
+    if (reprojection) {
+        HRESULT hr;
+        D3D11_BUFFER_DESC bd = {}; bd.ByteWidth = sizeof(c_fusedHistoryRounding); bd.Usage = D3D11_USAGE_IMMUTABLE; bd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        D3D11_SUBRESOURCE_DATA init = {}; init.pSysMem = c_fusedHistoryRounding;
+        V(device->CreateBuffer(&bd, &init, &historyRoundingBuffer));
+        D3D11_SHADER_RESOURCE_VIEW_DESC sd = {}; sd.Format = DXGI_FORMAT_R32G32B32A32_FLOAT; sd.ViewDimension = D3D11_SRV_DIMENSION_BUFFER; sd.Buffer.NumElements = 512;
+        V(device->CreateShaderResourceView(historyRoundingBuffer, &sd, &historyRoundingSRV));
+    }
+
     // // Create some handles for variables:
     // thresholdVariable = effect->GetVariableByName("threshld")->AsScalar();
     // cornerRoundingVariable = effect->GetVariableByName("cornerRounding")->AsScalar();
@@ -244,15 +255,13 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     neighborhoodBlendingTechnique = techniqueManagerInterface->CreateTechnique("NeighborhoodBlending", defines);
     resolveTechnique = techniqueManagerInterface->CreateTechnique("Resolve", defines);
     separateTechnique = techniqueManagerInterface->CreateTechnique("Separate", defines);
-    selectedEdgeTechniques[SMAA::INPUT_LUMA]        = techniqueManagerInterface->CreateTechnique("SelectedLumaEdgePS", defines);
-    selectedEdgeTechniques[SMAA::INPUT_LUMA_RAW]    = techniqueManagerInterface->CreateTechnique("SelectedLumaRawEdgePS", defines);
-    selectedEdgeTechniques[SMAA::INPUT_COLOR]       = techniqueManagerInterface->CreateTechnique("SelectedColorEdgePS", defines);
-    selectedEdgeTechniques[SMAA::INPUT_DEPTH]       = techniqueManagerInterface->CreateTechnique("SelectedDepthEdgePS", defines);
-    selectedNeighborhoodTechnique   = techniqueManagerInterface->CreateTechnique("SelectedNeighborhoodPS", defines);
-    selectedSeedResolveTechnique    = techniqueManagerInterface->CreateTechnique("SelectedSeedResolvePS", defines);
-    selectedCross5ResolveTechnique  = techniqueManagerInterface->CreateTechnique("SelectedResolveVelocityCross5PS", defines);
-    selectedNeighborhoodStillTechniques[0] = techniqueManagerInterface->CreateTechnique("SelectedNeighborhoodStillPhasePS", defines);
-    selectedNeighborhoodStillTechniques[1] = techniqueManagerInterface->CreateTechnique("SelectedNeighborhoodStillPhaseDepthUncheckedPS", defines);
+    // Edge T2x-R: without and with the same-phase colour check (EDGE_PHASE_CHECK).
+    for (int phaseCheck = 0; phaseCheck < 2; phaseCheck++) {
+        std::vector<D3D_SHADER_MACRO> edgeDefines(defines.begin(), defines.end() - 1);
+        edgeDefines.push_back({ "EDGE_PHASE_CHECK", phaseCheck ? "1" : "0" });
+        edgeDefines.push_back(defines.back());
+        edgeResolveTechniques[phaseCheck] = reprojection ? techniqueManagerInterface->CreateTechnique("EdgeT2xReprojectionNeighborhoodPS", edgeDefines) : nullptr;
+    }
 
     // ACTUAL SHADER CODE IS IN vaSMAAWrapperDX11::CreateTechnique(...)
     msaaOrderRenderTechnique   = techniqueManagerInterface->CreateTechnique( "detectMSAAOrder_Render", defines );
@@ -270,6 +279,8 @@ SMAA::~SMAA() {
     SAFE_RELEASE(areaTexSRV);
     SAFE_RELEASE(searchTex);
     SAFE_RELEASE(searchTexSRV);
+    SAFE_RELEASE(historyRoundingSRV);
+    SAFE_RELEASE(historyRoundingBuffer);
     techniqueManagerInterface->DestroyAllTechniques( );
 }
 
@@ -283,7 +294,7 @@ void SMAA::go(ID3D11DeviceContext * context,
               ID3D11DepthStencilView *dsv,
               Input input,
               Mode mode,
-              int pass, const SelectedTemporalTargets *selected) {
+              int pass, const EdgeResolveTargets *edge) {
 //    HRESULT hr;
 
     if( !orderDetected )
@@ -297,6 +308,7 @@ void SMAA::go(ID3D11DeviceContext * context,
 
     assert(((mode == MODE_SMAA_1X  || mode == MODE_SMAA_T2X) &&  pass == 0) ||
            ((mode == MODE_SMAA_S2X || mode == MODE_SMAA_4X)  && (pass == 0  || pass == 1)));
+    assert(edge == nullptr || (mode == MODE_SMAA_T2X && edgeResolveTechniques[0] != nullptr));
 
     // Save the state:
     SaveViewportsScope saveViewport(context);
@@ -308,8 +320,8 @@ void SMAA::go(ID3D11DeviceContext * context,
     // Reset the render target:
     context->OMSetRenderTargets(0, nullptr, nullptr);
 
-    // Selected route: ping-pong the raw RG edges; the temporal selection itself is never fed back.
-    if(selected) {
+    // Edge T2x-R: ping-pong the raw RG edges (the previous frame's edges also select pixels).
+    if(edge) {
         if(!previousRawEdgesRT) {
             ID3D11RenderTargetView *view=*edgesRT; D3D11_RENDER_TARGET_VIEW_DESC desc;view->GetDesc(&desc);
             previousRawEdgesRT=new RenderTarget(device,width,height,desc.Format);
@@ -365,16 +377,11 @@ void SMAA::go(ID3D11DeviceContext * context,
     // The dedicated stencil must describe this frame only. The original wrapper never cleared it, so the weight
     // pass also ran on every pixel that had been an edge in an earlier frame (same output, more work).
     if(dsv) context->ClearDepthStencilView(dsv, D3D11_CLEAR_STENCIL, 1.0f, 0);
-    if(selected) {
-        ID3D11ShaderResourceView *oldRaw=selected->previousValid ? (ID3D11ShaderResourceView*)*previousRawEdgesRT : nullptr;
-        context->PSSetShaderResources(10,1,&oldRaw);
-    }
-    edgesDetectionPass(context, dsv, input, selected);
-    if(selected) {ID3D11ShaderResourceView *none=nullptr;context->PSSetShaderResources(10,1,&none);}
+    edgesDetectionPass(context, dsv, input);
     texturesInterface->SetResource_edgesTex(context, *edgesRT);
     blendingWeightsCalculationPass(context, dsv, mode, subsampleIndex);
     texturesInterface->SetResource_blendTex(context, *blendRT);
-    neighborhoodBlendingPass(context, dstRTV, dsv, selected);
+    neighborhoodBlendingPass(context, dstRTV, dsv, edge);
 
     // Reset external inputs, to avoid warnings:
     // V(colorTexGammaVariable->SetResource(nullptr));
@@ -393,74 +400,37 @@ void SMAA::go(ID3D11DeviceContext * context,
 }
 
 
-void SMAA::resolveSelected(ID3D11DeviceContext *context, ID3D11ShaderResourceView *current,
-    ID3D11ShaderResourceView *previous, ID3D11ShaderResourceView *velocity,
-    ID3D11RenderTargetView *nextHistory, ID3D11DepthStencilView *dsv, bool seed,
-    ID3D11ShaderResourceView *previousVelocity) {
-    SaveViewportsScope saveViewport(context);
-    SaveRenderTargetsScope saveRenderTargets(context);
-    SaveInputLayoutScope saveInputLayout(context);
-    SaveBlendStateScope saveBlendState(context);
-    SaveDepthStencilScope saveDepthStencil(context);
-    context->OMSetRenderTargets(0, nullptr, nullptr);
-    edgesRT->setViewport(context);
-    texturesInterface->SetResource_colorTex(context, current);
-    texturesInterface->SetResource_colorTexPrev(context, previous);
-    texturesInterface->SetResource_velocityTex(context, velocity);
-    if(!seed) context->PSSetShaderResources(12, 1, &previousVelocity);
-    (seed ? selectedSeedResolveTechnique : selectedCross5ResolveTechnique)->ApplyStates(context);
-    context->OMSetRenderTargets(1, &nextHistory, dsv);
-    triangle->draw(context);
-    context->OMSetRenderTargets(0, nullptr, nullptr);
-    texturesInterface->SetResource_colorTex(context, nullptr);
-    texturesInterface->SetResource_colorTexPrev(context, nullptr);
-    texturesInterface->SetResource_velocityTex(context, nullptr);
-    if(!seed) {ID3D11ShaderResourceView *none = nullptr; context->PSSetShaderResources(12, 1, &none);}
-}
-
 void SMAA::reproject(ID3D11DeviceContext * context,
                      ID3D11ShaderResourceView *currentSRV,
                      ID3D11ShaderResourceView *previousSRV,
                      ID3D11ShaderResourceView *velocitySRV,
                      ID3D11RenderTargetView *dstRTV) {
-    assert( false ); // not ported yet
-    context; currentSRV; previousSRV; velocitySRV; dstRTV;
-                         
-#if 0
-    HRESULT hr;
-
-    PerfEventScope perfEvent(L"SMAA: Temporal Antialiasing");
-
     // Save the state:
-    SaveViewportsScope saveViewport(device);
-    SaveRenderTargetsScope saveRenderTargets(device);
-    SaveInputLayoutScope saveInputLayout(device);
-    SaveBlendStateScope saveBlendState(device);
-    SaveDepthStencilScope saveDepthStencil(device);
+    SaveViewportsScope saveViewport(context);
+    SaveRenderTargetsScope saveRenderTargets(context);
+    SaveInputLayoutScope saveInputLayout(context);
+    SaveBlendStateScope saveBlendState(context);
+    SaveDepthStencilScope saveDepthStencil(context);
 
-    // Setup the viewport and the vertex layout:
-    edgesRT->setViewport();
-    triangle->setInputLayout();
+    context->OMSetRenderTargets(0, nullptr, nullptr);
+    edgesRT->setViewport(context);
 
     // Setup variables:
-    V(colorTexVariable->SetResource(currentSRV));
-    V(colorTexPrevVariable->SetResource(previousSRV));
-    V(velocityTexVariable->SetResource(velocitySRV));
+    texturesInterface->SetResource_colorTex(context, currentSRV);
+    texturesInterface->SetResource_colorTexPrev(context, previousSRV);
+    texturesInterface->SetResource_velocityTex(context, velocitySRV);
 
-    // Select the technique accordingly:
-    V(resolveTechnique->GetPassByIndex(0)->Apply(0));
+    resolveTechnique->ApplyStates(context);
 
     // Do it!
-    device->OMSetRenderTargets(1, &dstRTV, nullptr);
-    triangle->draw();
-    device->OMSetRenderTargets(0, nullptr, nullptr);
+    context->OMSetRenderTargets(1, &dstRTV, nullptr);
+    triangle->draw(context);
+    context->OMSetRenderTargets(0, nullptr, nullptr);
 
     // Reset external inputs, to avoid warnings:
-    V(colorTexVariable->SetResource(nullptr));
-    V(colorTexPrevVariable->SetResource(nullptr));
-    V(velocityTexVariable->SetResource(nullptr));
-    V(resolveTechnique->GetPassByIndex(0)->Apply(0));
-#endif
+    texturesInterface->SetResource_colorTex(context, nullptr);
+    texturesInterface->SetResource_colorTexPrev(context, nullptr);
+    texturesInterface->SetResource_velocityTex(context, nullptr);
 }
 
 
@@ -587,14 +557,14 @@ void SMAA::loadSearchTex() {
 }
 
 
-void SMAA::edgesDetectionPass(ID3D11DeviceContext * context, ID3D11DepthStencilView *dsv, Input input, const SelectedTemporalTargets *selected) {
+void SMAA::edgesDetectionPass(ID3D11DeviceContext * context, ID3D11DepthStencilView *dsv, Input input) {
     //HRESULT hr;
 
     //PerfEventScope perfEvent(L"SMAA: Edge Detection Pass");
 
     // Select the technique accordingly:
     //V(edgeDetectionTechniques[int(input)]->GetPassByIndex(0)->Apply(0));
-    (selected ? selectedEdgeTechniques[int(input)] : edgeDetectionTechniques[int(input)])->ApplyStates(context);
+    edgeDetectionTechniques[int(input)]->ApplyStates(context);
 
     // Do it!
     context->OMSetRenderTargets(1, *edgesRT, dsv);
@@ -686,35 +656,34 @@ void SMAA::blendingWeightsCalculationPass(ID3D11DeviceContext * context, ID3D11D
 }
 
 
-void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderTargetView *dstRTV, ID3D11DepthStencilView *dsv, const SelectedTemporalTargets *selected) {
+void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderTargetView *dstRTV, ID3D11DepthStencilView *dsv, const EdgeResolveTargets *edge) {
     //HRESULT hr;
 
     // PerfEventScope perfEvent(L"SMAA: Neighborhood Blending Pass");
 
     // Setup the technique (once again):
     // V(neighborhoodBlendingTechnique->GetPassByIndex(0)->Apply(0));
-    const int still = (selected && selected->stillPrevious) ? selected->stillVariant : 0;
-    assert( (selected == nullptr || (selected->stillPrevious != nullptr) == (selected->stillVariant != 0)) && still >= 0 && still <= 2 );
-    assert( (still == 1) == (selected && selected->stillPrevious2 != nullptr) && (still == 2) == (selected && selected->stillDepth != nullptr && selected->stillPreviousDepth != nullptr) );
-    (still ? selectedNeighborhoodStillTechniques[still - 1] : selected ? selectedNeighborhoodTechnique : neighborhoodBlendingTechnique)->ApplyStates( context );
-    // Replaced still frame: the previous spatial frame (t4), then the spatial frame t-2 (t13) or the two depths (t14, t15).
-    ID3D11ShaderResourceView *stillViews[3] = { still ? selected->stillPrevious2 : nullptr, still ? selected->stillDepth : nullptr, still ? selected->stillPreviousDepth : nullptr };
-    if( still )
+    (edge ? edgeResolveTechniques[edge->previous2 != nullptr ? 1 : 0] : neighborhoodBlendingTechnique)->ApplyStates( context );
+
+    // Edge T2x-R: the previous spatial frame for the resolve (t4), the previous frame's raw edges (t10; this frame's
+    // are bound as edgesTex), the history rounding table (t11) and, with the same-phase check, the spatial frame t-2 (t12).
+    if( edge )
     {
-        texturesInterface->SetResource_colorTexPrev( context, selected->stillPrevious );
-        context->PSSetShaderResources( 13, 3, stillViews );
+        texturesInterface->SetResource_colorTexPrev( context, edge->previous );
+        ID3D11ShaderResourceView *views[3] = { (ID3D11ShaderResourceView*)*previousRawEdgesRT, historyRoundingSRV, edge->previous2 };
+        context->PSSetShaderResources( 10, 3, views );
     }
 
-    // Do the final pass! (selected route: also to the next history)
-    ID3D11RenderTargetView *targets[2] = {dstRTV, selected ? selected->nextHistory : nullptr};
-    context->OMSetRenderTargets(selected ? 2 : 1, targets, dsv);
+    // Do the final pass! (Edge T2x-R: the resolved colour to the output, the spatial frame to dstRTV)
+    ID3D11RenderTargetView *targets[2] = {edge ? edge->output : dstRTV, edge ? dstRTV : nullptr};
+    context->OMSetRenderTargets(edge ? 2 : 1, targets, dsv);
     triangle->draw( context );
     context->OMSetRenderTargets(0, nullptr, nullptr);
-    if( still )
+    if( edge )
     {
-        stillViews[0] = stillViews[1] = stillViews[2] = nullptr;
+        ID3D11ShaderResourceView *none[3] = { nullptr, nullptr, nullptr };
         texturesInterface->SetResource_colorTexPrev( context, nullptr );
-        context->PSSetShaderResources( 13, 3, stillViews );
+        context->PSSetShaderResources( 10, 3, none );
     }
 }
 

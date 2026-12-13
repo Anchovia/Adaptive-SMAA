@@ -72,7 +72,6 @@ namespace VertexAsylum
         BufferFormats                                   m_formats;
 
         shared_ptr<vaTexture>                           m_depthBuffer;                      // just a regular depth buffer
-        shared_ptr<vaTexture>                           m_depthBufferSpare;                 // SwapDepthBuffer( ): the other depth buffer, created on first use
         shared_ptr<vaTexture>                           m_depthBufferViewspaceLinear;       // regular depth buffer converted to viewspace 
         shared_ptr<vaTexture>                           m_normalMap;                        // screen space normal map
         shared_ptr<vaTexture>                           m_albedo;                           // material color plus whatever else
@@ -133,8 +132,6 @@ namespace VertexAsylum
 
     public:
         void                                            UpdateResources( int width, int height, int msaaSampleCount = 1, const BufferFormats & formats = BufferFormats(), bool enableDeferred = false );
-        // Renders the next frames into a second depth buffer of the same kind, so the current one stays intact.
-        void                                            SwapDepthBuffer( );
 
         virtual void                                    RenderDebugDraw( vaSceneDrawContext & drawContext );
 

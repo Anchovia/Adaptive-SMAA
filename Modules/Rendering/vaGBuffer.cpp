@@ -214,15 +214,6 @@ void vaGBuffer::UpdateResources( int width, int height, int msaaSampleCount, con
     m_debugInfo = vaStringTools::Format( "GBuffer (approx. %.2fMB) ", totalSizeInMB );
 }
 
-// The depth buffer is cleared and redrawn every frame, so rendering into the other one changes no output. Used by the
-// SMAA still phase to keep the previous frame's depth without a copy.
-void vaGBuffer::SwapDepthBuffer( )
-{
-    float unusedSize = 0.0f;
-    ReCreateIfNeeded( m_depthBufferSpare, m_resolution.x, m_resolution.y, m_formats.DepthBuffer, false, m_sampleCount, unusedSize, m_formats.DepthBuffer );
-    std::swap( m_depthBuffer, m_depthBufferSpare );
-}
-
 void vaGBuffer::UpdateShaders( )
 {
     if( m_shadersDirty )

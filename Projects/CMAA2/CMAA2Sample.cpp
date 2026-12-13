@@ -887,7 +887,7 @@ vaDrawResultFlags CMAA2Sample::DrawScene(vaCameraBase& camera, vaGBuffer& gbuffe
                     else if (m_settings.CurrentAAOption == CMAA2Sample::AAType::SMAA_S2x)
                         drawResults |= m_SMAA->Draw(mainContext, m_MSTonemappedColor);
                     else if (m_settings.CurrentAAOption == CMAA2Sample::AAType::SMAA_AdaptiveTemporal)
-                        drawResults |= m_SMAA->Draw(mainContext, mainColorRT, m_exportedLuma, mainDepthRT, &camera);
+                        drawResults |= m_SMAA->Draw(mainContext, mainColorRT, m_exportedLuma, mainDepthRT, &camera, m_currentSceneMainRenderSelection.MeshList.get());
                     ppAAApplied = true;
                 }
                 else if (m_settings.CurrentAAOption == CMAA2Sample::AAType::FXAA)
@@ -934,18 +934,17 @@ vaDrawResultFlags CMAA2Sample::RenderTick()
 
     m_camera->SetViewportSize(mainViewport.Width, mainViewport.Height);
 
-    // SMAA Adaptive: SMAA 1x with the Adaptive search tiers. SMAA Adaptive + Temporal adds the temporal route (not
-    // for static images, which have no scene depth or camera motion).
+    // SMAA Adaptive: SMAA 1x with the Adaptive search tiers. SMAA Adaptive + Temporal adds Edge T2x-R (not for static
+    // images, which have no scene depth or camera motion).
     const bool improvedSMAA = m_settings.CurrentAAOption == CMAA2Sample::AAType::SMAA_AdaptiveTemporal && m_settings.SceneChoice != CMAA2Sample::SceneSelectionType::StaticImage;
     m_SMAA->SetAdaptiveSearch(improvedSMAA || m_settings.CurrentAAOption == CMAA2Sample::AAType::SMAA_Adaptive);
-    m_SMAA->SetSelectedTemporal(improvedSMAA);
+    m_SMAA->SetEdgeTemporal(improvedSMAA);
 
-    // Its still frames are drawn with SMAA T2x's paired projection jitter (zero while the camera moves).
+    // Edge T2x-R draws every frame with SMAA T2x's paired projection jitter.
     vaCameraBase temporalCamera = *m_camera;
     vaCameraBase* sceneCamera = m_camera.get();
     if (improvedSMAA)
     {
-        m_SMAA->PrepareStillJitter(*m_camera);
         vaVector2 jitterOffset = m_SMAA->GetTemporalJitterOffset();
         temporalCamera.SetSubpixelOffset(jitterOffset);
         temporalCamera.Tick(0.0f, false);
@@ -1100,10 +1099,6 @@ vaDrawResultFlags CMAA2Sample::RenderTick()
     {
         m_SSGBuffer = nullptr;
 
-        // The still phase keeps the previous frame's depth buffer for its depth test: draw into the other one.
-        if (m_SMAA->TakeStillDepthSwapRequest())
-            m_GBuffer->SwapDepthBuffer();
-
         drawResults |= DrawScene(*sceneCamera, *m_GBuffer, m_scratchPostProcessColor, colorScratchContainsFinal, mainViewport, 0.0f);
     }
 
@@ -1183,12 +1178,6 @@ vaDrawResultFlags CMAA2Sample::RenderTick()
     {
         finalOutColor = m_scratchPostProcessColor;
         finalOutColorIgnoreSRGBConvView = m_scratchPostProcessColor; //m_scratchPostProcessColorIgnoreSRGBConvView;
-        // SMAA Adaptive + Temporal presents its next history, which is this frame's final colour.
-        if (improvedSMAA && m_SMAA->GetPresentedOutputOverride() != nullptr)
-        {
-            finalOutColor = m_SMAA->GetPresentedOutputOverride();
-            finalOutColorIgnoreSRGBConvView = finalOutColor;
-        }
     }
 
     // various helper tools - at one point these should go and become part of the base app but for now let's just stick them in here

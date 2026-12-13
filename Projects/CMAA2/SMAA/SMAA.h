@@ -109,16 +109,14 @@ class SMAA {
              bool adaptiveSearch=false); // Adaptive SMAA: contrast-tiered search lengths (SMAA_ADAPTIVE_SEARCH).
         ~SMAA();
 
-        // Outputs of go() on the selected temporal route of the improved SMAA.
-        struct SelectedTemporalTargets {
-            ID3D11RenderTargetView *nextHistory;    // Second neighborhood output.
-            bool previousValid;                     // Previous raw edges belong to valid history.
-            // Replaced still frame (drawn with the paired T2x jitter): the second neighborhood output is this frame
-            // blended with the previous spatial frame where the pixel did not change. Null and 0 on other frames.
-            ID3D11ShaderResourceView *stillPrevious = nullptr;  // The previous spatial frame.
-            int stillVariant = 0;                               // 1: same-phase colour check; 2: depth test (first two replaced frames of a run).
-            ID3D11ShaderResourceView *stillPrevious2 = nullptr; // Variant 1: the spatial frame t-2.
-            ID3D11ShaderResourceView *stillDepth = nullptr, *stillPreviousDepth = nullptr; // Variant 2: scene depth of frames t and t-1.
+        // Edge T2x-R (SMAA built with reprojection, MODE_SMAA_T2X, with valid history): go() writes the spatial frame
+        // to dstRTV as usual, and the neighborhood pass also resolves the pixels next to a current or camera-reprojected
+        // previous raw edge (SMAA/EdgeT2xReprojection.hlsl) and writes the resolved colour to output.
+        struct EdgeResolveTargets {
+            ID3D11RenderTargetView *output;                     // Resolved colour (what reproject() would write at those pixels).
+            ID3D11ShaderResourceView *previous;                 // The previous spatial frame.
+            ID3D11ShaderResourceView *previous2 = nullptr;      // The spatial frame t-2 while frames t, t-1 and t-2 share the camera:
+                                                                // the same-phase colour check (null: no check).
         };
 
         /**
@@ -155,17 +153,7 @@ class SMAA {
                 Input input, // Selects the input for edge detection.
                 Mode mode=MODE_SMAA_1X, // Selects the SMAA mode.
                 int pass=0, // Selects the S2x or 4x pass (either 0 or 1).
-                const SelectedTemporalTargets *selected=nullptr); // Selected temporal route; null is original SMAA.
-
-        /**
-         * Temporal resolve of the selected route, gated by the stencil written in the
-         * first pass of go(). Writes only the next history. Without a seed it uses the
-         * (c') Cross5 history weight, which reads the previous frame's velocity.
-         */
-        void resolveSelected(ID3D11DeviceContext *context, ID3D11ShaderResourceView *current,
-            ID3D11ShaderResourceView *previous, ID3D11ShaderResourceView *velocity,
-            ID3D11RenderTargetView *nextHistory, ID3D11DepthStencilView *dsv, bool seed,
-            ID3D11ShaderResourceView *previousVelocity);
+                const EdgeResolveTargets *edge=nullptr); // Edge T2x-R; null is original SMAA.
 
         /**
          * This function perform a temporal resolve of two buffers. They must
@@ -292,9 +280,9 @@ class SMAA {
 
         void loadAreaTex();
         void loadSearchTex();
-        void edgesDetectionPass(ID3D11DeviceContext * context, ID3D11DepthStencilView *dsv, Input input, const SelectedTemporalTargets *selected=nullptr);
+        void edgesDetectionPass(ID3D11DeviceContext * context, ID3D11DepthStencilView *dsv, Input input);
         void blendingWeightsCalculationPass(ID3D11DeviceContext * context, ID3D11DepthStencilView *dsv, Mode mode, int subsampleIndex);
-        void neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderTargetView *dstRTV, ID3D11DepthStencilView *dsv, const SelectedTemporalTargets *selected=nullptr);
+        void neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderTargetView *dstRTV, ID3D11DepthStencilView *dsv, const EdgeResolveTargets *edge=nullptr);
 
         ID3D11Device *device;
         int width, height;
@@ -303,10 +291,12 @@ class SMAA {
         FullscreenTriangle *triangle;
 
         RenderTarget *edgesRT;
-        RenderTarget *previousRawEdgesRT = nullptr;    // selected route: last frame's raw edges (ping-pong with edgesRT)
+        RenderTarget *previousRawEdgesRT = nullptr;    // Edge T2x-R: last frame's raw edges (ping-pong with edgesRT)
         RenderTarget *blendRT;
 
         ID3D11Texture2D *areaTex;
+        ID3D11Buffer *historyRoundingBuffer = nullptr;          // Edge T2x-R: the GPU's history rounding (FusedHistoryRounding.h)
+        ID3D11ShaderResourceView *historyRoundingSRV = nullptr;
         ID3D11ShaderResourceView *areaTexSRV;
         ID3D11Texture2D *searchTex;
         ID3D11ShaderResourceView *searchTexSRV;
@@ -335,9 +325,7 @@ class SMAA {
         SMAATechniqueInterface *        neighborhoodBlendingTechnique;
         SMAATechniqueInterface *        resolveTechnique;
         SMAATechniqueInterface *        separateTechnique;
-        SMAATechniqueInterface *        selectedEdgeTechniques[4];  // [input]
-        SMAATechniqueInterface *        selectedNeighborhoodTechnique, *selectedSeedResolveTechnique, *selectedCross5ResolveTechnique;
-        SMAATechniqueInterface *        selectedNeighborhoodStillTechniques[2]; // replaced still frames: [stillVariant - 1]
+        SMAATechniqueInterface *        edgeResolveTechniques[2];   // Edge T2x-R [same-phase check], only with reprojection
 
         SMAATechniqueInterface * msaaOrderRenderTechnique;
         SMAATechniqueInterface * msaaOrderLoadTechnique  ;
