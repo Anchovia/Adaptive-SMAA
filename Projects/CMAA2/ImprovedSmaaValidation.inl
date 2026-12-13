@@ -221,6 +221,7 @@ class BenchItemImprovedSmaaTiming : public AutoBenchToolWorkItem {
     int m_slot=0,m_frame=-300,m_run=0,m_measureFrames,m_repeats,m_width=-1,m_height=-1,m_fullscreen=-1;
     double m_until=0,m_lastProgress=0;
     std::map<std::string,std::vector<double>> m_samples;
+    std::string m_only;
     const Mode& Current() const {return m_modes[m_run%2?m_modes.size()-1-m_slot:m_slot];}
     static bool MovingPhase(int phase) {return phase>=61&&phase<=180;}
     static const vaNestedProfilerNode* Node(const char *name) {auto p=vaProfiler::GetInstancePtr();return p?p->FindNode(name):nullptr;}
@@ -268,6 +269,13 @@ public:
         using AA=CMAA2Sample::AAType;
         // case 4 (SMAA + T2x-R), the shipped Improved, T2x-R Fast, its parts (fused resolve alone) and T2x-R with Adaptive.
         m_modes={{"O-T2X-R",AA::SMAA,1},{"O-FR-NS",AA::SMAA,3,true},{"O-FR",AA::SMAA,3},{"A-T2X-R",AA::SMAA_Adaptive,1},{"A-FR",AA::SMAA_Adaptive,3},{"A-SEL",AA::SMAA_Adaptive,2}};
+        // IMPROVED_SMAA_ONLY=<name,name,...>: only these modes (short trials; the report records the list).
+        char only[512]={};
+        if(GetEnvironmentVariableA("IMPROVED_SMAA_ONLY",only,sizeof(only))>0) {
+            const std::string list=std::string(",")+only+",";std::vector<Mode> kept;
+            for(const auto& m:m_modes)if(list.find(std::string(",")+m.name+",")!=std::string::npos)kept.push_back(m);
+            m_modes=kept;m_only=only;
+        }
     }
     void Tick(AutoBenchTool& tool,float) override {
         const double now=m_parent.GetApplication().GetTimeFromStart();
@@ -283,6 +291,7 @@ public:
             tool.ReportAddText(std::string("Final SMAA demo timing (")+(m_repeats>1?"benchmark":"smoke")+"). Scene: "+(m_minecraft?"minecraft":"bistro")+"\r\n");
             tool.ReportAddText(vaStringTools::Format("fixed60; still60/move120/still60 from play time 2.0; history reset every 240 frames; 30 s precondition; 300 warm-up; %d frames x %d runs; Ultra; no PNG; UI hidden.\r\n",m_measureFrames,m_repeats));
             tool.ReportAddText("x: metrics: each measured frame's own GPU result by frame ID, read 6 frames later.\r\n");
+            if(!m_only.empty())tool.ReportAddText("Modes limited by IMPROVED_SMAA_ONLY: "+m_only+"\r\n");
             tool.ReportAddText("timing columns: type,mode,run,metric,samples,mean_ms,median_ms,p95_ms,p99_ms,stddev_ms\r\n");
             Configure();m_until=now+30;
         }else if(m_until!=0) {
