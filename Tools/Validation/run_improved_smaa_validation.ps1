@@ -37,7 +37,13 @@ while(!$QualityOnly -and ($idle=[ImpIdle]::Seconds()) -lt $MinIdleSeconds){
     if((Get-Date) -gt $deadline){throw "User input $([math]::Round($idle,1)) s ago; not starting"}
     Start-Sleep -Seconds 10
 }
-$gpu=@(& nvidia-smi --query-gpu=name,driver_version,pstate,utilization.gpu,memory.used --format=csv,noheader)
+# The GPU stays in P0 for a while after the previous run: wait up to two minutes for P8 before refusing.
+$gpuDeadline=(Get-Date).AddMinutes(2)
+do{
+    $gpu=@(& nvidia-smi --query-gpu=name,driver_version,pstate,utilization.gpu,memory.used --format=csv,noheader)
+    if($QualityOnly -or ($LASTEXITCODE -eq 0 -and $gpu[0] -match ', P8,') -or (Get-Date) -gt $gpuDeadline){break}
+    Start-Sleep -Seconds 5
+}while($true)
 $timing=$Mode -eq 'Smoke' -or $Mode -eq 'Benchmark'
 if($timing -and $QualityOnly){throw 'QualityOnly is not for timing'}
 if($QualityOnly){$idle=[ImpIdle]::Seconds()}
