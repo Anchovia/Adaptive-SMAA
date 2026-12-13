@@ -215,6 +215,13 @@ namespace VertexAsylum
         int                                     m_autoBenchPerfRunCount         = 4;
 
         bool                                    m_requireDeterminism            = false;
+        float                                   m_fixedDeltaTime                = 0.0f;     // validation harness: fixed tick
+
+        // Validation harness (moving-object ghost check): Bistro exterior triangles moved as one object.
+        shared_ptr<vaSceneObject>               m_bistroMovingObject;
+        vector<shared_ptr<vaRenderMesh>>        m_bistroMovingMeshes;       // the split meshes (scene objects hold weak refs)
+        vaMatrix4x4                             m_bistroMovingBase          = vaMatrix4x4::Identity;
+        vaBoundingBox                           m_bistroMovingBox           = vaBoundingBox::Degenerate;
 
         //bool                                    m_debugTexturingDisabled        = false;
 
@@ -235,6 +242,12 @@ namespace VertexAsylum
         shared_ptr<vaPostProcessTonemap>  &     PostProcessTonemap( )               { return m_postProcessTonemap; }
 
         void                                    SetRequireDeterminism( bool enable ){ m_requireDeterminism = enable; }
+        void                                    SetFixedDeltaTime( float deltaTime ) { m_fixedDeltaTime = deltaTime; }
+        shared_ptr<vaSMAAWrapper> &             GetSMAA( )                          { return m_SMAA; }
+        // Validation harness: the first call moves the Bistro exterior triangles whose three vertices lie in 'box' (world
+        // space) into their own object (rows list what moved); every call places that object at 'offset' (world space).
+        // False if the exterior is not found, not loaded, the box holds no triangle, or a later call names another box.
+        bool                                    SetBistroMovingObject( const vaBoundingBox & box, const vaVector3 & offset, vector<string> * rows );
 
         const char *                            GetAAName( AAType aaType );
         int                                     GetSSResScale( ) const              { return m_SSResScale; }

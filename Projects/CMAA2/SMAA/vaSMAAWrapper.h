@@ -57,6 +57,11 @@ namespace VertexAsylum
         bool                        m_adaptiveSearch                = false;  // Adaptive SMAA: 1% contrast-tiered search lengths
         bool                        m_edgeTemporal                  = false;  // Edge T2x-R with the same-phase check and object motion vectors
         int                         m_temporalFrameIndex            = 0;      // history and jitter phase of this frame (0 or 1)
+        bool                        m_lastFrameVelocitySkipped      = false;  // validation harness
+        bool                        m_lastFrameCameraJittered       = false;  // validation harness
+        bool                        m_lastFramePhaseCheck           = false;  // validation harness: frame t-2 bound
+        bool                        m_lastFrameResolved             = false;  // validation harness: the fused resolve ran
+        int                         m_lastFrameMovingObjects        = 0;      // validation harness
 
         //bool                        m_debugShowEdges;
 
@@ -66,6 +71,13 @@ namespace VertexAsylum
         ~vaSMAAWrapper( );
 
     public:
+        // Validation harness access to the preset edited by the UI and what the last Draw() did.
+        Settings &                  GetSettings( )                      { return m_settings; }
+        bool                        LastFrameVelocitySkipped( ) const   { return m_lastFrameVelocitySkipped; }
+        bool                        LastFrameCameraJittered( ) const    { return m_lastFrameCameraJittered; }
+        bool                        LastFramePhaseCheck( ) const        { return m_lastFramePhaseCheck; }
+        bool                        LastFrameResolved( ) const          { return m_lastFrameResolved; }
+        int                         LastFrameMovingObjects( ) const     { return m_lastFrameMovingObjects; }
         // Adaptive SMAA (SMAA_ADAPTIVE_SEARCH): per-preset search tiers stored with the edges in an RGBA8 target.
         void                        SetAdaptiveSearch( bool enabled )   { m_adaptiveSearch = enabled; }
         bool                        GetAdaptiveSearch( ) const          { return m_adaptiveSearch; }

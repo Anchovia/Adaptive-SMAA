@@ -385,6 +385,86 @@ void CMAA2Sample::LoadAssetsAndScenes()
 #endif
 }
 
+static shared_ptr<vaSceneObject> FindBistroExterior( vaScene & scene )
+{
+    auto found = scene.FindObjects( []( vaSceneObject & object ) { return object.GetName( ) == "MergedExterior"; } );
+    return ( found.size( ) == 1 ) ? ( found[0] ) : ( nullptr );
+}
+
+// Validation harness (moving-object ghost check), the same as experiment/still-phase-bistro-moving-object (16e5985).
+bool CMAA2Sample::SetBistroMovingObject( const vaBoundingBox & box, const vaVector3 & offset, vector<string> * rows )
+{
+    if( m_bistroMovingObject == nullptr )
+    {
+        auto scene      = m_scenes[(int32)SceneSelectionType::LumberyardBistro];
+        auto exterior   = FindBistroExterior( *scene );
+        if( exterior == nullptr ) { if( rows ) rows->push_back( "moving_object_error,exterior_not_found" ); return false; }
+        vector<shared_ptr<vaRenderMesh>> meshes;
+        for( int i = 0; i < exterior->GetRenderMeshCount( ); i++ )
+        {
+            auto mesh = exterior->GetRenderMesh( i );
+            if( mesh == nullptr || mesh->GetTriangleMesh( ) == nullptr ) { if( rows ) rows->push_back( "moving_object_error,not_loaded" ); return false; }
+            meshes.push_back( mesh );
+        }
+        const vaMatrix4x4 world = exterior->GetWorldTransform( );
+        vector<shared_ptr<vaRenderMesh>> keep, move, replaced;
+        auto split = [&]( const shared_ptr<vaRenderMesh> & mesh, vector<uint32> & indices )
+        {
+            auto created = GetRenderDevice( ).GetMeshManager( ).CreateRenderMesh( );
+            created->CreateTriangleMesh( GetRenderDevice( ), mesh->GetTriangleMesh( )->Vertices( ), indices );
+            created->SetFrontFaceWindingOrder( mesh->GetFrontFaceWindingOrder( ) );
+            vaRenderMesh::SubPart part = mesh->GetPart( );
+            part.IndexStart = 0; part.IndexCount = (int)indices.size( );
+            created->SetPart( part );
+            return created;
+        };
+        for( int i = 0; i < (int)meshes.size( ); i++ )
+        {
+            const auto & mesh   = meshes[i];
+            auto & vertices     = mesh->GetTriangleMesh( )->Vertices( );
+            auto & indices      = mesh->GetTriangleMesh( )->Indices( );
+            const auto & part   = mesh->GetPart( );
+            vaBoundingBox test = box;       // PointInside is not const
+            vector<uint32> inside, outside;
+            for( int j = part.IndexStart; j + 2 < part.IndexStart + part.IndexCount; j += 3 )
+            {
+                bool in = true;
+                for( int k = 0; k < 3; k++ )
+                    in = in && test.PointInside( vaVector3::TransformCoord( vertices[indices[j + k]].Position, world ) );
+                auto & target = in ? inside : outside;
+                target.insert( target.end( ), indices.begin( ) + j, indices.begin( ) + j + 3 );
+            }
+            if( inside.empty( ) )
+                continue;
+            move.push_back( split( mesh, inside ) );
+            replaced.push_back( mesh );
+            if( !outside.empty( ) )
+                keep.push_back( split( mesh, outside ) );
+            if( rows ) rows->push_back( vaStringTools::Format( "moving_object_mesh,%d,%s,%d,%d", i, vaCore::GUIDToStringA( part.MaterialID ).c_str( ),
+                (int)inside.size( ) / 3, (int)outside.size( ) / 3 ) );
+        }
+        if( move.empty( ) ) { if( rows ) rows->push_back( "moving_object_error,no_triangles" ); return false; }
+        for( const auto & mesh : replaced )
+            exterior->RemoveRenderMeshRef( mesh );
+        for( const auto & mesh : keep )
+            exterior->AddRenderMeshRef( mesh );
+        m_bistroMovingBase      = world;
+        m_bistroMovingBox       = box;
+        m_bistroMovingObject    = scene->CreateObject( "ResearchMovingObject", world );
+        for( const auto & mesh : move )
+            m_bistroMovingObject->AddRenderMeshRef( mesh );
+        m_bistroMovingMeshes    = move;
+        m_bistroMovingMeshes.insert( m_bistroMovingMeshes.end( ), keep.begin( ), keep.end( ) );
+    }
+    else if( !( box == m_bistroMovingBox ) )
+    {
+        if( rows ) rows->push_back( "moving_object_error,other_box" );
+        return false;
+    }
+    m_bistroMovingObject->SetLocalTransform( m_bistroMovingBase * vaMatrix4x4::Translation( offset ) );
+    return true;
+}
+
 void CMAA2Sample::OnBeforeStopped()
 {
 #ifdef ENABLE_TEXTURE_REDUCTION_TOOL
@@ -413,6 +493,9 @@ void CMAA2Sample::OnTick(float deltaTime)
     // if everything was OK with the last tick we can continue with the autobench, otherwise skip the frame until everything is loaded / compiled
     if (prevDrawResultFlags == vaDrawResultFlags::None)
         m_autoBench->Tick(deltaTime);
+
+    if (m_fixedDeltaTime > 0.0f)
+        deltaTime = m_fixedDeltaTime;
 
     m_camera->SetYFOV(m_settings.CameraYFov);
 
@@ -1225,7 +1308,8 @@ vaDrawResultFlags CMAA2Sample::RenderTick()
 
     // keyboard-based selection
     {
-        if (m_application.HasFocus() && !vaInputMouseBase::GetCurrent()->IsCaptured()
+        // Hotkeys are ignored during AutoBench runs (validation harness): a hidden window can hold the keyboard focus.
+        if (m_application.HasFocus() && !m_autoBench->IsActive() && !vaInputMouseBase::GetCurrent()->IsCaptured()
 #ifdef VA_IMGUI_INTEGRATION_ENABLED
             && !ImGui::GetIO().WantCaptureKeyboard
 #endif
@@ -1731,8 +1815,12 @@ protected:
     virtual float   GetProgress() const override { return (float)m_currentFrame / (c_totalFrameCount - 1); }
 };
 
+#include "EdgeT2xrDemoValidation.inl"
+
 void AutoBenchTool::Tick(float deltaTime)
 {
+    static bool commandParsed = false;
+    if (!commandParsed) { commandParsed = true; QueueEdgeT2xrDemoValidation(m_parent, *this); }
     if (m_currentTask == nullptr)
     {
         if (m_tasks.size() > 0)
@@ -1789,6 +1877,7 @@ void AutoBenchTool::Tick(float deltaTime)
             m_parent.GetFlythroughCameraController()->SetPlaySpeed(m_backupFlythroughCameraSpeed);
             m_parent.SetFlythroughCameraEnabled(m_backupFlythroughCameraEnabled);
             m_parent.SetRequireDeterminism(false);
+            m_parent.SetFixedDeltaTime(0.0f);
             m_currentTask = nullptr;
         }
     }

@@ -426,6 +426,7 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
             { /*VA_WARN( "SMAA: Not all shaders compiled, can't run" );*/ return vaDrawResultFlags::ShadersStillCompiling; }
     }
 
+    m_lastFrameVelocitySkipped = false; m_lastFrameCameraJittered = false; m_lastFramePhaseCheck = false; m_lastFrameResolved = false; m_lastFrameMovingObjects = 0;   // validation harness
     // Edge T2x-R: camera velocity (current UV - previous UV) from the scene depth and the current and previous
     // view-projection matrices. The camera carries the jitter; the previous matrix and the same-camera test use the
     // unjittered one. Frames with the previous frame's camera skip the pass (the velocity is zero there).
@@ -437,6 +438,11 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
         const vaMatrix4x4 viewProj = UnjitteredViewProj( *optionalCamera );
         const bool cameraStill = SameAsPreviousViewProj( viewProj );
         m_sameCameraRun = cameraStill ? m_sameCameraRun + 1 : 0;
+        {   // validation harness
+            const vaVector2 cameraJitter = const_cast<vaCameraBase*>( optionalCamera )->GetSubpixelOffset( );
+            m_lastFrameVelocitySkipped = cameraStill;
+            m_lastFrameCameraJittered = cameraJitter.x != 0.0f || cameraJitter.y != 0.0f;
+        }
         if( cameraStill )
         {
             // With the previous frame's camera the velocity is zero everywhere: no pass, and the texture is cleared once.
@@ -481,6 +487,7 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
                 if( entry.PreviousTransformValid && !vaMatrix4x4::NearEqual( entry.Transform, entry.PreviousTransform, 1.0e-6f ) )
                     moving.Insert( entry.Mesh, entry.Transform, entry.PreviousTransform, true, optionalCamera->GetPosition( ), vaSortType::None );
             }
+            m_lastFrameMovingObjects = moving.Count( );   // validation harness
             if( moving.Count( ) > 0 )
             {
                 m_temporalVelocityZero = false;
@@ -530,6 +537,8 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
         // Same-phase check: frames t, t-1 and t-2 with one camera and a spatial frame t-2 since the reset.
         if( m_phaseFrames >= 2 && m_sameCameraRun >= 2 )
             edge.previous2 = m_temporalHistoryPrevious2->SafeCast<vaTextureDX11*>( )->GetSRV( );
+        m_lastFramePhaseCheck = m_temporalHistoryValid && edge.previous2 != nullptr;   // validation harness
+        m_lastFrameResolved = m_temporalHistoryValid;   // validation harness
         m_smaa->go( dx11Context, colorGammaSRV, m_viewColor0->SafeCast<vaTextureDX11*>( )->GetSRV( ), nullptr, velocitySRV,
             currentHistory->SafeCast<vaTextureDX11*>( )->GetRTV( ), m_texDepthStencil->SafeCast<vaTextureDX11*>( )->GetDSV( ), inputMode, SMAA::MODE_SMAA_T2X, 0,
             m_temporalHistoryValid? &edge : nullptr );
