@@ -316,6 +316,8 @@ class SMAA {
         RenderTarget *blendRT;
 
         ID3D11Texture2D *areaTex;
+        ID3D11Buffer *fusedRoundingBuffer = nullptr;            // T2x-R Fast: the GPU's history rounding (FusedHistoryRounding.h)
+        ID3D11ShaderResourceView *fusedRoundingSRV = nullptr;
         ID3D11ShaderResourceView *areaTexSRV;
         ID3D11Texture2D *searchTex;
         ID3D11ShaderResourceView *searchTexSRV;

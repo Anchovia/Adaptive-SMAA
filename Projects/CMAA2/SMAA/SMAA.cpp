@@ -36,6 +36,7 @@
 
 #include "AreaTex.h"
 #include "SearchTex.h"
+#include "FusedHistoryRounding.h"
 #include "SMAA.h"
 using namespace std;
 
@@ -209,6 +210,16 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     loadAreaTex();
     loadSearchTex();
 
+    // T2x-R Fast reads this table in the neighborhood pass (t11).
+    if (reprojection) {
+        HRESULT hr;
+        D3D11_BUFFER_DESC bd = {}; bd.ByteWidth = sizeof(c_fusedHistoryRounding); bd.Usage = D3D11_USAGE_IMMUTABLE; bd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        D3D11_SUBRESOURCE_DATA init = {}; init.pSysMem = c_fusedHistoryRounding;
+        V(device->CreateBuffer(&bd, &init, &fusedRoundingBuffer));
+        D3D11_SHADER_RESOURCE_VIEW_DESC sd = {}; sd.Format = DXGI_FORMAT_R32G32B32A32_FLOAT; sd.ViewDimension = D3D11_SRV_DIMENSION_BUFFER; sd.Buffer.NumElements = 512;
+        V(device->CreateShaderResourceView(fusedRoundingBuffer, &sd, &fusedRoundingSRV));
+    }
+
     // // Create some handles for variables:
     // thresholdVariable = effect->GetVariableByName("threshld")->AsScalar();
     // cornerRoundingVariable = effect->GetVariableByName("cornerRounding")->AsScalar();
@@ -271,6 +282,8 @@ SMAA::~SMAA() {
     SAFE_RELEASE(areaTexSRV);
     SAFE_RELEASE(searchTex);
     SAFE_RELEASE(searchTexSRV);
+    SAFE_RELEASE(fusedRoundingSRV);
+    SAFE_RELEASE(fusedRoundingBuffer);
     techniqueManagerInterface->DestroyAllTechniques( );
 }
 
@@ -698,7 +711,10 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
 
     // Fused T2x-R: the previous spatial frame for the resolve; the resolved colour is the first output, the spatial frame the second.
     if( fused )
+    {
         texturesInterface->SetResource_colorTexPrev( context, fused->previous );
+        context->PSSetShaderResources( 11, 1, &fusedRoundingSRV );
+    }
 
     // Do the final pass! (selected route: also to the next history)
     ID3D11RenderTargetView *targets[2] = {fused ? fused->output : dstRTV, selected ? selected->nextHistory : fused ? dstRTV : nullptr};
@@ -706,7 +722,11 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
     triangle->draw( context );
     context->OMSetRenderTargets(0, nullptr, nullptr);
     if( fused )
+    {
+        ID3D11ShaderResourceView *none = nullptr;
         texturesInterface->SetResource_colorTexPrev( context, nullptr );
+        context->PSSetShaderResources( 11, 1, &none );
+    }
     if( still )
     {
         stillViews[0] = stillViews[1] = stillViews[2] = nullptr;
