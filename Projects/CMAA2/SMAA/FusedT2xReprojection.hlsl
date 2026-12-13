@@ -65,8 +65,8 @@ float4 FusedHistoryRoundTrip(float4 c) {
 // Selection cost (experiment/edge-t2xr-selection-cost; variants 4 and 5 only). EDGE_SELECT_GATHER 1 reads the three
 // texels of each near-edge test with two gathers. EDGE_SELECT_ORDER 1 runs the difference band before the previous-edge
 // test, so pixels that the band selects skip those reads. Both select the same pixels as 0. Diagnostics (the output
-// differs): EDGE_SELECT_PREVIOUS 0 drops the previous-edge test, EDGE_SELECT_ONLY 1 selects but never resolves (the
-// output alpha holds the selection, so it is not optimised away).
+// differs): EDGE_SELECT_PREVIOUS 0 drops the previous-edge test, EDGE_SELECT_ONLY 1 selects but never resolves and
+// writes the selection to the screen output as a white/black mask (the history stays the spatial frame).
 #ifndef EDGE_SELECT_GATHER
 #define EDGE_SELECT_GATHER 0
 #endif
@@ -313,7 +313,9 @@ void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 te
 #endif
     output = spatial;
 #if EDGE_SELECT_ONLY
-    output.a = selected ? 1.0 : 0.0;
+    // Selection mask for figures (validation/edge-t2xr-selection-mask-figure): white = selected, black = not. Only the
+    // screen output changes; the history (SV_TARGET1) is still the spatial frame, so the pixels are those ERSP selects.
+    output = selected ? float4(1.0, 1.0, 1.0, 1.0) : float4(0.0, 0.0, 0.0, 0.0);
     selected = false;
 #endif
     [branch] if (selected) {
