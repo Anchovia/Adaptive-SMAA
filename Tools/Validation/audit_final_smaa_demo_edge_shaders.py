@@ -10,7 +10,9 @@ reference commits. Every check runs twice: with the app's macros and with SMAA_H
   4. The Edge T2x-R neighborhood pass, four presets, without and with the same-phase check: the new
      EdgeT2xReprojection.hlsl (EDGE_PHASE_CHECK 0 or 1) against 197a4b5's FusedT2xReprojection.hlsl compiled with the
      macros of edge variants 4 and 5.
-  5. The camera and object velocity shaders (no macros) against 197a4b5.
+  5. The camera and object velocity shaders (no macros) against 197a4b5. The camera velocity shader's constant buffer no
+     longer holds PreviousViewProj2 (read only by edge variants 6, 7 and 9), so its reflection data differs; group
+     'velocity code' compares the three shaders again compiled with /Qstrip_reflect.
 
 usage: python audit_final_smaa_demo_edge_shaders.py --repo <repo root> --worktree <worktree> --out <json>
 """
@@ -37,10 +39,10 @@ def extract(repo, commit, out):
     return out
 
 
-def compile_(src, file, entry, profile, out, macros):
+def compile_(src, file, entry, profile, out, macros, strip=False):
     if not (src / file).is_file():
         return None
-    args = [str(FXC), '/nologo', '/T', profile, '/E', entry, '/I', str(src)]
+    args = [str(FXC), '/nologo', '/T', profile, '/E', entry, '/I', str(src)] + (['/Qstrip_reflect'] if strip else [])
     for m in macros:
         args += ['/D', m]
     args += ['/Fo', str(out), str(src / file)]
@@ -76,10 +78,10 @@ def main():
         previous = extract(a.repo, PREVIOUS, tmp / PREVIOUS)
         edge_line = extract(a.repo, EDGE_LINE, tmp / EDGE_LINE)
 
-        def check(group, ref_name, ref_dir, file, ref_file, entry, ref_entry, profile, new_macros, ref_macros):
+        def check(group, ref_name, ref_dir, file, ref_file, entry, ref_entry, profile, new_macros, ref_macros, strip=False):
             nonlocal ok
-            h_new = compile_(new, file, entry, profile, tmp / 'n.bin', new_macros)
-            h_ref = compile_(ref_dir, ref_file, ref_entry, profile, tmp / 'r.bin', ref_macros)
+            h_new = compile_(new, file, entry, profile, tmp / 'n.bin', new_macros, strip)
+            h_ref = compile_(ref_dir, ref_file, ref_entry, profile, tmp / 'r.bin', ref_macros, strip)
             same = h_new is not None and h_new == h_ref
             ok &= same
             rows.append({'group': group, 'reference': ref_name, 'file': file, 'reference_file': ref_file, 'entry': entry,
@@ -103,7 +105,8 @@ def main():
         for entry, profile in (('DX10_SMAAGenerateCameraVelocityPS', 'ps_5_0'), ('DX10_SMAAGenerateObjectVelocityVS', 'vs_5_0'),
                                ('DX10_SMAAGenerateObjectVelocityPS', 'ps_5_0')):
             check('velocity', EDGE_LINE, edge_line, W, W, entry, entry, profile, [], [])
-    groups = ('original', 'adaptive 1x', 'adaptive temporal', 'edge resolve', 'velocity')
+            check('velocity code', EDGE_LINE, edge_line, W, W, entry, entry, profile, [], [], strip=True)
+    groups = ('original', 'adaptive 1x', 'adaptive temporal', 'edge resolve', 'velocity', 'velocity code')
     summary = {'fxc': str(FXC), 'all_same': ok, 'compared': len(rows), 'same': sum(r['same'] for r in rows),
                'by_group': {g: [sum(r['same'] for r in rows if r['group'] == g), sum(r['group'] == g for r in rows)] for g in groups},
                'rows': rows}
