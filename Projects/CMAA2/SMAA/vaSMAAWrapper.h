@@ -75,7 +75,7 @@ namespace VertexAsylum
         bool                        m_nativeReprojection            = false;  // ... with camera/depth reprojection (T2x-R)
         bool                        m_fusedResolve                  = false;  // ... with the resolve in the neighborhood pass (T2x-R Fast)
         bool                        m_fusedEdgeSelective            = false;  // ... only next to SMAA edges (Edge T2x-R)
-        int                         m_fusedEdgeVariant              = 0;      // validation harness: Edge T2x-R selection (SMAA::FusedResolveTargets::edgeVariant)
+        int                         m_fusedEdgeVariant              = 4;      // Edge T2x-R selection (SMAA::FusedResolveTargets::edgeVariant); the demo uses 4 (edges + difference band), the validation harness sets each mode's
         bool                        m_fusedStillSkipDisabled        = false;  // validation harness: T2x-R Fast with the velocity pass on every frame
         bool                        m_selectedTemporal              = false;  // selected temporal route with (c') Cross5
         // Still phase of the selected route (see PrepareStillJitter).
