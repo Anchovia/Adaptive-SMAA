@@ -263,6 +263,10 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     selectedSeedResolveTechnique    = techniqueManagerInterface->CreateTechnique("SelectedSeedResolvePS", defines);
     selectedCross5ResolveTechnique  = techniqueManagerInterface->CreateTechnique("SelectedResolveVelocityCross5PS", defines);
     fusedReprojectionNeighborhoodTechnique = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS", defines) : nullptr;
+    std::vector<D3D_SHADER_MACRO> edgeDefines(defines.begin(), defines.end() - 1);
+    edgeDefines.push_back({ "FUSED_EDGE_SELECTIVE", "1" });
+    edgeDefines.push_back(defines.back());
+    fusedEdgeNeighborhoodTechnique = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS", edgeDefines) : nullptr;
     selectedNeighborhoodStillTechniques[0] = techniqueManagerInterface->CreateTechnique("SelectedNeighborhoodStillPhasePS", defines);
     selectedNeighborhoodStillTechniques[1] = techniqueManagerInterface->CreateTechnique("SelectedNeighborhoodStillPhaseDepthUncheckedPS", defines);
 
@@ -312,6 +316,7 @@ void SMAA::go(ID3D11DeviceContext * context,
     assert(((mode == MODE_SMAA_1X  || mode == MODE_SMAA_T2X) &&  pass == 0) ||
            ((mode == MODE_SMAA_S2X || mode == MODE_SMAA_4X)  && (pass == 0  || pass == 1)));
     assert(fused == nullptr || (selected == nullptr && mode == MODE_SMAA_T2X && fusedReprojectionNeighborhoodTechnique != nullptr));
+    const bool edgeSelective = fused != nullptr && fused->edgeSelective;
 
     // Save the state:
     SaveViewportsScope saveViewport(context);
@@ -323,8 +328,8 @@ void SMAA::go(ID3D11DeviceContext * context,
     // Reset the render target:
     context->OMSetRenderTargets(0, nullptr, nullptr);
 
-    // Selected route: ping-pong the raw RG edges; the temporal selection itself is never fed back.
-    if(selected) {
+    // Selected route and Edge T2x-R: ping-pong the raw RG edges; the temporal selection itself is never fed back.
+    if(selected || edgeSelective) {
         if(!previousRawEdgesRT) {
             ID3D11RenderTargetView *view=*edgesRT; D3D11_RENDER_TARGET_VIEW_DESC desc;view->GetDesc(&desc);
             previousRawEdgesRT=new RenderTarget(device,width,height,desc.Format);
@@ -700,7 +705,7 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
     const int still = (selected && selected->stillPrevious) ? selected->stillVariant : 0;
     assert( (selected == nullptr || (selected->stillPrevious != nullptr) == (selected->stillVariant != 0)) && still >= 0 && still <= 2 );
     assert( (still == 1) == (selected && selected->stillPrevious2 != nullptr) && (still == 2) == (selected && selected->stillDepth != nullptr && selected->stillPreviousDepth != nullptr) );
-    (still ? selectedNeighborhoodStillTechniques[still - 1] : selected ? selectedNeighborhoodTechnique : fused ? fusedReprojectionNeighborhoodTechnique : neighborhoodBlendingTechnique)->ApplyStates( context );
+    (still ? selectedNeighborhoodStillTechniques[still - 1] : selected ? selectedNeighborhoodTechnique : fused ? (fused->edgeSelective ? fusedEdgeNeighborhoodTechnique : fusedReprojectionNeighborhoodTechnique) : neighborhoodBlendingTechnique)->ApplyStates( context );
     // Replaced still frame: the previous spatial frame (t4), then the spatial frame t-2 (t13) or the two depths (t14, t15).
     ID3D11ShaderResourceView *stillViews[3] = { still ? selected->stillPrevious2 : nullptr, still ? selected->stillDepth : nullptr, still ? selected->stillPreviousDepth : nullptr };
     if( still )
@@ -714,6 +719,9 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
     {
         texturesInterface->SetResource_colorTexPrev( context, fused->previous );
         context->PSSetShaderResources( 11, 1, &fusedRoundingSRV );
+        // Edge T2x-R: the previous frame's raw edges (t10); this frame's edges are still bound as edgesTex.
+        ID3D11ShaderResourceView *previousEdges = fused->edgeSelective ? (ID3D11ShaderResourceView*)*previousRawEdgesRT : nullptr;
+        context->PSSetShaderResources( 10, 1, &previousEdges );
     }
 
     // Do the final pass! (selected route: also to the next history)
@@ -726,6 +734,7 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
         ID3D11ShaderResourceView *none = nullptr;
         texturesInterface->SetResource_colorTexPrev( context, nullptr );
         context->PSSetShaderResources( 11, 1, &none );
+        context->PSSetShaderResources( 10, 1, &none );
     }
     if( still )
     {

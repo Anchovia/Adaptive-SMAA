@@ -43,7 +43,9 @@ namespace VertexAsylum
         //  Selected        the selected route with (c') Cross5 and the still phase
         //  T2xReprojectedFast  T2x-R with the resolve inside the neighborhood blending pass and no velocity pass on
         //                  frames with the previous frame's camera (the velocity is zero there); same output as T2x-R
-        enum class Temporal { T2x, T2xReprojected, Selected, T2xReprojectedFast };
+        //  EdgeT2xReprojected  T2x-R Fast with the resolve only at pixels next to a current or camera-reprojected
+        //                  previous SMAA edge (both pixels of each edge); the jitter stays on in every frame
+        enum class Temporal { T2x, T2xReprojected, Selected, T2xReprojectedFast, EdgeT2xReprojected };
 
         struct Settings
         {
@@ -72,6 +74,7 @@ namespace VertexAsylum
         bool                        m_nativeT2x                     = false;  // official SMAA T2x
         bool                        m_nativeReprojection            = false;  // ... with camera/depth reprojection (T2x-R)
         bool                        m_fusedResolve                  = false;  // ... with the resolve in the neighborhood pass (T2x-R Fast)
+        bool                        m_fusedEdgeSelective            = false;  // ... only next to SMAA edges (Edge T2x-R)
         bool                        m_fusedStillSkipDisabled        = false;  // validation harness: T2x-R Fast with the velocity pass on every frame
         bool                        m_selectedTemporal              = false;  // selected temporal route with (c') Cross5
         // Still phase of the selected route (see PrepareStillJitter).

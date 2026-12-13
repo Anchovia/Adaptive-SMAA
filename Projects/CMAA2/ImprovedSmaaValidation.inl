@@ -86,7 +86,8 @@ public:
             m_modes={{"SS-REF",AA::SuperSampleReference,vaSMAAWrapper::PRESET_ULTRA},{"O-1X",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA},
                      {"O-T2X",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,0},{"O-T2X-R",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,1},
                      {"O-SEL",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,2},{"A-SEL",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,2},
-                     {"O-FR",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3},{"A-FR",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3}};
+                     {"O-FR",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3},{"A-FR",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3},
+                     {"O-ER",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4},{"A-ER",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4}};
             // vaCameraControllerFreeFlight at 1000 FPS (deltaTime 0.001): rotation speed 0.5, 0.005 rad per unit,
             // smoothing rate 200, yaw rounded to 5 decimals.
             const float perCount=0.5f*0.005f,share=vaMath::TimeIndependentLerpF(0.001f,200.0f);
@@ -127,7 +128,9 @@ public:
                  {"A-T2X",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,0},{"A-T2X-R",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,1},{"A-SEL",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,2},
                  {"A-SEL-High",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_HIGH,2},{"A-SEL-Medium",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_MEDIUM,2},{"A-SEL-Low",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_LOW,2},
                  // T2x-R Fast (fused resolve, still frames without the velocity pass) and the fused resolve alone
-                 {"O-FR",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3},{"O-FR-NS",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3,true},{"A-FR",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3}};
+                 {"O-FR",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3},{"O-FR-NS",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3,true},{"A-FR",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3},
+                 // Edge T2x-R (the T2x-R Fast resolve only next to SMAA edges, jitter on in every frame)
+                 {"O-ER",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4},{"A-ER",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4}};
     }
     void Tick(AutoBenchTool& tool,float) override {
         const double now=m_parent.GetApplication().GetTimeFromStart();
@@ -181,8 +184,8 @@ public:
     void OnRender(AutoBenchTool&) override {}
     void OnRenderComparePoint(AutoBenchTool& tool,vaImageCompareTool&,vaRenderDeviceContext& ctx,const shared_ptr<vaTexture>& color,shared_ptr<vaPostProcess>&) override {
         if(m_done)return;m_rendered=true;const auto s=m_parent.GetSMAA();const auto& c=Current();
-        const bool improved=c.temporal==2,native=c.temporal==0||c.temporal==1||c.temporal==3,adaptive=c.aa==CMAA2Sample::AAType::SMAA_Adaptive;
-        const bool skips=improved||(c.temporal==3&&!c.noSkip);   // the velocity pass is skipped on frames with the previous frame's camera
+        const bool improved=c.temporal==2,native=c.temporal==0||c.temporal==1||c.temporal==3||c.temporal==4,adaptive=c.aa==CMAA2Sample::AAType::SMAA_Adaptive;
+        const bool skips=improved||((c.temporal==3||c.temporal==4)&&!c.noSkip);   // the velocity pass is skipped on frames with the previous frame's camera
         bool ok=m_parent.Settings().CurrentAAOption==c.aa&&s->GetSettings().Preset==c.preset
             &&s->GetAdaptiveSearch()==adaptive&&s->GetTemporalActive()==(c.temporal>=0)&&((s->GetPresentedOutputOverride()!=nullptr)==improved);
         // T2x and T2x Reprojected jitter every frame, warm-up included.
@@ -268,7 +271,8 @@ public:
         m_measureFrames(benchmark?4800:240),m_repeats(benchmark?6:1) {
         using AA=CMAA2Sample::AAType;
         // case 4 (SMAA + T2x-R), the shipped Improved, T2x-R Fast, its parts (fused resolve alone) and T2x-R with Adaptive.
-        m_modes={{"O-T2X-R",AA::SMAA,1},{"O-FR-NS",AA::SMAA,3,true},{"O-FR",AA::SMAA,3},{"A-T2X-R",AA::SMAA_Adaptive,1},{"A-FR",AA::SMAA_Adaptive,3},{"A-SEL",AA::SMAA_Adaptive,2}};
+        m_modes={{"O-T2X-R",AA::SMAA,1},{"O-FR-NS",AA::SMAA,3,true},{"O-FR",AA::SMAA,3},{"A-T2X-R",AA::SMAA_Adaptive,1},{"A-FR",AA::SMAA_Adaptive,3},{"A-SEL",AA::SMAA_Adaptive,2},
+                 {"O-ER",AA::SMAA,4},{"A-ER",AA::SMAA_Adaptive,4}};
         // IMPROVED_SMAA_ONLY=<name,name,...>: only these modes (short trials; the report records the list).
         char only[512]={};
         if(GetEnvironmentVariableA("IMPROVED_SMAA_ONLY",only,sizeof(only))>0) {
@@ -321,7 +325,7 @@ public:
     void OnRenderComparePoint(AutoBenchTool& tool,vaImageCompareTool&,vaRenderDeviceContext&,const shared_ptr<vaTexture>& color,shared_ptr<vaPostProcess>&) override {
         if(m_done||m_until!=0)return;m_rendered=true;const auto s=m_parent.GetSMAA();const auto& c=Current();
         if(m_frame>=0&&m_frame<m_measureFrames)m_pending.push_back({CurrentFrameID(),m_frame});
-        const bool skips=c.temporal==2||(c.temporal==3&&!c.noSkip);
+        const bool skips=c.temporal==2||((c.temporal==3||c.temporal==4)&&!c.noSkip);
         bool ok=m_parent.Settings().CurrentAAOption==c.aa&&s->GetSettings().Preset==vaSMAAWrapper::PRESET_ULTRA&&s->GetAdaptiveSearch()==(c.aa==CMAA2Sample::AAType::SMAA_Adaptive)
             &&s->GetTemporalActive()&&((s->GetPresentedOutputOverride()!=nullptr)==(c.temporal==2));
         if(m_frame>=0) {

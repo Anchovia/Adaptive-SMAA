@@ -43,13 +43,52 @@ float4 FusedHistoryRoundTrip(float4 c) {
     return float4(c.rgb, alpha);
 }
 
+#if FUSED_EDGE_SELECTIVE
+// Edge T2x-R (FUSED_EDGE_SELECTIVE 1): SMAA T2x's paired jitter stays on in every frame, but only pixels next to an
+// SMAA edge take the resolve; every other pixel shows this frame's spatial colour. A pixel is next to an edge when it
+// holds an edge flag (SMAA stores left and top edges in R and G) or its right neighbour has a left edge or its lower
+// neighbour has a top edge, i.e. both pixels of every edge. The jitter moves both of them, so marking only the pixel
+// with the flag (as the selected route does) would leave the other one alternating. The current and the
+// camera-reprojected previous raw edges both count: each holds one jitter phase, so an edge found in one phase only
+// still selects its pixels in both. EDGE_SELECT_SIDES 1 keeps only the flagged pixel and EDGE_SELECT_PREVIOUS 0 drops
+// the previous edges (ablations). The history is the spatial frame, as in SMAA T2x-R, so the selection never feeds back.
+#ifndef EDGE_SELECT_SIDES
+#define EDGE_SELECT_SIDES 2
+#endif
+#ifndef EDGE_SELECT_PREVIOUS
+#define EDGE_SELECT_PREVIOUS 1
+#endif
+Texture2D fusedPreviousEdges : register(t10);
+bool FusedNearEdge(Texture2D edges, int2 p) {
+    const int2 last = int2(SMAA_RT_METRICS.zw) - 1;
+    bool near = any(edges.Load(int3(p, 0)).rg > 0.0);
+#if EDGE_SELECT_SIDES == 2
+    near = near || edges.Load(int3(min(p + int2(1, 0), last), 0)).r > 0.0 || edges.Load(int3(min(p + int2(0, 1), last), 0)).g > 0.0;
+#endif
+    return near;
+}
+#endif
+
 void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 texcoord : TEXCOORD0, float4 offset : TEXCOORD1,
                                         out float4 output : SV_TARGET0, out float4 spatial : SV_TARGET1) {
     spatial = DX10_SMAANeighborhoodBlendingPS(position, texcoord, offset);
-    float4 current = FusedHistoryRoundTrip(spatial);
     float2 velocity = -SMAA_DECODE_VELOCITY(SMAASamplePoint(velocityTex, texcoord).rg);
+#if FUSED_EDGE_SELECTIVE
+    bool selected = FusedNearEdge(edgesTex, int2(position.xy));
+#if EDGE_SELECT_PREVIOUS
+    const float2 previousUV = texcoord + velocity;
+    if (!selected && all(previousUV >= 0.0) && all(previousUV < 1.0))
+        selected = FusedNearEdge(fusedPreviousEdges, int2(floor(previousUV * SMAA_RT_METRICS.zw)));
+#endif
+    output = spatial;
+    [branch] if (selected) {
+#endif
+    float4 current = FusedHistoryRoundTrip(spatial);
     float4 previous = SMAASamplePoint(colorTexPrev, texcoord + velocity);
     float delta = abs(current.a * current.a - previous.a * previous.a) / 5.0;
     float weight = 0.5 * saturate(1.0 - sqrt(delta) * SMAA_REPROJECTION_WEIGHT_SCALE);
     output = lerp(current, previous, weight);
+#if FUSED_EDGE_SELECTIVE
+    }
+#endif
 }
