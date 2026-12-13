@@ -106,6 +106,12 @@ namespace VertexAsylum
         // next history at the same pixels), camera velocity and the previous frame's velocity for Cross5.
         // T2x and T2x-R: the history ping-pong holds the spatial frames; T2x-R also uses the camera velocity.
         shared_ptr<vaTexture>       m_temporalHistory[2]            = { nullptr, nullptr };
+        // Edge T2x-R with the same-phase check (edge variant 5): the spatial frame t-2, which takes this frame's history
+        // slot after the frame (a ring of three, no copy), the spatial frames written since the reset and the frames in a
+        // row with the previous frame's camera.
+        shared_ptr<vaTexture>       m_temporalHistoryPrevious2      = nullptr;
+        int                         m_phaseFrames                   = 0;
+        int                         m_fusedSameCameraRun            = 0;
         shared_ptr<vaTexture>       m_feedbackCurrentSpatial        = nullptr;
         shared_ptr<vaTexture>       m_temporalVelocity              = nullptr;
         shared_ptr<vaTexture>       m_previousVelocity              = nullptr;
@@ -304,6 +310,7 @@ void vaSMAAWrapperDX11::ReleaseTemporalTextures( )
 {
     m_temporalHistory[0] = nullptr;
     m_temporalHistory[1] = nullptr;
+    m_temporalHistoryPrevious2 = nullptr;
     m_feedbackCurrentSpatial = nullptr;
     m_temporalVelocity = nullptr;
     m_previousVelocity = nullptr;
@@ -349,6 +356,8 @@ void vaSMAAWrapperDX11::ResetTemporalHistory( )
     m_stillPreviousSpatialValid = false;
     m_stillReplacedRun = 0;
     m_stillPreviousDepth = nullptr;
+    m_phaseFrames = 0;
+    m_fusedSameCameraRun = 0;
     if( m_smaa != nullptr )
         m_smaa->resetFrame( );
     if( !GetTemporalActive( ) )
@@ -415,6 +424,15 @@ bool vaSMAAWrapperDX11::UpdateResources( vaRenderDeviceContext & deviceContext, 
         if( m_temporalHistory[0] == nullptr || m_temporalHistory[1] == nullptr || (m_nativeReprojection && m_temporalVelocity == nullptr) )
             return false;
     }
+    if( m_fusedEdgeSelective && m_fusedEdgeVariant == 5 && m_temporalHistoryPrevious2 == nullptr )
+    {
+        m_temporalHistoryPrevious2 = vaTexture::Create2D( inputColor->GetRenderDevice(), inputColor->GetResourceFormat(), inputColor->GetSizeX(), inputColor->GetSizeY(), 1, 1, 1,
+            vaResourceBindSupportFlags::RenderTarget | vaResourceBindSupportFlags::ShaderResource, vaResourceAccessFlags::Default, inputColor->GetSRVFormat(), inputColor->GetRTVFormat(),
+            vaResourceFormat::Unknown, vaResourceFormat::Unknown, vaTextureFlags::None, inputColor->GetContentsType() );
+        m_phaseFrames = 0;
+        if( m_temporalHistoryPrevious2 == nullptr )
+            return false;
+    }
 
     if( m_selectedTemporal && m_temporalHistory[0] == nullptr )
     {
@@ -472,13 +490,14 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
     // and previous view-projection matrices. The camera carries the jitter; the previous matrix and the still test
     // use the unjittered one. The selected route and T2x-R Fast skip the pass on frames with the previous frame's camera.
     bool cameraStill = false;
-    m_lastFrameStillVariant = 0; m_lastFrameVelocitySkipped = false; m_lastFrameCameraJittered = false;   // validation harness
+    m_lastFrameStillVariant = 0; m_lastFrameVelocitySkipped = false; m_lastFrameCameraJittered = false; m_lastFramePhaseCheck = false;   // validation harness
     if( m_selectedTemporal || m_nativeReprojection )
     {
         if( optionalDepth == nullptr || optionalCamera == nullptr || !m_generateCameraVelocityPS->IsCreated( ) )
             return vaDrawResultFlags::ShadersStillCompiling;
 
         const vaMatrix4x4 viewProj = UnjitteredViewProj( *optionalCamera );
+        m_fusedSameCameraRun = SameAsPreviousViewProj( viewProj ) ? m_fusedSameCameraRun + 1 : 0;
         cameraStill = (m_selectedTemporal || (m_fusedResolve && !m_fusedStillSkipDisabled)) && SameAsPreviousViewProj( viewProj );
         m_lastFrameVelocitySkipped = cameraStill;   // validation harness
         if( cameraStill )
@@ -612,6 +631,11 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
         // T2x-R Fast: the neighborhood pass also resolves (with valid history; the first frame resolves as T2x-R does).
         SMAA::FusedResolveTargets fused = { dstRT->SafeCast<vaTextureDX11*>( )->GetRTV( ), m_temporalHistoryValid? previousHistory->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr,
             m_fusedEdgeSelective, m_fusedEdgeVariant };
+        // Same-phase check (edge variant 5): frames t, t-1 and t-2 with one camera and a spatial frame t-2 since the reset.
+        const bool phaseRing = m_fusedEdgeSelective && m_fusedEdgeVariant == 5 && m_temporalHistoryPrevious2 != nullptr;
+        if( phaseRing && m_phaseFrames >= 2 && m_fusedSameCameraRun >= 2 )
+            fused.previous2 = m_temporalHistoryPrevious2->SafeCast<vaTextureDX11*>( )->GetSRV( );
+        m_lastFramePhaseCheck = fused.previous2 != nullptr;   // validation harness
         const bool fusedFrame = m_fusedResolve && m_temporalHistoryValid;
         m_smaa->go( dx11Context, colorGammaSRV, m_viewColor0->SafeCast<vaTextureDX11*>( )->GetSRV( ), nullptr, velocitySRV,
             currentHistory->SafeCast<vaTextureDX11*>( )->GetRTV( ), m_texDepthStencil->SafeCast<vaTextureDX11*>( )->GetDSV( ), inputMode, SMAA::MODE_SMAA_T2X, 0, nullptr,
@@ -621,6 +645,11 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
             m_smaa->reproject( dx11Context, currentSRV, m_temporalHistoryValid? previousHistory->SafeCast<vaTextureDX11*>( )->GetSRV( ) : currentSRV, velocitySRV,
                 dstRT->SafeCast<vaTextureDX11*>( )->GetRTV( ) );
         m_temporalHistoryValid = true;
+        if( phaseRing )
+        {   // The previous frame becomes t-2 and the old t-2 the next frame's history slot.
+            std::swap( m_temporalHistory[1 - m_temporalFrameIndex], m_temporalHistoryPrevious2 );
+            m_phaseFrames++;
+        }
         m_smaa->nextFrame( );
         m_temporalFrameIndex = 1 - m_temporalFrameIndex;
     }

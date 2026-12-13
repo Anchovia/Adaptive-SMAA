@@ -62,7 +62,7 @@ static vaVector3 BistroObjectOffset(int phase) {
 class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
     // temporal: -1 off, else vaSMAAWrapper::Temporal (0 T2x, 1 T2x Reprojected, 2 Selected + Cross5, 3 T2x-R Fast)
     // noSkip: T2x-R Fast with the velocity pass on every frame (validation only).
-    // edge: Edge T2x-R selection, 0 both sides of an edge, 1 3x3 neighbourhood, 2 both sides + jitter-consistent detail, 3 the same with a cross range, 4 with a difference band (validation only).
+    // edge: Edge T2x-R selection, 0 both sides of an edge, 1 3x3 neighbourhood, 2 both sides + jitter-consistent detail, 3 the same with a cross range, 4 with a difference band, 5 band + same-phase check (validation only).
     struct Mode {const char *name; CMAA2Sample::AAType aa; int preset; int temporal=-1; bool noSkip=false; int edge=0;};
     std::vector<Mode> m_modes;
     bool m_showcase,m_minecraft,m_s2x,m_micro=false,m_started=false,m_done=false,m_failed=false,m_rendered=false;
@@ -118,7 +118,9 @@ public:
                      {"O-ER3",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,1},{"A-ER3",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,1},
                      {"O-ERD",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,2},{"A-ERD",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,2},
                      {"O-ERD5",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,3},{"A-ERD5",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,3},
-                     {"O-ERDB",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,4},{"A-ERDB",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,4}};
+                     {"O-ERDB",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,4},{"A-ERDB",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,4},
+                     // Edge T2x-R (difference band) with the same-phase colour check while the camera stays
+                     {"O-ERSP",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5},{"A-ERSP",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5}};
             // vaCameraControllerFreeFlight at 1000 FPS (deltaTime 0.001): rotation speed 0.5, 0.005 rad per unit,
             // smoothing rate 200, yaw rounded to 5 decimals.
             const float perCount=0.5f*0.005f,share=vaMath::TimeIndependentLerpF(0.001f,200.0f);
@@ -157,7 +159,9 @@ public:
                  {"O-ER3",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,1},{"A-ER3",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,1},
                      {"O-ERD",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,2},{"A-ERD",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,2},
                      {"O-ERD5",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,3},{"A-ERD5",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,3},
-                     {"O-ERDB",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,4},{"A-ERDB",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,4}};
+                     {"O-ERDB",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,4},{"A-ERDB",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,4},
+                     // Edge T2x-R (difference band) with the same-phase colour check while the camera stays
+                     {"O-ERSP",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5},{"A-ERSP",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5}};
     }
     void Tick(AutoBenchTool& tool,float) override {
         const double now=m_parent.GetApplication().GetTimeFromStart();
@@ -232,6 +236,8 @@ public:
         if(!m_showcase&&m_frame>=0&&c.aa!=CMAA2Sample::AAType::SuperSampleReference) {
             const bool same=SameCamera(m_frame);const int k=StillRun(m_frame)-1;const bool stage=improved&&same&&k>=1;
             ok=ok&&s->LastFrameVelocitySkipped()==(skips&&same)&&s->LastFrameCameraJittered()==(stage||native)&&s->LastFrameStillVariant()==(stage?(k>=3?1:2):0);
+            // Edge T2x-R with the same-phase check: from the second frame in a row with the previous frame's camera.
+            ok=ok&&s->LastFramePhaseCheck()==(c.temporal==4&&c.edge==5&&k>=1);
         }
         if(color->GetSizeX()!=1920||color->GetSizeY()!=1061){ok=false;tool.ReportAddRowValues({"failed_size",c.name,std::to_string(m_frame),std::to_string(color->GetSizeX()),std::to_string(color->GetSizeY()),"FAIL"});}
         if(!ok)tool.ReportAddRowValues({"failed_state",c.name,std::to_string(m_frame),"FAIL"});
@@ -308,7 +314,7 @@ public:
         using AA=CMAA2Sample::AAType;
         // case 4 (SMAA + T2x-R), the shipped Improved, T2x-R Fast, its parts (fused resolve alone) and T2x-R with Adaptive.
         m_modes={{"O-T2X-R",AA::SMAA,1},{"O-FR-NS",AA::SMAA,3,true},{"O-FR",AA::SMAA,3},{"A-T2X-R",AA::SMAA_Adaptive,1},{"A-FR",AA::SMAA_Adaptive,3},{"A-SEL",AA::SMAA_Adaptive,2},
-                 {"O-ER",AA::SMAA,4},{"A-ER",AA::SMAA_Adaptive,4},{"O-ER3",AA::SMAA,4,false,1},{"A-ER3",AA::SMAA_Adaptive,4,false,1},{"O-ERD",AA::SMAA,4,false,2},{"A-ERD",AA::SMAA_Adaptive,4,false,2},{"O-ERD5",AA::SMAA,4,false,3},{"A-ERD5",AA::SMAA_Adaptive,4,false,3},{"O-ERDB",AA::SMAA,4,false,4},{"A-ERDB",AA::SMAA_Adaptive,4,false,4}};
+                 {"O-ER",AA::SMAA,4},{"A-ER",AA::SMAA_Adaptive,4},{"O-ER3",AA::SMAA,4,false,1},{"A-ER3",AA::SMAA_Adaptive,4,false,1},{"O-ERD",AA::SMAA,4,false,2},{"A-ERD",AA::SMAA_Adaptive,4,false,2},{"O-ERD5",AA::SMAA,4,false,3},{"A-ERD5",AA::SMAA_Adaptive,4,false,3},{"O-ERDB",AA::SMAA,4,false,4},{"A-ERDB",AA::SMAA_Adaptive,4,false,4},{"O-ERSP",AA::SMAA,4,false,5},{"A-ERSP",AA::SMAA_Adaptive,4,false,5}};
         // IMPROVED_SMAA_ONLY=<name,name,...>: only these modes (short trials; the report records the list).
         char only[512]={};
         if(GetEnvironmentVariableA("IMPROVED_SMAA_ONLY",only,sizeof(only))>0) {
@@ -367,6 +373,8 @@ public:
         if(m_frame>=0) {
             const int ph=m_frame%240;const bool same=ph!=0&&!MovingPhase(ph);
             ok=ok&&s->LastFrameVelocitySkipped()==(skips&&same)&&(c.temporal==2||s->LastFrameCameraJittered());
+            const bool sameBefore=ph>=2&&!MovingPhase(ph-1);
+            ok=ok&&s->LastFramePhaseCheck()==(c.temporal==4&&c.edge==5&&same&&sameBefore);
         }
         if(m_width<0){m_width=int(color->GetSizeX());m_height=int(color->GetSizeY());}
         const int fullscreen=int(m_parent.GetApplication().GetFullscreenState());

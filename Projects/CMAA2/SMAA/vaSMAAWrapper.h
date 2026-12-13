@@ -86,6 +86,7 @@ namespace VertexAsylum
         int                         m_lastFrameStillVariant         = 0;      // validation harness
         bool                        m_lastFrameVelocitySkipped      = false;  // validation harness
         bool                        m_lastFrameCameraJittered       = false;  // validation harness
+        bool                        m_lastFramePhaseCheck           = false;  // validation harness: Edge T2x-R ran the same-phase check
 
         //bool                        m_debugShowEdges;
 
@@ -98,6 +99,7 @@ namespace VertexAsylum
         // Validation harness: what the last Draw() did (0 no replaced frame, 1 colour check, 2 depth test).
         int                         LastFrameStillVariant( ) const      { return m_lastFrameStillVariant; }
         bool                        LastFrameVelocitySkipped( ) const   { return m_lastFrameVelocitySkipped; }
+        bool                        LastFramePhaseCheck( ) const        { return m_lastFramePhaseCheck; }
         bool                        LastFrameCameraJittered( ) const    { return m_lastFrameCameraJittered; }
         // Adaptive SMAA (SMAA_ADAPTIVE_SEARCH): per-preset search tiers stored with the edges in an RGBA8 target.
         void                        SetAdaptiveSearch( bool enabled )   { m_adaptiveSearch = enabled; }

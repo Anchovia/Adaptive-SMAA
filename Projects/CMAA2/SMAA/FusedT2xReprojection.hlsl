@@ -83,6 +83,21 @@ float4 FusedHistoryRoundTrip(float4 c) {
 #ifndef EDGE_DETAIL_TOLERANCE
 #define EDGE_DETAIL_TOLERANCE (1.0 / 255.0)
 #endif
+// EDGE_PHASE_CHECK 1: same-phase colour check (Killzone Shadow Fall, Valient 2014; HRAA, Drobot 2014; Filmic SMAA, Jimenez
+// 2016 compare frames N and N-2). The code runs this variant only while frames t, t-1 and t-2 have the same camera; with
+// another camera it uses the variant without the check. The paired jitter alternates two phases, so frames t and t-2 are
+// drawn with the same projection, and a selected pixel whose spatial colour differs from frame t-2 has changed without
+// a camera velocity (an object that moves under a still camera, which camera-only reprojection cannot follow). Such a
+// pixel keeps this frame's colour, and so does a pixel whose previous frame was marked: the previous frame then differed
+// from frame t-3, so the history itself may hold the old position. The mark is the spatial alpha (the velocity alpha,
+// zero under a still camera, so a marked pixel also takes weight 0 in the first frame after the camera moves again).
+// Frame t-2 is 8-bit sRGB and this frame's colour is not rounded yet: the check compares sRGB-encoded values with a
+// tolerance, as the selected route's still phase does.
+#ifndef EDGE_PHASE_CHECK
+#define EDGE_PHASE_CHECK 0
+#endif
+#define EDGE_PHASE_TOLERANCE (1.5 / 255.0)
+Texture2D fusedPrevious2 : register(t12);
 Texture2D fusedPreviousEdges : register(t10);
 bool FusedJitterDetail(int2 p, float3 current, float3 previous) {
     const float3 a = sqrt(saturate(current)), b = sqrt(saturate(previous)), d = abs(a - b);
@@ -146,6 +161,13 @@ void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 te
 #endif
     float delta = abs(current.a * current.a - previous.a * previous.a) / 5.0;
     float weight = 0.5 * saturate(1.0 - sqrt(delta) * SMAA_REPROJECTION_WEIGHT_SCALE);
+#if FUSED_EDGE_SELECTIVE && EDGE_PHASE_CHECK
+    const float3 sameDiff = abs(FusedLinearToSRGB(spatial.rgb) - FusedLinearToSRGB(fusedPrevious2.Load(int3(int2(position.xy), 0)).rgb));
+    const bool changed = any(sameDiff > EDGE_PHASE_TOLERANCE);
+    spatial.a = changed ? 1.0 : 0.0;
+    current.a = spatial.a;
+    if (changed || previous.a >= 0.5) weight = 0.0;
+#endif
     output = lerp(current, previous, weight);
 #if FUSED_EDGE_SELECTIVE
     }

@@ -129,7 +129,9 @@ class SMAA {
             bool edgeSelective;                     // Edge T2x-R: only pixels next to a current or reprojected previous edge resolve.
             int edgeVariant;                        // ... 0 both sides of an edge, 1 the 3x3 neighbourhood of an edge pixel (EDGE_SELECT_SIDES 3),
                                                     // 2 both sides plus jitter-consistent detail (EDGE_SELECT_DETAIL 1), 3 the same with
-                                                    // a cross-shaped range test, 4 with a difference band instead of a range test.
+                                                    // a cross-shaped range test, 4 with a difference band instead of a range test,
+                                                    // 5 variant 4 with the same-phase colour check (EDGE_PHASE_CHECK 1) when previous2 is set.
+            ID3D11ShaderResourceView *previous2 = nullptr; // Variant 5: the spatial frame t-2 (only while t, t-1 and t-2 share the camera).
         };
 
         /**
@@ -353,7 +355,7 @@ class SMAA {
         SMAATechniqueInterface *        selectedEdgeTechniques[4];  // [input]
         SMAATechniqueInterface *        selectedNeighborhoodTechnique, *selectedSeedResolveTechnique, *selectedCross5ResolveTechnique;
         SMAATechniqueInterface *        fusedReprojectionNeighborhoodTechnique;    // only with reprojection
-        SMAATechniqueInterface *        fusedEdgeNeighborhoodTechniques[5];        // Edge T2x-R [edgeVariant], only with reprojection
+        SMAATechniqueInterface *        fusedEdgeNeighborhoodTechniques[6];        // Edge T2x-R [edgeVariant], only with reprojection
         SMAATechniqueInterface *        selectedNeighborhoodStillTechniques[2]; // replaced still frames: [stillVariant - 1]
 
         SMAATechniqueInterface * msaaOrderRenderTechnique;
