@@ -1,27 +1,28 @@
 # 최종 SMAA 데모 기준선
 
-> 최신 결과 기준 문서는 `Deliverables/SMAA-Paper-Reference-Summary-ko.md`(2026-12-13, 작업 폴더 `C:/Users/USER/Desktop/research`, Git에 넣지 않음)다. Adaptive SMAA와 temporal 구성의 품질, 시간, 결정 상태는 그 문서를 따른다. 이 문서의 수치나 서술과 다르면 그 문서가 우선이다.
+> 최신 결과 기준 문서는 `Deliverables/SMAA-Paper-Reference-Summary-ko.md`(2026-12-14, 작업 폴더 `C:/Users/USER/Desktop/research`, Git에 넣지 않음)다. Adaptive SMAA와 temporal 구성의 품질, 시간, 결정 상태는 그 문서를 따른다. 이 문서의 수치나 서술과 다르면 그 문서가 우선이다.
+
+2026-12-14에 `SMAA Adaptive + Temporal`의 temporal을 선택 경로 + Cross5 + 정지 구간 처리에서 Edge T2x-R(A-ERSP-OV)로 바꿨다. 사용자가 이날 논문의 최종 구성을 A-ERSP-OV로 정하고 데모 기준선도 교체하기로 했다. 바꾸기 전 기준선은 d5b6396이고 그 설명은 d5b6396의 이 문서에 있다.
 
 브랜치
 
 - `baseline/final-smaa-demo` (이 문서, `baseline/improved-smaa-demo` 1d54b7f에서 시작)
-- `validation/final-smaa-demo-equivalence` 978d7e0 (이 기준선 위의 검증 harness와 결과)
-- `validation/final-smaa-demo-shader-lifetime` eed8fd3 (셰이더 수명 수정 시험, 이 기준선에 넣지 않음)
+- `validation/final-smaa-demo-edge-t2xr` (이 기준선 위의 검증 harness와 결과)
+- `experiment/edge-t2xr-object-velocity` 197a4b5 (옮겨 온 A-ERSP-OV의 연구 브랜치)
+- `validation/final-smaa-demo-equivalence` 978d7e0 (바꾸기 전 기준선 d5b6396의 검증)
 - `baseline/improved-smaa-demo` 1d54b7f (정지 구간 처리가 없는 이전 데모 기준선, 그대로 둠)
-- `experiment/still-phase-depth-pingpong` 1227773 (옮겨 온 정지 구간 처리의 연구 브랜치, 방식 이름 DepthEarly P)
-- `tooling/adaptive-selected-cross5-minimal` 60bae94 (이동 구간 처리인 최종 조합의 정리 브랜치)
 - `origin/baseline/original-smaa` ee0020d (원본 CMAA2 데모)
 
 ## 무엇을 만들었나
 
-산출물로 낼 기준선이다. 원본 CMAA2 데모(ee0020d)에 버그 수정 두 가지를 넣고 지금까지 만든 공간 개선과 temporal 개선을 AA 목록에서 고를 수 있게 했다. 연구에 쓰던 캡처와 측정 harness, 실험 분기, 진단 모드는 넣지 않았다.
+산출물로 낼 기준선이다. 원본 CMAA2 데모(ee0020d)에 버그 수정 두 가지를 넣고 공간 개선과 temporal 개선을 AA 목록에서 고를 수 있게 했다. 연구에 쓰던 캡처와 측정 harness, 실험 분기, 진단 모드는 넣지 않았다.
 
 AA 목록에 두 항목이 있다.
 
 | 항목 | 키 | 내용 |
 |---|---|---|
 | `SMAA Adaptive` | `Y` | SMAA 1x에 Adaptive 1% 단계만 적용한다. temporal 처리는 없다 |
-| `SMAA Adaptive + Temporal` | `T` | Adaptive 1% 단계에 최종 temporal을 더한다. 이동 구간은 선택 경로 + (c') Cross5이고 정지 구간은 아래의 정지 구간 처리다 |
+| `SMAA Adaptive + Temporal` | `T` | Adaptive 1% 단계에 Edge T2x-R을 더한다. 연구의 A-ERSP-OV와 같은 구성이다 |
 
 원본 `SMAA`(`4`), `SMAA_S2x`(`7`)와 나머지 AA 옵션은 그대로 있다.
 
@@ -33,124 +34,113 @@ AA 목록에 두 항목이 있다.
 4. SMAA 창의 Quality preset(LOW, MEDIUM, HIGH, ULTRA)이 두 항목에도 그대로 적용된다. 연구 측정은 ULTRA로 했다.
 5. Bistro에서는 Play animation을 켜면 카메라가 움직인다. 다른 장면에서는 마우스 오른쪽 버튼을 눌러 카메라 조작을 켜고 W, A, S, D, Q, E로 움직인다. 정적 이미지(screenshot) 장면에서는 깊이와 카메라 움직임이 없어 `SMAA Adaptive + Temporal`을 고를 수 없다. `SMAA Adaptive`는 고를 수 있다.
 
-## 최종 temporal이 한 프레임에 하는 일
+## Edge T2x-R이 한 프레임에 하는 일
 
-카메라가 움직이는 프레임은 이전 기준선과 같다.
+SMAA T2x-R(④)과 같은 jitter와 resolve 식을 쓰되, resolve를 neighborhood 패스 안에서 경계 근처 화소에만 건다.
 
-1. 장면 depth와 현재, 이전 view-projection으로 camera velocity를 만든다.
-2. SMAA 경계 패스가 현재 원시 경계와 카메라 재투영한 이전 원시 경계를 스텐실에 표시한다. Adaptive 단계도 여기서 쓴다.
-3. 가중치 패스와 neighborhood 패스를 돌린다. neighborhood 패스는 공간 결과를 현재 공간 텍스처와 다음 history에 함께 쓴다.
-4. 표시한 화소만 이전 history와 섞는다(Catmull-Rom 5-tap, 가중치 0.8에 Cross5 속도 검사를 곱함). 다음 history가 그 프레임의 출력이다.
+1. 장면을 SMAA T2x의 jitter 쌍으로 매 프레임 그린다. SMAA의 subsample index도 T2x와 같이 짝을 맞춘다.
+2. 카메라가 직전 프레임과 다르면 장면 depth와 현재, 이전 view-projection으로 camera velocity를 만든다. 카메라가 직전 프레임과 같으면 이 패스를 건너뛰고 velocity 텍스처를 한 번만 0으로 지운다. 물체 velocity를 그린 다음 프레임에는 다시 지운다.
+3. world 행렬이 직전 프레임과 다른 불투명 강체를 camera velocity 위에 다시 그린다. 현재 jitter 투영으로 그리고 그 물체가 실제로 보이는 화소(장면 depth와 1e-5 안에서 같은 화소)에만 쓴다. 값은 jitter 없는 현재 화면 좌표와 이전 world 행렬, 이전 카메라로 구한 화면 좌표의 차이다.
+4. SMAA 경계 패스와 가중치 패스는 원래대로 돈다. Adaptive 단계도 여기서 쓴다. 원시 경계 텍스처는 두 장을 번갈아 써서 다음 프레임이 직전 프레임의 경계를 읽는다.
+5. neighborhood 패스가 공간 결과를 그 프레임의 history 텍스처에 쓰고, 같은 패스에서 고른 화소만 직전 공간 프레임과 섞어 화면 출력에 쓴다. 고르는 화소는 현재 경계의 양쪽 화소, velocity로 옮긴 위치에서 직전 프레임 경계의 양쪽에 있던 화소, 경계 threshold 아래에서 jitter로 바뀌는 세부(직전 색과의 차이가 제곱근 공간에서 3/255 초과 32/255 미만인 화소)다. 섞는 식은 SMAA T2x-R의 resolve와 같다. 나머지 화소는 그 프레임의 공간 결과를 그대로 낸다.
+6. 리셋 뒤 두 프레임이 지났고 카메라가 t, t−1, t−2 세 프레임 같으면 같은 위상 색 비교를 더한다. 두 프레임 전 공간 결과는 jitter 위상이 같으므로 움직이지 않은 화소라면 색이 같다. 고른 화소의 sRGB 값이 두 프레임 전과 채널 차이 1.5/255를 넘게 다르거나 직전 프레임에서 그렇게 표시된 화소는 섞지 않는다.
+7. history를 리셋한 직후 첫 프레임은 직전 공간 프레임이 없어 ④처럼 그 프레임의 공간 결과끼리 resolve한다.
 
-카메라가 직전 프레임과 같으면 정지 구간 처리가 들어간다.
-
-1. 카메라가 직전 프레임과 같은 프레임은 velocity 패스를 돌리지 않는다. velocity 텍스처는 한 번만 0으로 지운다.
-2. 같은 카메라가 두 프레임 이어진 뒤부터는 SMAA T2x의 jitter 쌍으로 장면을 그린다. 이 프레임을 교체 프레임이라고 부른다. neighborhood 패스가 직전 공간 프레임과 가중치 0.5로 섞은 값을 출력에 직접 쓰고 선택 resolve는 돌지 않는다.
-3. 교체 프레임은 바뀌지 않은 화소만 섞는다. 바뀐 화소는 그 프레임의 공간 결과를 그대로 낸다.
-4. 한 정지 구간의 첫 두 교체 프레임은 depth로 판정한다. 직전 프레임의 중심 depth가 현재 프레임의 3×3 depth 범위 안에 있고 그 반대도 성립하는 화소를 섞는다.
-5. 세 번째 교체 프레임부터는 색으로 판정한다. 두 프레임 전의 공간 결과는 jitter 위상이 같으므로 움직이지 않은 화소라면 색이 같다. sRGB 값의 채널 차이가 1.5/255 이하이고 직전 프레임의 같은 비교도 통과한 화소만 섞는다.
-
-직전 프레임의 depth는 복사하지 않는다. 데모가 장면 depth 버퍼를 두 개 두고(`vaGBuffer::SwapDepthBuffer`) 필요한 프레임에만 다른 버퍼에 그린다. 공간 결과도 텍스처 세 장을 돌려 써서 복사가 없다.
-
-멈춘 뒤 프레임 순서는 다음과 같다. 멈춘 첫 프레임은 jitter 없이 그리고 velocity 패스만 건너뛴다. 둘째, 셋째 프레임은 depth 검사를 하는 교체 프레임이다. 넷째 프레임부터는 색 비교를 하는 교체 프레임이다.
+공간 결과는 텍스처 세 장(t, t−1, t−2)을 돌려 써서 복사가 없다. resolve는 ④가 따로 돌리는 패스에서 history를 RGBA8 sRGB 텍스처로 읽은 값과 같은 값을 써야 한다. 그래서 velocity를 담은 알파는 RTX 3060 Ti에서 잰 반올림 표(`FusedHistoryRounding.h`, 512 항목)를 거쳐 쓴다. 다른 GPU는 반올림이 다를 수 있고 그러면 일부 화소가 ④와 달라질 수 있다. 알파 한 단계 차이는 resolve 결과를 최대 약 20단계 움직인다. 다른 GPU에서는 확인하지 않았다.
 
 ## 포함한 것
 
 | 커밋 | 내용 |
 |---|---|
-| 1d54b7f까지 (이전 기준선) | Adaptive 1% 단계, 선택 경로 + (c') Cross5, `SMAA Adaptive + Temporal` 항목, BeginFrame 수정. `Docs/Improved-SMAA-Demo`에 있던 설명은 이 문서로 옮겼다 |
-| 318f1e3 수정 | SMAA 스텐실 초기화. Intel의 SMAA wrapper는 전용 스텐실을 지우지 않는다(SMAA 저자의 데모는 지운다). 그래서 SMAA 1x와 S2x에서 가중치 패스가 이전 프레임에 경계였던 화소에서도 돌았다. 그 화소에는 경계가 없어 가중치가 0이므로 일만 줄어든다. SMAA 1x는 두 장면에서, S2x는 Minecraft에서 넣기 전과 출력이 같았다(아래 검증 요약). 이전 기준선은 선택 경로에서만 지웠다 |
-| 72f6de5 temporal | 정지 구간 처리(위 절). 연구 브랜치 1227773의 DepthEarly P와 같은 동작이다 |
+| 1d54b7f까지 (이전 기준선) | Adaptive 1% 단계, `SMAA Adaptive + Temporal` 항목(당시에는 선택 경로 + Cross5), BeginFrame 수정 |
+| 318f1e3 수정 | SMAA 스텐실 초기화. Intel의 SMAA wrapper는 전용 스텐실을 지우지 않는다(SMAA 저자의 데모는 지운다). 그래서 SMAA 1x와 S2x에서 가중치 패스가 이전 프레임에 경계였던 화소에서도 돌았다. 그 화소에는 경계가 없어 가중치가 0이므로 일만 줄어든다 |
 | 35c3778 UI | `SMAA Adaptive` 항목과 `Y` 키 |
+| 72f6de5 temporal (16d597d에서 뺌) | 정지 구간 처리(DepthEarly P). d5b6396까지의 기준선에 있었다 |
+| 16d597d temporal | temporal을 Edge T2x-R(A-ERSP-OV)로 바꿨다. 선택 경로, Cross5, 정지 구간 처리와 depth 버퍼 두 개(`vaGBuffer::SwapDepthBuffer`), `SelectedTemporal.hlsl`, `CatmullRomHistory5Tap.hlsli`는 뺐다. 강체 물체 velocity에 필요한 장면 그래프의 이전 world 행렬(`Modules/Scene/vaScene.*`, `Modules/Rendering/vaRenderMesh.h`)을 연구 브랜치 71dcdee에서 옮겼다 |
 
-버그 수정은 두 가지다. BeginFrame 수정(e309268)은 OnTick이 BeginFrame을 한 프레임에 두 번 불러 데모 안의 프레임 시간 표시가 0으로 나오던 문제를 고친 것이고 이전 기준선에 이미 있었다. 스텐실 초기화(318f1e3)는 이번에 원본 SMAA 경로까지 넓혔다.
+버그 수정은 두 가지다. BeginFrame 수정(e309268)은 OnTick이 BeginFrame을 한 프레임에 두 번 불러 데모 안의 프레임 시간 표시가 0으로 나오던 문제를 고친 것이다. 스텐실 초기화(318f1e3)는 원본 SMAA 경로까지 넓혔다.
 
-공간 처리와 temporal 처리는 각각 `vaSMAAWrapper::SetAdaptiveSearch`, `SetSelectedTemporal`로 켠다. 다른 AA 항목에서는 둘 다 꺼져 원본 코드 경로를 탄다. 정지 구간 처리는 따로 끄는 선택지가 없고 temporal 항목에서 늘 켜진다.
+공간 처리와 temporal 처리는 각각 `vaSMAAWrapper::SetAdaptiveSearch`, `SetEdgeTemporal`로 켠다. 다른 AA 항목에서는 둘 다 꺼져 원본 코드 경로를 탄다. 같은 위상 색 비교와 물체 velocity는 따로 끄는 선택지가 없고 temporal 항목에서 늘 켜진다.
 
 ## 뺀 것
 
-- native T2x, T2x Reprojected(④) 항목. 비교 기준이라 연구 브랜치에만 있다
-- 19번(velocity를 경계 패스에서 계산하는 경로), Cross5를 끄는 선택지
-- 정지 구간 처리의 다른 판. Swap만 쓰는 판, Strict만 쓰는 판, DepthAll, depth 복사, Gather 읽기, compute 마스크(M, PM)와 진단 변형은 넣지 않았다. compute 마스크는 출력이 같고 멈춘 직후 둘째, 셋째 프레임이 약 4 µs 짧지만 compute 셰이더와 마스크 텍스처가 더 필요해 뺐다
-- 화면 밖 history 수정(`b616dbc`). 이동 구간 출력을 바꾸고 Minecraft 확인이 끝나지 않았다
-- shader lifetime 수정(PrepareForDestruction). 원본 데모는 머티리얼 셰이더가 백그라운드에서 컴파일되는 도중에 그 셰이더가 지워지면 시작 직후에 꺼진다(아래 남은 한계). 이 수정을 시험하니 종료는 없어졌지만 40번 중 두 번 실행이 끝나지 않았고 그 원인을 확인하지 못해 넣지 않았다
-- material publication 수정(791b211). 연구 브랜치에도 들어 있지 않고 시험하지 않았다
-- AutoBench 확장, fixed delta, 캡처 harness, 연구 문서와 도구. 검증 harness는 `validation/final-smaa-demo-equivalence`에만 있다
+- 선택 경로 + Cross5와 정지 구간 처리(DepthEarly P). d5b6396과 연구 브랜치에 그대로 있다
+- Edge T2x-R의 다른 선택 규칙(ERDB, 카메라 velocity만 쓰는 검사 ERSC 등)과 경계 선택을 더 싸게 하는 구현(`experiment/edge-t2xr-selection-cost`). 뒤쪽은 시간을 재지 않았다
+- native T2x, T2x Reprojected(④), T2x-R Fast 항목과 SMAA 패널의 Temporal 선택. 비교 기준이라 연구 브랜치에만 있다
+- 패스별 GPU 타이머, 검증 harness. harness는 `validation/final-smaa-demo-edge-t2xr`에만 있다
+- 화면 밖 history 수정(`b616dbc`), shader lifetime 수정, material publication 수정. 이유는 d5b6396의 이 문서와 같다
 
 `P` 키 스크린샷(ee0020d에 이미 있던 기능)은 G-buffer 출력 색을 저장하므로 SMAA 계열에서는 AA 전 화면이 저장된다. 원본 동작이라 고치지 않았다.
 
 ## 남은 한계
 
-정지 구간 처리에 세 가지가 남아 있다. 고치려던 시도는 기준 문서 3.8~3.14절에 있다.
-
-1. 카메라가 멈춘 채 물체가 움직이면 물체 주변의 정지 배경이 2프레임 주기로 약 1/4화소 흔들린다. 합성 장면에서 프레임당 216화소, Bistro 스쿠터에서 20.9화소였다. 모든 교체 프레임에 depth 검사를 하는 판(DepthAll)은 움직이는 가장자리에 1픽셀 잔상을 남겨 쓰지 않았다.
-2. 멈춘 직후 세 프레임 동안 1픽셀보다 가는 구조(의자 다리, 풀잎, 먼 벽의 세로선)가 흔들린다. 이 세 프레임의 PSNR은 Minecraft에서 정지 구간 처리가 없는 구성보다 0.79 dB 낮다.
-3. 멈춘 직후 둘째, 셋째 프레임의 AA 시간이 ④보다 길다(Bistro +20.0, +17.4 µs, Minecraft +24.2, +25.6 µs). 평균 AA 시간과 멈춘 직후 네 프레임의 합은 ④보다 짧다.
-
-정지 구간 밖에도 알아 둘 것이 있다.
-
-- 원본 데모의 엔진 버그로 시작 1~3초 만에 종료 코드 0xC0000409로 꺼지는 일이 있다. 검증 중 Bistro 실행 직후에 Minecraft를 시작한 경우에만 나왔고 같은 순서 20번 중 세 번이었다. 다시 실행하면 정상으로 돌고 출력에는 영향이 없다. 사람이 UI에서 장면을 바꿀 때도 나오는지는 시험하지 않았다
-- 이동 구간에서는 가는 선이 공간 처리만 한 화면보다 옅다. Minecraft의 블록 이음매에서 보인다. 선택 경로의 성질이고 ④와 품질이 같다고 쓰지 않는다
-- 색 비교는 자동 노출이 바뀌는 동안에는 덜 통과할 수 있다. 실제 실행에서 멈춘 직후 0.13초 시점의 Minecraft 화면은 밝기가 바뀌는 중이라 프레임끼리 달랐고 노출이 가라앉은 뒤에는 차이가 1/255 이하였다. 연구 캡처는 자동 노출을 즉시 적응시켜 이 구간이 없다
-
-물체 움직임은 처리하지 않는다. velocity는 카메라와 depth만 쓴다. 색 비교는 정지 중 움직인 화소를 섞지 않을 뿐 물체를 따라 history를 옮기지 않는다.
+- 물체 velocity는 강체만 다룬다. 엔진이 물체의 이전 world 행렬을 넘겨줘야 하고 변형되는 물체와 반투명 물체에는 velocity가 없다. 연구에서 확인한 움직이는 물체는 Bistro 스쿠터 하나, 경로 하나다.
+- 원본 SMAA 기준으로 카메라가 움직이는 구간의 AA 시간은 ④와 거의 같았다. ④보다 짧은 시간은 주로 정지 구간에서 camera velocity 패스를 건너뛴 데서 나왔다(기준 문서 3.22절).
+- 카메라와 스쿠터가 함께 움직이는 장면에서 이동 구간 전체 PSNR은 ④보다 0.047 dB 낮았다(원본 SMAA, 기준 문서 3.21절).
+- 같은 위상 색 비교는 화면 밝기가 프레임마다 바뀌면 섞지 않는 쪽으로 동작한다. 자동 노출이 바뀌는 동안의 동작은 시험하지 않았다. 연구 캡처는 자동 노출을 즉시 적응시켰다.
+- 원본 데모의 엔진 버그로 시작 1~3초 만에 종료 코드 0xC0000409로 꺼지는 일이 있다. 이전 검증(978d7e0)에서 Bistro 실행 직후 Minecraft를 시작한 경우 20번 중 세 번 나왔다. 다시 실행하면 정상으로 돌고 출력에는 영향이 없다. 사용자가 고치지 않고 두기로 했다(2026-12-13). 이번 검증의 다섯 실행에서는 나오지 않았다.
+- 창을 최소화한 상태로 시작하면 원본 엔진의 ASSAO(`vaASSAOLite::UpdateTextures`, `Modules/Rendering/Effects/vaASSAOLite.cpp` 345행)에서 접근 위반(0xC0000005)으로 꺼진다. 이번 데모 확인 중 세 번 나왔고 이전 데모 기준선에서 만든 실행 파일(b675a96)도 같은 행에서 꺼졌다. 창 크기가 0이 될 때의 문제로 보이며 고치지 않았다. 일반 창으로 시작한 두 번도 같은 위치에서 꺼졌는데 그때 창이 최소화되었는지는 확인하지 못했다.
 
 ## 시간
 
-이 브랜치에서는 시간을 재지 않았다. 같은 동작을 하는 연구 브랜치의 정식 측정을 따른다. RTX 3060 Ti, 1920×1080 borderless 전체 화면, Ultra, 4,800프레임 × 6회 교차 순서이고 AA 시간은 SMAA 패스 전체의 GPU 시간이다. 괄호는 95% 구간이다.
+이 브랜치에서는 시간을 재지 않았다. 같은 동작을 하는 연구 브랜치(197a4b5)의 정식 측정을 따른다. RTX 3060 Ti, 1920×1080 borderless 전체 화면, Ultra, 4,800프레임 × 6회 교차 순서이고 AA 시간은 SMAA 패스 전체의 GPU 시간이다. 괄호는 95% 구간이다.
 
-| 구성 | Bistro AA (µs) | ④ 대비 | Minecraft AA (µs) | ④ 대비 |
-|---|---:|---:|---:|---:|
-| ④ O-T2X-R | 163.36 | | 233.43 | |
-| 이전 기준선(Adaptive + 선택 경로 + Cross5) | 125.29 | −23.31% [−23.44, −23.17] | 225.96 | −3.20% [−3.49, −2.91] |
-| `SMAA Adaptive + Temporal`(DepthEarly P) | 120.51 | −26.23% [−26.48, −25.99] | 215.39 | −7.73% [−8.00, −7.45] |
+| 장면 | ④ O-T2X-R (µs) | `SMAA Adaptive + Temporal` (µs) | ④ 대비 |
+|---|---:|---:|---:|
+| Bistro | 164.45 | 145.28 | −11.65% [−11.86, −11.45] |
+| Minecraft | 234.32 | 215.25 | −8.14% [−8.47, −7.80] |
+| Bistro 카메라+스쿠터 | 166.04 | 148.92 | −10.31% [−10.59, −10.03] |
 
-출처는 `experiment/still-phase-depth-pingpong`(1227773)의 `Docs/Still-Phase-Depth-PingPong/readme-ko.md`이고 Benchmark 보고서는 Bistro `20261213_025441`, Minecraft `20261213_030638`이다.
+시간 분석은 `D:/SMAAResearchCaptures/c46/timing-{bistro,minecraft,oc}.json`, 보고서는 연구 브랜치의 `Projects/CMAA2/AutoBench/20261214_001720`(Bistro), `20261214_003758`(Minecraft), `20261213_235756`(카메라+스쿠터)이다.
 
 `SMAA Adaptive`는 같은 프리셋의 원본 SMAA 1x보다 Ultra에서 Bistro 9.3%, Minecraft 6.9% 짧다(High 1.6%, 1.7%, Medium 0.5%, 1.1%, Low 0.2%, 0.4%. 숨김 창 engineering 측정, 기준 문서 3.1절).
 
 ## 원본 대비 줄 수
 
-`git diff -w --ignore-blank-lines ee0020d 35c3778`(공백과 빈 줄 변화 제외, 문서 제외) 기준이다.
+`git diff -w --ignore-blank-lines ee0020d 16d597d`(공백과 빈 줄 변화 제외, 문서 제외) 기준이다.
 
 | 파일 | 추가 | 삭제 |
 |---|---:|---:|
-| `Projects/CMAA2/SMAA/vaSMAAWrapperDX11.cpp` | 273 | 9 |
-| `Projects/CMAA2/SMAA/SelectedTemporal.hlsl`(새 파일) | 144 | 0 |
-| `Projects/CMAA2/SMAA/SMAA.cpp` | 86 | 11 |
+| `Projects/CMAA2/SMAA/FusedHistoryRounding.h`(새 파일, 반올림 표) | 519 | 0 |
+| `Projects/CMAA2/SMAA/vaSMAAWrapperDX11.cpp` | 248 | 10 |
+| `Projects/CMAA2/SMAA/SMAAWrapper.hlsl` | 104 | 4 |
+| `Projects/CMAA2/SMAA/EdgeT2xReprojection.hlsl`(새 파일) | 100 | 0 |
+| `Projects/CMAA2/SMAA/SMAA.cpp` | 81 | 37 |
 | `Projects/CMAA2/SMAA/SMAA.hlsl` | 80 | 12 |
-| `Projects/CMAA2/CMAA2Sample.cpp` | 49 | 7 |
-| `Projects/CMAA2/SMAA/CatmullRomHistory5Tap.hlsli`(새 파일) | 48 | 0 |
-| `Projects/CMAA2/SMAA/SMAAWrapper.hlsl` | 46 | 4 |
-| `Projects/CMAA2/SMAA/vaSMAAWrapper.h` | 39 | 1 |
-| `Projects/CMAA2/SMAA/SMAA.h` | 33 | 4 |
-| `Modules/Rendering/vaGBuffer.cpp` | 9 | 0 |
+| `Projects/CMAA2/CMAA2Sample.cpp` | 38 | 7 |
+| `Modules/Scene/vaScene.cpp` | 34 | 1 |
+| `Projects/CMAA2/SMAA/vaSMAAWrapper.h` | 30 | 1 |
+| `Modules/Rendering/vaRenderMesh.h` | 25 | 3 |
+| `Projects/CMAA2/SMAA/SMAA.h` | 20 | 3 |
+| `Modules/Scene/vaScene.h` | 4 | 0 |
 | `Projects/CMAA2/CMAA2Sample.h` | 3 | 0 |
-| `Modules/Rendering/vaGBuffer.h` | 3 | 0 |
-| 합계(12개 파일) | 813 | 48 |
+| 합계(13개 파일) | 1,286 | 78 |
 
-이전 기준선(1d54b7f)보다는 +276/−23이다. 스텐실 초기화(318f1e3) +3/−2, 정지 구간 처리(72f6de5) +261/−15, `SMAA Adaptive` 항목(35c3778) +12/−6이다.
+반올림 표 519줄을 빼면 +767/−78이다. 바꾸기 전 기준선 d5b6396의 +813/−48보다 코드 줄은 46줄 적다. d5b6396 대비로는 +961/−518(표를 빼면 +442/−518)이고 `SelectedTemporal.hlsl` 144줄, `CatmullRomHistory5Tap.hlsli` 48줄, `vaGBuffer`의 depth 버퍼 교체 12줄이 빠졌다.
 
 ## 검증 요약
 
-자세한 내용은 `validation/final-smaa-demo-equivalence`의 `Docs/Final-SMAA-Demo-Validation/readme-ko.md`에 있다. 검증 대상은 35c3778이고 두 장면(Bistro, Minecraft) 240프레임 타임라인이다.
+자세한 내용은 `validation/final-smaa-demo-edge-t2xr`의 `Docs/Final-SMAA-Demo-Edge-T2xR-Validation/readme-ko.md`에 있다. 검증 대상은 16d597d이고 연구 브랜치 197a4b5와 같은 240프레임 타임라인(정지 60, 이동 120, 정지 60)이다. 시간 측정은 하지 않았다.
 
 | 항목 | 결과 |
 |---|---|
-| 셰이더 바이트(FXC) | 125/125 같음. 원본 SMAA 진입점 44개는 ee0020d와, 나머지 81개는 연구 브랜치 1227773과 같다 |
-| 원본 `SMAA` 1x, 프리셋 네 개 | 이전 캡처(c29)와 두 장면 모두 4 × 240/240 같음 |
-| `SMAA Adaptive`, 프리셋 네 개 | c29의 Adaptive 1x와 두 장면 모두 4 × 240/240 같음 |
-| `SMAA Adaptive + Temporal`, Ultra | 연구 브랜치 1227773의 DepthEarly P 캡처와 두 장면 모두 240/240 같음 |
-| `SMAA Adaptive + Temporal`, High, Medium, Low | 교체가 시작되기 전인 0, 1프레임이 같은 프리셋의 Adaptive 1x와 같음. 나머지 프레임은 비교할 연구 캡처가 없다 |
-| 프레임별 상태 | velocity 생략 119프레임, jitter 117프레임, depth 판정 2, 3, 182, 183프레임, 색 판정 113프레임. 다른 항목에서는 모두 0 |
-| 원본 `SMAA_S2x`와 스텐실 초기화 | Minecraft는 초기화 전후 4 × 240/240 같음. Bistro는 같은 빌드를 두 번 찍어도 몇 화소(24개 이하, 최대 3/255)가 달라 바이트 비교로 판정하지 못했다 |
-| 실제 데모 화면 | 목록에 두 항목이 보이고 카메라를 멈추면 정지 구간 처리가 켜진다. 노출이 가라앉은 뒤 정지 프레임끼리의 차이는 Bistro에서 1/255를 넘는 화소 1~3개, Minecraft에서 최대 1/255였다 |
+| Release x64 빌드 | 16d597d와 검증 커밋 32d79cf 모두 성공 |
+| 셰이더 바이트(FXC) | 286개 중 285개 같음. 원본 SMAA와 Adaptive 1x 진입점 176개는 d5b6396과, temporal 진입점 104개와 물체 velocity 셰이더 두 개는 197a4b5와 같다. 카메라 velocity 셰이더는 연구 브랜치에만 있는 상수(`PreviousViewProj2`, 선택 규칙 6, 7, 9용) 때문에 반사 정보만 달랐고 반사 정보를 뺀 컴파일에서는 같았다 |
+| 원본 `SMAA` 1x, 프리셋 네 개 | 이전 기준선 검증 캡처(c39)와 Bistro, Minecraft 모두 4 × 240/240 같음 |
+| `SMAA Adaptive`, 프리셋 네 개 | c39와 두 장면 모두 4 × 240/240 같음 |
+| `SMAA Adaptive + Temporal`, Ultra | 197a4b5의 A-ERSP-OV 캡처(c45)와 Bistro, Minecraft, Bistro 스쿠터(카메라 정지), Bistro 카메라+스쿠터 모두 240/240 같음. 카메라 경로 두 장면은 물체 velocity가 없는 A-ERSP(c48)와도 240/240 같음 |
+| `SMAA Adaptive + Temporal`, High, Medium, Low | 비교할 연구 캡처가 없어 찍지 않았다 |
+| 원본 `SMAA_S2x`, 프리셋 네 개 | Minecraft 4 × 240/240 같음. Bistro는 같은 빌드를 두 번 찍어도 달라 비교하지 않았다 |
+| 프레임별 상태 | 다섯 보고서 모두 FAIL 행 0. temporal 항목은 240프레임 모두 jitter, 카메라가 움직이는 장면에서 velocity 생략 119프레임과 같은 위상 비교 117프레임, 스쿠터 장면에서 61~180프레임에 물체 4개를 다시 그림. 다른 항목은 모두 0 |
+| 실제 데모 화면 | AA 목록에 두 항목이 있고 `SMAA Adaptive + Temporal`을 고른 상태로 약 1분 동안 정상으로 그렸다. 데모 UI는 실제 마우스 입력만 받아 설정 파일로 항목을 골랐다 |
 
-원본 PNG를 nearest 4배로 열어 본 화면에 깨진 화소나 이상한 색은 없었다. FXAA, CMAA2, MSAA 항목은 코드가 바뀌지 않아 다시 찍지 않았다. `Y`, `T` 키는 입력을 주입해 시험하지 않았다.
+카메라+스쿠터 장면의 원본 PNG를 nearest 2배로 열어 본 화면에 스쿠터 이중 윤곽이나 깨진 화소는 없었다. FXAA, CMAA2, MSAA 항목은 코드가 바뀌지 않아 다시 찍지 않았다. `Y`, `T` 키는 입력을 주입해 시험하지 않았다.
 
 ## 커밋
 
 - 318f1e3 fix(smaa): clear the SMAA stencil before every spatial pass
-- 72f6de5 feat(smaa): add the still phase to SMAA Adaptive + Temporal
+- 72f6de5 feat(smaa): add the still phase to SMAA Adaptive + Temporal (16d597d에서 뺌)
 - 35c3778 feat(app): add the SMAA Adaptive option
-- 이 문서를 넣은 커밋(코드 변경 없음)
+- d5b6396 docs(smaa): describe the final SMAA demo baseline (이 문서의 이전 판)
+- 16d597d feat(demo): use Edge T2x-R (A-ERSP-OV) for SMAA Adaptive + Temporal
+- 이 문서를 고친 커밋(코드 변경 없음)
