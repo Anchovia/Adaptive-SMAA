@@ -1,6 +1,6 @@
 param(
     [ValidateSet('Capture','Showcase','Screens','S2x','Micro','Smoke','Benchmark')][string]$Mode='Capture',
-    [ValidateSet('bistro','minecraft','bistro-object')][string]$Scene='bistro',
+    [ValidateSet('bistro','minecraft','bistro-object','bistro-object-cam')][string]$Scene='bistro',
     [Parameter(Mandatory=$true)][string]$Label,
     [string]$OutputRoot='D:\SMAAResearchCaptures\c39',
     [int]$TimeoutSeconds=1800,

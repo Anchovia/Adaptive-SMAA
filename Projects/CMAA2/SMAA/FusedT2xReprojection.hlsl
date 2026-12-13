@@ -93,11 +93,146 @@ float4 FusedHistoryRoundTrip(float4 c) {
 // zero under a still camera, so a marked pixel also takes weight 0 in the first frame after the camera moves again).
 // Frame t-2 is 8-bit sRGB and this frame's colour is not rounded yet: the check compares sRGB-encoded values with a
 // tolerance, as the selected route's still phase does.
+//
+// EDGE_PHASE_CHECK 2 (edge variant 6, the frames where variant 5 cannot run because the camera moved in t-2..t): the same
+// comparison with frame t-2 reprojected by the camera. This pixel's world position (this frame's depth) is projected with
+// frame t-2's unjittered view-projection; both frames have the same jitter, so the position in frame t-2's image is
+// texcoord minus (current unjittered UV - t-2 UV), as the T2x-R velocity is applied. A static surface comes back in the
+// 2x2 texels around that position (the camera moved the pixel grid, not the surface), so the pixel counts as changed when
+// its colour lies outside their per-channel range by more than EDGE_MOTION_TOLERANCE (square-root space, close to the
+// display encoding). A moving object or the surface it uncovers does not: such a pixel keeps this frame's colour. The
+// mark is the spatial alpha set to 1 (the velocity alpha stays far below 0.5: 0.5 is a motion of about 96 pixels per
+// frame at 1920 wide), so the next frame's velocity weight and its explicit test reject this pixel's history too. A
+// position outside the screen in frame t-2 is not tested (as variant 4). Needs this frame's depth (t13) and the
+// reprojection constants (b1).
+// EDGE_PHASE_REVERSE 1 (edge variant 7): a pixel outside that range still counts as unchanged when frame t-2's colour
+// there (the nearest texel) lies inside the per-channel range of this frame's input colour around the pixel (3x3, same
+// tolerance). A static line thinner than a pixel can be hit by this frame's samples and missed by frame t-2's (the pixel
+// grid moved with the camera): this frame's colour is then the line and frame t-2's the surface behind it, which this
+// frame's neighbourhood still shows. On a moving object frame t-2 shows the object where this frame shows the background
+// (or the reverse), which the 3x3 neighbourhood does not contain except within about a pixel of the object's edge. The
+// reverse test runs only for pixels that failed the first one.
+//
+// EDGE_PHASE_CHECK 3 (edge variant 8, the frames where variant 5 cannot run): a two-sided neighbourhood test against the
+// history itself (frame t-1 at the camera-reprojected position, the texel the resolve mixes in). The history counts as
+// wrong when this frame's colour lies outside the per-channel range of the 2x2 history texels around that position AND
+// the history colour lies outside the per-channel range of this frame's input colour around the pixel (3x3), both with
+// EDGE_MOTION_TOLERANCE in square-root space. One side alone fails on static detail: the two frames have different jitter
+// phases, so a line thinner than a pixel can be hit by one frame's samples and missed by the other's, and each side then
+// still contains the other's colour. A moving object (camera-only velocity) or the background it uncovers fails both
+// sides except within about a pixel of its edge. Such a pixel keeps this frame's colour (weight 0).
+//
+// EDGE_PHASE_CHECK 4 (edge variant 9, the frames whose camera moved in t-2..t): the history counts as wrong only when both
+// tests fail, variant 8's against the history (frame t-1) and variant 7's against frame t-2 reprojected by the camera.
+// Each one alone also fails on static content: the t-1 test on fine texture seen at a grazing angle (different jitter
+// phases sample different texels), the t-2 test in the band that became visible behind a near edge one frame before
+// (frame t-2 still shows the near surface there, while the history is already right). A moving object fails both. A
+// position outside the screen in frame t-2 counts as consistent. The four range tests run in order of cost and stop at
+// the first one that passes.
 #ifndef EDGE_PHASE_CHECK
 #define EDGE_PHASE_CHECK 0
 #endif
 #define EDGE_PHASE_TOLERANCE (1.5 / 255.0)
+#ifndef EDGE_MOTION_TOLERANCE
+#define EDGE_MOTION_TOLERANCE (2.0 / 255.0)
+#endif
+#ifndef EDGE_PHASE_REVERSE
+#define EDGE_PHASE_REVERSE 0
+#endif
 Texture2D fusedPrevious2 : register(t12);
+Texture2D fusedDepth : register(t13);
+#if EDGE_PHASE_CHECK == 3
+bool FusedHistoryInconsistent(int2 p, float2 historyUV, float3 colour, float3 history) {
+    const int2 b = int2(floor(historyUV * SMAA_RT_METRICS.zw - 0.5)), last = int2(SMAA_RT_METRICS.zw) - 1;
+    float3 lo = 1.0, hi = 0.0;
+    [unroll] for (int i = 0; i < 4; ++i) {
+        const float3 s = sqrt(saturate(colorTexPrev.Load(int3(clamp(b + int2(i & 1, i >> 1), int2(0, 0), last), 0)).rgb));
+        lo = min(lo, s); hi = max(hi, s);
+    }
+    const float3 a = sqrt(saturate(colour));
+    if (all(a >= lo - EDGE_MOTION_TOLERANCE) && all(a <= hi + EDGE_MOTION_TOLERANCE))
+        return false;
+    const float3 h = sqrt(saturate(history));
+    float3 clo = 1.0, chi = 0.0;
+    [unroll] for (int y = -1; y <= 1; ++y)
+        [unroll] for (int x = -1; x <= 1; ++x) {
+            const float3 s = sqrt(saturate(colorTex.Load(int3(clamp(p + int2(x, y), int2(0, 0), last), 0)).rgb));
+            clo = min(clo, s); chi = max(chi, s);
+        }
+    return any(h < clo - EDGE_MOTION_TOLERANCE) || any(h > chi + EDGE_MOTION_TOLERANCE);
+}
+#endif
+#if EDGE_PHASE_CHECK == 4
+bool FusedInRange2x2(Texture2D t, float2 uv, float3 a) {
+    const int2 b = int2(floor(uv * SMAA_RT_METRICS.zw - 0.5)), last = int2(SMAA_RT_METRICS.zw) - 1;
+    float3 lo = 1.0, hi = 0.0;
+    [unroll] for (int i = 0; i < 4; ++i) {
+        const float3 s = sqrt(saturate(t.Load(int3(clamp(b + int2(i & 1, i >> 1), int2(0, 0), last), 0)).rgb));
+        lo = min(lo, s); hi = max(hi, s);
+    }
+    return all(a >= lo - EDGE_MOTION_TOLERANCE) && all(a <= hi + EDGE_MOTION_TOLERANCE);
+}
+bool FusedMovingGhost(int2 p, float2 texcoord, float2 historyUV, float3 colour, float3 history) {
+    const int2 last = int2(SMAA_RT_METRICS.zw) - 1;
+    const float3 a = sqrt(saturate(colour));
+    if (FusedInRange2x2(colorTexPrev, historyUV, a))
+        return false;
+    float3 clo = 1.0, chi = 0.0;
+    [unroll] for (int y = -1; y <= 1; ++y)
+        [unroll] for (int x = -1; x <= 1; ++x) {
+            const float3 s = sqrt(saturate(colorTex.Load(int3(clamp(p + int2(x, y), int2(0, 0), last), 0)).rgb));
+            clo = min(clo, s); chi = max(chi, s);
+        }
+    const float3 h = sqrt(saturate(history));
+    if (all(h >= clo - EDGE_MOTION_TOLERANCE) && all(h <= chi + EDGE_MOTION_TOLERANCE))
+        return false;
+    const float depth = fusedDepth.Load(int3(p, 0)).r;
+    float4 world = mul(g_SMAAReprojection.CurrentViewProjInv, float4(texcoord.x * 2.0 - 1.0, 1.0 - texcoord.y * 2.0, depth, 1.0));
+    world /= world.w;
+    const float4 c = mul(g_SMAAReprojection.CurrentUnjitteredViewProj, world);
+    const float4 q = mul(g_SMAAReprojection.PreviousViewProj2, world);
+    const float2 currentUV = float2(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5);
+    const float2 phaseUV = texcoord - (currentUV - float2(q.x / q.w * 0.5 + 0.5, 0.5 - q.y / q.w * 0.5));
+    if (any(phaseUV < 0.0) || any(phaseUV >= 1.0) || FusedInRange2x2(fusedPrevious2, phaseUV, a))
+        return false;
+    const float3 n = sqrt(saturate(fusedPrevious2.Load(int3(clamp(int2(phaseUV * SMAA_RT_METRICS.zw), int2(0, 0), last), 0)).rgb));
+    return any(n < clo - EDGE_MOTION_TOLERANCE) || any(n > chi + EDGE_MOTION_TOLERANCE);
+}
+#endif
+#if EDGE_PHASE_CHECK == 2
+bool FusedChangedSincePhase(int2 p, float2 texcoord, float3 colour) {
+    const float depth = fusedDepth.Load(int3(p, 0)).r;
+    float4 world = mul(g_SMAAReprojection.CurrentViewProjInv, float4(texcoord.x * 2.0 - 1.0, 1.0 - texcoord.y * 2.0, depth, 1.0));
+    world /= world.w;
+    const float4 c = mul(g_SMAAReprojection.CurrentUnjitteredViewProj, world);
+    const float4 q = mul(g_SMAAReprojection.PreviousViewProj2, world);
+    const float2 currentUV = float2(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5);
+    const float2 phaseUV = texcoord - (currentUV - float2(q.x / q.w * 0.5 + 0.5, 0.5 - q.y / q.w * 0.5));
+    if (any(phaseUV < 0.0) || any(phaseUV >= 1.0))
+        return false;
+    const int2 b = int2(floor(phaseUV * SMAA_RT_METRICS.zw - 0.5)), last = int2(SMAA_RT_METRICS.zw) - 1;
+    float3 lo = 1.0, hi = 0.0;
+    [unroll] for (int i = 0; i < 4; ++i) {
+        const float3 s = sqrt(saturate(fusedPrevious2.Load(int3(clamp(b + int2(i & 1, i >> 1), int2(0, 0), last), 0)).rgb));
+        lo = min(lo, s); hi = max(hi, s);
+    }
+    const float3 a = sqrt(saturate(colour));
+    if (all(a >= lo - EDGE_MOTION_TOLERANCE) && all(a <= hi + EDGE_MOTION_TOLERANCE))
+        return false;
+#if EDGE_PHASE_REVERSE
+    const float3 n = sqrt(saturate(fusedPrevious2.Load(int3(clamp(int2(phaseUV * SMAA_RT_METRICS.zw), int2(0, 0), last), 0)).rgb));
+    float3 clo = 1.0, chi = 0.0;
+    [unroll] for (int y = -1; y <= 1; ++y)
+        [unroll] for (int x = -1; x <= 1; ++x) {
+            const float3 s = sqrt(saturate(colorTex.Load(int3(clamp(p + int2(x, y), int2(0, 0), last), 0)).rgb));
+            clo = min(clo, s); chi = max(chi, s);
+        }
+    if (all(n >= clo - EDGE_MOTION_TOLERANCE) && all(n <= chi + EDGE_MOTION_TOLERANCE))
+        return false;
+#endif
+    return true;
+}
+#endif
 Texture2D fusedPreviousEdges : register(t10);
 bool FusedJitterDetail(int2 p, float3 current, float3 previous) {
     const float3 a = sqrt(saturate(current)), b = sqrt(saturate(previous)), d = abs(a - b);
@@ -161,12 +296,24 @@ void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 te
 #endif
     float delta = abs(current.a * current.a - previous.a * previous.a) / 5.0;
     float weight = 0.5 * saturate(1.0 - sqrt(delta) * SMAA_REPROJECTION_WEIGHT_SCALE);
-#if FUSED_EDGE_SELECTIVE && EDGE_PHASE_CHECK
+#if FUSED_EDGE_SELECTIVE && EDGE_PHASE_CHECK == 1
     const float3 sameDiff = abs(FusedLinearToSRGB(spatial.rgb) - FusedLinearToSRGB(fusedPrevious2.Load(int3(int2(position.xy), 0)).rgb));
     const bool changed = any(sameDiff > EDGE_PHASE_TOLERANCE);
     spatial.a = changed ? 1.0 : 0.0;
     current.a = spatial.a;
     if (changed || previous.a >= 0.5) weight = 0.0;
+#elif FUSED_EDGE_SELECTIVE && EDGE_PHASE_CHECK == 4
+    [branch] if (weight > 0.0 && FusedMovingGhost(int2(position.xy), texcoord, texcoord + velocity, spatial.rgb, previous.rgb))
+        weight = 0.0;
+#elif FUSED_EDGE_SELECTIVE && EDGE_PHASE_CHECK == 3
+    [branch] if (weight > 0.0 && FusedHistoryInconsistent(int2(position.xy), texcoord + velocity, spatial.rgb, previous.rgb))
+        weight = 0.0;
+#elif FUSED_EDGE_SELECTIVE && EDGE_PHASE_CHECK == 2
+    [branch] if (FusedChangedSincePhase(int2(position.xy), texcoord, spatial.rgb)) {
+        spatial.a = 1.0;
+        weight = 0.0;
+    }
+    if (previous.a >= 0.5) weight = 0.0;
 #endif
     output = lerp(current, previous, weight);
 #if FUSED_EDGE_SELECTIVE

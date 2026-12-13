@@ -130,8 +130,17 @@ class SMAA {
             int edgeVariant;                        // ... 0 both sides of an edge, 1 the 3x3 neighbourhood of an edge pixel (EDGE_SELECT_SIDES 3),
                                                     // 2 both sides plus jitter-consistent detail (EDGE_SELECT_DETAIL 1), 3 the same with
                                                     // a cross-shaped range test, 4 with a difference band instead of a range test,
-                                                    // 5 variant 4 with the same-phase colour check (EDGE_PHASE_CHECK 1) when previous2 is set.
-            ID3D11ShaderResourceView *previous2 = nullptr; // Variant 5: the spatial frame t-2 (only while t, t-1 and t-2 share the camera).
+                                                    // 5 variant 4 with the same-phase colour check (EDGE_PHASE_CHECK 1) when previous2 is set,
+                                                    // 6 variant 5 that also checks frames whose camera moved in t-2..t (phaseMotion,
+                                                    // EDGE_PHASE_CHECK 2: frame t-2 reprojected by the camera), 7 variant 6
+                                                    // with the reverse test (EDGE_PHASE_REVERSE 1), 8 variant 5 with a two-sided
+                                                    // neighbourhood test against the history in the other frames (EDGE_PHASE_CHECK 3),
+                                                    // 9 variant 5 that in the other frames rejects where both variant 7's and
+                                                    // variant 8's tests fail (EDGE_PHASE_CHECK 4).
+            ID3D11ShaderResourceView *previous2 = nullptr; // Variants 5 and 6: the spatial frame t-2 (variant 5 only while t, t-1 and t-2 share the camera).
+            bool phaseMotion = false;               // Variants 6 and 7: the camera moved in t-2..t (reprojected check, needs depth and reprojectionConstants).
+            ID3D11ShaderResourceView *depth = nullptr;          // Variant 6 with phaseMotion: this frame's depth (t13).
+            ID3D11Buffer *reprojectionConstants = nullptr;      // Variant 6 with phaseMotion: SMAAReprojectionConstants (b1) with PreviousViewProj2.
         };
 
         /**
@@ -355,7 +364,7 @@ class SMAA {
         SMAATechniqueInterface *        selectedEdgeTechniques[4];  // [input]
         SMAATechniqueInterface *        selectedNeighborhoodTechnique, *selectedSeedResolveTechnique, *selectedCross5ResolveTechnique;
         SMAATechniqueInterface *        fusedReprojectionNeighborhoodTechnique;    // only with reprojection
-        SMAATechniqueInterface *        fusedEdgeNeighborhoodTechniques[6];        // Edge T2x-R [edgeVariant], only with reprojection
+        SMAATechniqueInterface *        fusedEdgeNeighborhoodTechniques[10];        // Edge T2x-R [edgeVariant], only with reprojection
         SMAATechniqueInterface *        selectedNeighborhoodStillTechniques[2]; // replaced still frames: [stillVariant - 1]
 
         SMAATechniqueInterface * msaaOrderRenderTechnique;

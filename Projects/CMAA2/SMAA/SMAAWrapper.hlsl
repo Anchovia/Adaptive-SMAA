@@ -40,10 +40,12 @@ struct SMAAReprojectionConstants
     float4x4 CurrentViewProjInv;
     float4x4 CurrentUnjitteredViewProj;
     float4x4 PreviousViewProj;
+    float4x4 PreviousViewProj2;     // Edge T2x-R variant 6: unjittered view-projection of frame t-2
 #else
     VertexAsylum::vaMatrix4x4 CurrentViewProjInv;
     VertexAsylum::vaMatrix4x4 CurrentUnjitteredViewProj;
     VertexAsylum::vaMatrix4x4 PreviousViewProj;
+    VertexAsylum::vaMatrix4x4 PreviousViewProj2;
 #endif
 };
 

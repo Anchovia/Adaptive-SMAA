@@ -12,6 +12,9 @@
 //     Bistro camera stays at play time 2.0 for all 240 frames (history reset at frame 0) and the exterior triangles in
 //     kBistroObjectBox (the scooter: the four vespa materials) move as one object in phases 61..180, as on
 //     experiment/still-phase-bistro-moving-object (16e5985). Shadow maps are not redrawn (static lights).
+//   -improvedSmaaCapture "bistro-object-cam <output dir>": the same scooter motion over the Bistro camera path (still 60 /
+//     move 120 / still 60 from play time 2.0 to 4.0), so the camera and the scooter move in the same frames 61..180
+//     (experiment/edge-t2xr-moving-ghost).
 //   -improvedSmaaS2x "<bistro|minecraft> <output dir>": the same timeline for the original SMAA S2x at the four
 //     presets (O-S2X = Ultra, O-S2X-High, O-S2X-Medium, O-S2X-Low). Used to compare builds with and without the
 //     stencil clear of the original SMAA paths.
@@ -62,16 +65,17 @@ static vaVector3 BistroObjectOffset(int phase) {
 class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
     // temporal: -1 off, else vaSMAAWrapper::Temporal (0 T2x, 1 T2x Reprojected, 2 Selected + Cross5, 3 T2x-R Fast)
     // noSkip: T2x-R Fast with the velocity pass on every frame (validation only).
-    // edge: Edge T2x-R selection, 0 both sides of an edge, 1 3x3 neighbourhood, 2 both sides + jitter-consistent detail, 3 the same with a cross range, 4 with a difference band, 5 band + same-phase check (validation only).
+    // edge: Edge T2x-R selection, 0 both sides of an edge, 1 3x3 neighbourhood, 2 both sides + jitter-consistent detail, 3 the same with a cross range, 4 with a difference band, 5 band + same-phase check, 6 the same check also with a moving camera, 7 variant 6 with the reverse test, 8 variant 5 with a two-sided history test in the other frames, 9 both tests of 7 and 8 (validation only).
     struct Mode {const char *name; CMAA2Sample::AAType aa; int preset; int temporal=-1; bool noSkip=false; int edge=0;};
     std::vector<Mode> m_modes;
     bool m_showcase,m_minecraft,m_s2x,m_micro=false,m_started=false,m_done=false,m_failed=false,m_rendered=false;
     bool m_object=false,m_objectLogged=false;   // bistro-object: camera still for all frames, the scooter moves
+    bool m_objectCam=false;   // bistro-object-cam: the scooter moves and the camera follows the Bistro path
     std::string m_only;   // IMPROVED_SMAA_ONLY
     // -improvedSmaaMicro: yaw per frame, the base pose and whether it has been taken from the flythrough.
     std::vector<float> m_yaw;
     bool m_basePose=false;vaVector3 m_basePosition;vaQuaternion m_baseOrientation;
-    bool SameCamera(int f) const {return m_micro?(f>0&&m_yaw[f]==m_yaw[f-1]):m_object?(f%240!=0):(f%240!=0&&!(f%240>=61&&f%240<=180));}
+    bool SameCamera(int f) const {return m_micro?(f>0&&m_yaw[f]==m_yaw[f-1]):(m_object&&!m_objectCam)?(f%240!=0):(f%240!=0&&!(f%240>=61&&f%240<=180));}
     // Consecutive frames with the previous frame's camera, ending at f.
     int StillRun(int f) const {int n=0;while(f>=0&&SameCamera(f)){++n;--f;}return n;}
     int m_slot=0,m_frame=-60,m_frames=240;
@@ -95,8 +99,8 @@ class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
         m_done=true;const_cast<vaApplicationBase&>(m_parent.GetApplication()).Quit();
     }
 public:
-    BenchItemImprovedSmaaValidation(CMAA2Sample& parent,bool showcase,bool minecraft,std::wstring output,bool s2x=false,bool micro=false,bool object=false):
-        AutoBenchToolWorkItem(parent),m_showcase(showcase),m_minecraft(minecraft),m_s2x(s2x),m_micro(micro),m_object(object),m_output(output) {
+    BenchItemImprovedSmaaValidation(CMAA2Sample& parent,bool showcase,bool minecraft,std::wstring output,bool s2x=false,bool micro=false,bool object=false,bool objectCam=false):
+        AutoBenchToolWorkItem(parent),m_showcase(showcase),m_minecraft(minecraft),m_s2x(s2x),m_micro(micro),m_object(object||objectCam),m_objectCam(objectCam),m_output(output) {
         using AA=CMAA2Sample::AAType;
         // Declared first so that they also apply to the lists below that return early (micro).
         // IMPROVED_SMAA_QUICK=1: the first mode only and 12 frames, for startup trials that exit normally.
@@ -120,7 +124,12 @@ public:
                      {"O-ERD5",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,3},{"A-ERD5",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,3},
                      {"O-ERDB",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,4},{"A-ERDB",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,4},
                      // Edge T2x-R (difference band) with the same-phase colour check while the camera stays
-                     {"O-ERSP",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5},{"A-ERSP",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5}};
+                     {"O-ERSP",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5},{"A-ERSP",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5},
+                     // ... and the reprojected same-phase check in frames whose camera moved in t-2..t (experiment/edge-t2xr-moving-ghost)
+                     {"O-ERSM",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,6},{"A-ERSM",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,6},
+                     {"O-ERSW",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,7},{"A-ERSW",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,7},
+                     {"O-ERSH",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,8},{"A-ERSH",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,8},
+                     {"O-ERSC",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,9},{"A-ERSC",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,9}};
             // vaCameraControllerFreeFlight at 1000 FPS (deltaTime 0.001): rotation speed 0.5, 0.005 rad per unit,
             // smoothing rate 200, yaw rounded to 5 decimals.
             const float perCount=0.5f*0.005f,share=vaMath::TimeIndependentLerpF(0.001f,200.0f);
@@ -161,7 +170,12 @@ public:
                      {"O-ERD5",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,3},{"A-ERD5",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,3},
                      {"O-ERDB",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,4},{"A-ERDB",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,4},
                      // Edge T2x-R (difference band) with the same-phase colour check while the camera stays
-                     {"O-ERSP",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5},{"A-ERSP",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5}};
+                     {"O-ERSP",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5},{"A-ERSP",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5},
+                     // ... and the reprojected same-phase check in frames whose camera moved in t-2..t (experiment/edge-t2xr-moving-ghost)
+                     {"O-ERSM",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,6},{"A-ERSM",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,6},
+                     {"O-ERSW",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,7},{"A-ERSW",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,7},
+                     {"O-ERSH",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,8},{"A-ERSH",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,8},
+                     {"O-ERSC",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,9},{"A-ERSC",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,9}};
     }
     void Tick(AutoBenchTool& tool,float) override {
         const double now=m_parent.GetApplication().GetTimeFromStart();
@@ -174,8 +188,9 @@ public:
             vaUIManager::GetInstance().SetVisible(m_showcase);vaUIManager::GetInstance().SetConsoleVisible(false);
             auto& app=const_cast<vaApplicationBase&>(m_parent.GetApplication());app.SetVsync(false);app.SetFramerateLimit(0);
             tool.ReportStart();
-            tool.ReportAddText(std::string("Final SMAA demo validation (")+(m_showcase?"showcase":m_s2x?"S2x capture":m_micro?"micro-motion capture":"capture")+"). Scene: "+(m_minecraft?"minecraft":m_object?"bistro-object":"bistro")+"\r\n");
-            if(m_object)tool.ReportAddText("bistro-object: camera still at play time 2.0 for all 240 frames; the exterior triangles in the world box (scooter) move as one object, offset = (0,-1.2,0) m * (1 - cos(2 pi t)) / 2, t = (phase - 60) / 120 clamped to 0..1; camera/depth reprojection only, no object motion vectors; shadow maps not redrawn.\r\n");
+            tool.ReportAddText(std::string("Final SMAA demo validation (")+(m_showcase?"showcase":m_s2x?"S2x capture":m_micro?"micro-motion capture":"capture")+"). Scene: "+(m_minecraft?"minecraft":m_objectCam?"bistro-object-cam":m_object?"bistro-object":"bistro")+"\r\n");
+            if(m_objectCam)tool.ReportAddText("bistro-object-cam: the Bistro camera path (still60/move120/still60 from play time 2.0 to 4.0) and the scooter of bistro-object moving in the same frames (offset = (0,-1.2,0) m * (1 - cos(2 pi t)) / 2, t = (phase - 60) / 120 clamped to 0..1); camera/depth reprojection only, no object motion vectors; shadow maps not redrawn.\r\n");
+            else if(m_object)tool.ReportAddText("bistro-object: camera still at play time 2.0 for all 240 frames; the exterior triangles in the world box (scooter) move as one object, offset = (0,-1.2,0) m * (1 - cos(2 pi t)) / 2, t = (phase - 60) / 120 clamped to 0..1; camera/depth reprojection only, no object motion vectors; shadow maps not redrawn.\r\n");
             if(!m_only.empty())tool.ReportAddText("Modes limited by IMPROVED_SMAA_ONLY: "+m_only+"\r\n");
             if(m_micro) {
                 const auto camera=m_parent.Camera();
@@ -183,10 +198,10 @@ public:
                 for(int f=0;f<m_frames;f++)tool.ReportAddRowValues({"camera",std::to_string(f),vaStringTools::Format("%.5f",m_yaw[f]),SameCamera(f)?"same":"moved"});
             }
             tool.ReportAddText(m_showcase?"UI shown; flythrough from play time 2.0 at normal speed after 60 warm-up frames; back buffer with UI and final colour at frames 0/60/120/180/239.\r\n"
-                :m_object?"fixed60; warm-up 60; camera at play time 2.0 throughout; history reset at frame 0; one PNG per frame.\r\n"
+                :(m_object&&!m_objectCam)?"fixed60; warm-up 60; camera at play time 2.0 throughout; history reset at frame 0; one PNG per frame.\r\n"
                 :"fixed60; warm-up 60 at play time 2.0; still60/move120/still60 from 2.0 to 4.0; history reset at frame 0; one PNG per frame.\r\n");
             std::wstring report=tool.ReportGetDir();while(!report.empty()&&(report.back()==L'\\'||report.back()==L'/'))report.pop_back();
-            m_output+=std::wstring(m_showcase?L"/showcase/":m_s2x?L"/s2x/":m_micro?L"/micro/":L"/capture/")+std::wstring(m_minecraft?L"minecraft/":m_object?L"bistro-object/":L"bistro/")+report.substr(report.find_last_of(L"\\/")+1)+L"/";
+            m_output+=std::wstring(m_showcase?L"/showcase/":m_s2x?L"/s2x/":m_micro?L"/micro/":L"/capture/")+std::wstring(m_minecraft?L"minecraft/":m_objectCam?L"bistro-object-cam/":m_object?L"bistro-object/":L"bistro/")+report.substr(report.find_last_of(L"\\/")+1)+L"/";
             tool.ReportAddRowValues({"capture_root",vaStringTools::SimpleNarrow(m_output)});
             Configure();
         }else {
@@ -211,7 +226,7 @@ public:
             camera->SetOrientation(m_baseOrientation*vaQuaternion::RotationAxis(vaVector3(0.0f,0.0f,1.0f),yaw));
             return;
         }
-        const float playTime=m_showcase?2.0f+float(phase)/60.0f:m_object?2.0f:2.0f+float(vaMath::Clamp(phase-60,0,120))/60.0f;
+        const float playTime=m_showcase?2.0f+float(phase)/60.0f:(m_object&&!m_objectCam)?2.0f:2.0f+float(vaMath::Clamp(phase-60,0,120))/60.0f;
         m_parent.GetFlythroughCameraController()->SetPlayTime(playTime);
         if(m_object) {
             std::vector<std::string> rows;
@@ -237,7 +252,9 @@ public:
             const bool same=SameCamera(m_frame);const int k=StillRun(m_frame)-1;const bool stage=improved&&same&&k>=1;
             ok=ok&&s->LastFrameVelocitySkipped()==(skips&&same)&&s->LastFrameCameraJittered()==(stage||native)&&s->LastFrameStillVariant()==(stage?(k>=3?1:2):0);
             // Edge T2x-R with the same-phase check: from the second frame in a row with the previous frame's camera.
-            ok=ok&&s->LastFramePhaseCheck()==(c.temporal==4&&c.edge==5&&k>=1);
+            ok=ok&&s->LastFramePhaseCheck()==(c.temporal==4&&c.edge>=5&&k>=1);
+            // Variant 6: the reprojected check in the other frames from frame 2 after the reset (frame t-2 exists).
+            ok=ok&&s->LastFramePhaseMotionCheck()==(c.temporal==4&&(c.edge==6||c.edge==7||c.edge==9)&&k<1&&m_frame>=0&&(m_micro?m_frame:m_frame%240)>=2);
         }
         if(color->GetSizeX()!=1920||color->GetSizeY()!=1061){ok=false;tool.ReportAddRowValues({"failed_size",c.name,std::to_string(m_frame),std::to_string(color->GetSizeX()),std::to_string(color->GetSizeY()),"FAIL"});}
         if(!ok)tool.ReportAddRowValues({"failed_state",c.name,std::to_string(m_frame),"FAIL"});
@@ -314,7 +331,7 @@ public:
         using AA=CMAA2Sample::AAType;
         // case 4 (SMAA + T2x-R), the shipped Improved, T2x-R Fast, its parts (fused resolve alone) and T2x-R with Adaptive.
         m_modes={{"O-T2X-R",AA::SMAA,1},{"O-FR-NS",AA::SMAA,3,true},{"O-FR",AA::SMAA,3},{"A-T2X-R",AA::SMAA_Adaptive,1},{"A-FR",AA::SMAA_Adaptive,3},{"A-SEL",AA::SMAA_Adaptive,2},
-                 {"O-ER",AA::SMAA,4},{"A-ER",AA::SMAA_Adaptive,4},{"O-ER3",AA::SMAA,4,false,1},{"A-ER3",AA::SMAA_Adaptive,4,false,1},{"O-ERD",AA::SMAA,4,false,2},{"A-ERD",AA::SMAA_Adaptive,4,false,2},{"O-ERD5",AA::SMAA,4,false,3},{"A-ERD5",AA::SMAA_Adaptive,4,false,3},{"O-ERDB",AA::SMAA,4,false,4},{"A-ERDB",AA::SMAA_Adaptive,4,false,4},{"O-ERSP",AA::SMAA,4,false,5},{"A-ERSP",AA::SMAA_Adaptive,4,false,5}};
+                 {"O-ER",AA::SMAA,4},{"A-ER",AA::SMAA_Adaptive,4},{"O-ER3",AA::SMAA,4,false,1},{"A-ER3",AA::SMAA_Adaptive,4,false,1},{"O-ERD",AA::SMAA,4,false,2},{"A-ERD",AA::SMAA_Adaptive,4,false,2},{"O-ERD5",AA::SMAA,4,false,3},{"A-ERD5",AA::SMAA_Adaptive,4,false,3},{"O-ERDB",AA::SMAA,4,false,4},{"A-ERDB",AA::SMAA_Adaptive,4,false,4},{"O-ERSP",AA::SMAA,4,false,5},{"A-ERSP",AA::SMAA_Adaptive,4,false,5},{"O-ERSM",AA::SMAA,4,false,6},{"A-ERSM",AA::SMAA_Adaptive,4,false,6},{"O-ERSW",AA::SMAA,4,false,7},{"A-ERSW",AA::SMAA_Adaptive,4,false,7},{"O-ERSH",AA::SMAA,4,false,8},{"A-ERSH",AA::SMAA_Adaptive,4,false,8},{"O-ERSC",AA::SMAA,4,false,9},{"A-ERSC",AA::SMAA_Adaptive,4,false,9}};
         // IMPROVED_SMAA_ONLY=<name,name,...>: only these modes (short trials; the report records the list).
         char only[512]={};
         if(GetEnvironmentVariableA("IMPROVED_SMAA_ONLY",only,sizeof(only))>0) {
@@ -374,7 +391,8 @@ public:
             const int ph=m_frame%240;const bool same=ph!=0&&!MovingPhase(ph);
             ok=ok&&s->LastFrameVelocitySkipped()==(skips&&same)&&(c.temporal==2||s->LastFrameCameraJittered());
             const bool sameBefore=ph>=2&&!MovingPhase(ph-1);
-            ok=ok&&s->LastFramePhaseCheck()==(c.temporal==4&&c.edge==5&&same&&sameBefore);
+            ok=ok&&s->LastFramePhaseCheck()==(c.temporal==4&&c.edge>=5&&same&&sameBefore);
+            ok=ok&&s->LastFramePhaseMotionCheck()==(c.temporal==4&&(c.edge==6||c.edge==7||c.edge==9)&&ph>=2&&!(same&&sameBefore));
         }
         if(m_width<0){m_width=int(color->GetSizeX());m_height=int(color->GetSizeY());}
         const int fullscreen=int(m_parent.GetApplication().GetFullscreenState());
@@ -394,11 +412,11 @@ static void QueueImprovedSmaaValidation(CMAA2Sample& parent,AutoBenchTool& tool)
         const bool smoke=_wcsicmp(p.first.c_str(),L"improvedSmaaSmoke")==0,benchmark=_wcsicmp(p.first.c_str(),L"improvedSmaaBenchmark")==0;
         if(!capture&&!showcase&&!s2x&&!micro&&!smoke&&!benchmark)continue;
         std::wistringstream input(p.second);std::wstring scene,output;input>>scene>>output;
-        if((smoke||benchmark)&&(scene==L"bistro"||scene==L"minecraft")){tool.AddTask(std::make_shared<BenchItemImprovedSmaaTiming>(parent,benchmark,scene==L"minecraft"));return;}
-        const bool object=scene==L"bistro-object";
-        if(object&&!capture){VA_LOG_ERROR("bistro-object is for -improvedSmaaCapture only");return;}
+        if((smoke||benchmark)&&(scene==L"bistro"||scene==L"minecraft"))){tool.AddTask(std::make_shared<BenchItemImprovedSmaaTiming>(parent,benchmark,scene==L"minecraft"));return;}
+        const bool objectCam=scene==L"bistro-object-cam",object=scene==L"bistro-object"||objectCam;
+        if(object&&!capture){VA_LOG_ERROR("bistro-object and bistro-object-cam are for -improvedSmaaCapture only");return;}
         if((scene!=L"bistro"&&scene!=L"minecraft"&&!object)||output.empty()){VA_LOG_ERROR("Expected scene and output path without spaces");return;}
-        tool.AddTask(std::make_shared<BenchItemImprovedSmaaValidation>(parent,showcase,scene==L"minecraft",output,s2x,micro,object));return;
+        tool.AddTask(std::make_shared<BenchItemImprovedSmaaValidation>(parent,showcase,scene==L"minecraft",output,s2x,micro,object&&!objectCam,objectCam));return;
     }
 }
 

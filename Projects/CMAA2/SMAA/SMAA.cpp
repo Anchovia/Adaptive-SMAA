@@ -263,14 +263,15 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     selectedSeedResolveTechnique    = techniqueManagerInterface->CreateTechnique("SelectedSeedResolvePS", defines);
     selectedCross5ResolveTechnique  = techniqueManagerInterface->CreateTechnique("SelectedResolveVelocityCross5PS", defines);
     fusedReprojectionNeighborhoodTechnique = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS", defines) : nullptr;
-    static const char * const detailRange[] = { "9", "9", "9", "5", "0", "0" };
-    for (int variant = 0; variant < 6; variant++) {
+    static const char * const detailRange[] = { "9", "9", "9", "5", "0", "0", "0", "0", "0", "0" };
+    for (int variant = 0; variant < 10; variant++) {
         std::vector<D3D_SHADER_MACRO> edgeDefines(defines.begin(), defines.end() - 1);
         edgeDefines.push_back({ "FUSED_EDGE_SELECTIVE", "1" });
         edgeDefines.push_back({ "EDGE_SELECT_SIDES", variant == 1 ? "3" : "2" });
         edgeDefines.push_back({ "EDGE_SELECT_DETAIL", variant >= 2 ? "1" : "0" });
         edgeDefines.push_back({ "EDGE_DETAIL_RANGE", detailRange[variant] });
-        edgeDefines.push_back({ "EDGE_PHASE_CHECK", variant == 5 ? "1" : "0" });
+        edgeDefines.push_back({ "EDGE_PHASE_CHECK", variant == 5 ? "1" : variant == 8 ? "3" : variant == 9 ? "4" : variant >= 6 ? "2" : "0" });
+        edgeDefines.push_back({ "EDGE_PHASE_REVERSE", variant == 7 ? "1" : "0" });
         edgeDefines.push_back(defines.back());
         fusedEdgeNeighborhoodTechniques[variant] = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS", edgeDefines) : nullptr;
     }
@@ -701,6 +702,19 @@ void SMAA::blendingWeightsCalculationPass(ID3D11DeviceContext * context, ID3D11D
 }
 
 
+// Edge T2x-R technique: variants 5..7 without a frame t-2 run variant 4; variants 6 and 7 run variant 5's still check
+// while t, t-1 and t-2 share the camera and their own reprojected check otherwise.
+// Variant 8 runs variant 5's still check while t, t-1 and t-2 share the camera and its own history test otherwise.
+static int FusedEdgeTechnique( const SMAA::FusedResolveTargets & fused ) {
+    if( fused.edgeVariant == 8 )
+        return fused.previous2 != nullptr ? 5 : 8;
+    if( fused.edgeVariant >= 5 && fused.previous2 == nullptr )
+        return 4;
+    if( (fused.edgeVariant == 6 || fused.edgeVariant == 7 || fused.edgeVariant == 9) && !fused.phaseMotion )
+        return 5;
+    return fused.edgeVariant;
+}
+
 void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderTargetView *dstRTV, ID3D11DepthStencilView *dsv, const SelectedTemporalTargets *selected,
                                     const FusedResolveTargets *fused) {
     //HRESULT hr;
@@ -712,7 +726,7 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
     const int still = (selected && selected->stillPrevious) ? selected->stillVariant : 0;
     assert( (selected == nullptr || (selected->stillPrevious != nullptr) == (selected->stillVariant != 0)) && still >= 0 && still <= 2 );
     assert( (still == 1) == (selected && selected->stillPrevious2 != nullptr) && (still == 2) == (selected && selected->stillDepth != nullptr && selected->stillPreviousDepth != nullptr) );
-    (still ? selectedNeighborhoodStillTechniques[still - 1] : selected ? selectedNeighborhoodTechnique : fused ? (fused->edgeSelective ? fusedEdgeNeighborhoodTechniques[(fused->edgeVariant == 5 && fused->previous2 == nullptr) ? 4 : fused->edgeVariant] : fusedReprojectionNeighborhoodTechnique) : neighborhoodBlendingTechnique)->ApplyStates( context );
+    (still ? selectedNeighborhoodStillTechniques[still - 1] : selected ? selectedNeighborhoodTechnique : fused ? (fused->edgeSelective ? fusedEdgeNeighborhoodTechniques[FusedEdgeTechnique( *fused )] : fusedReprojectionNeighborhoodTechnique) : neighborhoodBlendingTechnique)->ApplyStates( context );
     // Replaced still frame: the previous spatial frame (t4), then the spatial frame t-2 (t13) or the two depths (t14, t15).
     ID3D11ShaderResourceView *stillViews[3] = { still ? selected->stillPrevious2 : nullptr, still ? selected->stillDepth : nullptr, still ? selected->stillPreviousDepth : nullptr };
     if( still )
@@ -732,6 +746,14 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
         // Edge T2x-R with the same-phase check: the spatial frame t-2 (t12).
         ID3D11ShaderResourceView *previous2 = fused->edgeSelective ? fused->previous2 : nullptr;
         context->PSSetShaderResources( 12, 1, &previous2 );
+        // Variant 6 in a frame whose camera moved in t-2..t: this frame's depth (t13) and the reprojection constants (b1).
+        const int technique = fused->edgeSelective ? FusedEdgeTechnique( *fused ) : 0;
+        if( technique == 6 || technique == 7 || technique == 9 )
+        {
+            assert( fused->depth != nullptr && fused->reprojectionConstants != nullptr );
+            context->PSSetShaderResources( 13, 1, &fused->depth );
+            context->PSSetConstantBuffers( 1, 1, &fused->reprojectionConstants );
+        }
     }
 
     // Do the final pass! (selected route: also to the next history)
@@ -746,6 +768,9 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
         context->PSSetShaderResources( 11, 1, &none );
         context->PSSetShaderResources( 10, 1, &none );
         context->PSSetShaderResources( 12, 1, &none );
+        context->PSSetShaderResources( 13, 1, &none );
+        ID3D11Buffer *noBuffer = nullptr;
+        context->PSSetConstantBuffers( 1, 1, &noBuffer );
     }
     if( still )
     {

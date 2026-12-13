@@ -129,6 +129,8 @@ namespace VertexAsylum
         shared_ptr<vaTexture>       m_stillPreviousDepth            = nullptr;
         bool                        m_previousViewProjValid         = false;
         vaMatrix4x4                 m_previousViewProj              = vaMatrix4x4::Identity;
+        bool                        m_previousViewProj2Valid        = false;    // Edge T2x-R variant 6: frame t-2's unjittered view-projection
+        vaMatrix4x4                 m_previousViewProj2             = vaMatrix4x4::Identity;
 
         SMAAReprojectionConstants   m_reprojectionConstants;
         vaTypedConstantBufferWrapper<SMAAReprojectionConstants>
@@ -353,6 +355,7 @@ void vaSMAAWrapperDX11::ResetTemporalHistory( )
     m_presentedOutput = nullptr;
     m_temporalHistoryValid = false;
     m_previousViewProjValid = false;
+    m_previousViewProj2Valid = false;
     m_stillPreviousSpatialValid = false;
     m_stillReplacedRun = 0;
     m_stillPreviousDepth = nullptr;
@@ -424,7 +427,7 @@ bool vaSMAAWrapperDX11::UpdateResources( vaRenderDeviceContext & deviceContext, 
         if( m_temporalHistory[0] == nullptr || m_temporalHistory[1] == nullptr || (m_nativeReprojection && m_temporalVelocity == nullptr) )
             return false;
     }
-    if( m_fusedEdgeSelective && m_fusedEdgeVariant == 5 && m_temporalHistoryPrevious2 == nullptr )
+    if( m_fusedEdgeSelective && m_fusedEdgeVariant >= 5 && m_temporalHistoryPrevious2 == nullptr )
     {
         m_temporalHistoryPrevious2 = vaTexture::Create2D( inputColor->GetRenderDevice(), inputColor->GetResourceFormat(), inputColor->GetSizeX(), inputColor->GetSizeY(), 1, 1, 1,
             vaResourceBindSupportFlags::RenderTarget | vaResourceBindSupportFlags::ShaderResource, vaResourceAccessFlags::Default, inputColor->GetSRVFormat(), inputColor->GetRTVFormat(),
@@ -490,7 +493,8 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
     // and previous view-projection matrices. The camera carries the jitter; the previous matrix and the still test
     // use the unjittered one. The selected route and T2x-R Fast skip the pass on frames with the previous frame's camera.
     bool cameraStill = false;
-    m_lastFrameStillVariant = 0; m_lastFrameVelocitySkipped = false; m_lastFrameCameraJittered = false; m_lastFramePhaseCheck = false;   // validation harness
+    m_lastFrameStillVariant = 0; m_lastFrameVelocitySkipped = false; m_lastFrameCameraJittered = false; m_lastFramePhaseCheck = false; m_lastFramePhaseMotionCheck = false;   // validation harness
+    bool phaseMotion = false;   // Edge T2x-R variant 6: the reprojected same-phase check runs in this frame
     if( m_selectedTemporal || m_nativeReprojection )
     {
         if( optionalDepth == nullptr || optionalCamera == nullptr || !m_generateCameraVelocityPS->IsCreated( ) )
@@ -516,6 +520,7 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
             m_reprojectionConstants.CurrentViewProjInv = (optionalCamera->GetViewMatrix( ) * optionalCamera->GetProjMatrix( )).Inverse( );
             m_reprojectionConstants.CurrentUnjitteredViewProj = viewProj;
             m_reprojectionConstants.PreviousViewProj = m_previousViewProjValid? m_previousViewProj : viewProj;
+            m_reprojectionConstants.PreviousViewProj2 = m_previousViewProj2Valid? m_previousViewProj2 : m_reprojectionConstants.PreviousViewProj;
             m_reprojectionConstantsBuffer.Update( deviceContext, m_reprojectionConstants );
 
             m_temporalVelocityZero = false;
@@ -531,6 +536,20 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
                 return velocityResult;
         }
 
+        // Edge T2x-R variant 6: frames whose camera moved in t-2..t (not two frames in a row with the previous frame's
+        // camera) reproject frame t-2. A still frame skipped the velocity pass above, so it fills the constants here.
+        phaseMotion = m_fusedEdgeSelective && (m_fusedEdgeVariant == 6 || m_fusedEdgeVariant == 7 || m_fusedEdgeVariant == 9) && m_temporalHistoryPrevious2 != nullptr && m_phaseFrames >= 2
+            && m_fusedSameCameraRun < 2 && m_previousViewProj2Valid;
+        if( phaseMotion && cameraStill )
+        {
+            m_reprojectionConstants.CurrentViewProjInv = (optionalCamera->GetViewMatrix( ) * optionalCamera->GetProjMatrix( )).Inverse( );
+            m_reprojectionConstants.CurrentUnjitteredViewProj = viewProj;
+            m_reprojectionConstants.PreviousViewProj = m_previousViewProj;
+            m_reprojectionConstants.PreviousViewProj2 = m_previousViewProj2;
+            m_reprojectionConstantsBuffer.Update( deviceContext, m_reprojectionConstants );
+        }
+        m_previousViewProj2 = m_previousViewProj;
+        m_previousViewProj2Valid = m_previousViewProjValid;
         m_previousViewProj = viewProj;
         m_previousViewProjValid = true;
     }
@@ -632,10 +651,18 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
         SMAA::FusedResolveTargets fused = { dstRT->SafeCast<vaTextureDX11*>( )->GetRTV( ), m_temporalHistoryValid? previousHistory->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr,
             m_fusedEdgeSelective, m_fusedEdgeVariant };
         // Same-phase check (edge variant 5): frames t, t-1 and t-2 with one camera and a spatial frame t-2 since the reset.
-        const bool phaseRing = m_fusedEdgeSelective && m_fusedEdgeVariant == 5 && m_temporalHistoryPrevious2 != nullptr;
-        if( phaseRing && m_phaseFrames >= 2 && m_fusedSameCameraRun >= 2 )
+        // Variant 6 also checks the other frames with a spatial frame t-2 (reprojected, phaseMotion).
+        const bool phaseRing = m_fusedEdgeSelective && m_fusedEdgeVariant >= 5 && m_temporalHistoryPrevious2 != nullptr;
+        if( phaseRing && m_phaseFrames >= 2 && (m_fusedSameCameraRun >= 2 || phaseMotion) )
             fused.previous2 = m_temporalHistoryPrevious2->SafeCast<vaTextureDX11*>( )->GetSRV( );
-        m_lastFramePhaseCheck = fused.previous2 != nullptr;   // validation harness
+        if( phaseMotion )
+        {
+            fused.phaseMotion = true;
+            fused.depth = optionalDepth->SafeCast<vaTextureDX11*>( )->GetSRV( );
+            fused.reprojectionConstants = m_reprojectionConstantsBuffer.GetBuffer( )->SafeCast<vaConstantBufferDX11*>( )->GetBuffer( );
+        }
+        m_lastFramePhaseCheck = fused.previous2 != nullptr && !phaseMotion;   // validation harness
+        m_lastFramePhaseMotionCheck = phaseMotion;
         const bool fusedFrame = m_fusedResolve && m_temporalHistoryValid;
         m_smaa->go( dx11Context, colorGammaSRV, m_viewColor0->SafeCast<vaTextureDX11*>( )->GetSRV( ), nullptr, velocitySRV,
             currentHistory->SafeCast<vaTextureDX11*>( )->GetRTV( ), m_texDepthStencil->SafeCast<vaTextureDX11*>( )->GetDSV( ), inputMode, SMAA::MODE_SMAA_T2X, 0, nullptr,
