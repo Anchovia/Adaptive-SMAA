@@ -201,6 +201,9 @@ public:
                      {"O-ERSP-OV-AVL",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,18,true},{"A-ERSP-OV-AVL",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,18,true},
                      {"O-ERSP-OV-AVLG16",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,19,true},{"A-ERSP-OV-AVLG16",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,19,true},
                      {"O-ERSP-OV-AVLG32",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,20,true},{"A-ERSP-OV-AVLG32",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,20,true},
+                     // ... gate at 64 levels, and keeping this frame's colour past 32 levels without accumulation (experiment/aersp-ov-history-gate-sweep)
+                     {"O-ERSP-OV-AVLG64",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,21,true},{"A-ERSP-OV-AVLG64",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,21,true},
+                     {"O-ERSP-OV-RJ32",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,22,true},{"A-ERSP-OV-RJ32",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,22,true},
                      // ERSP selection cost (experiment/edge-t2xr-selection-cost): G gathers, O band first, GO both (the same
                      // pixels as ERSP); diagnostics NP without the previous edges, SO selection without resolve; 50 = ERSP as ps_5_0 (control for G, GO)
                      {"O-ERSP-G",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,1},{"A-ERSP-G",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,1},
@@ -378,6 +381,7 @@ public:
                  {"O-ERSP-OV-AVR",AA::SMAA,4,false,15,true},{"A-ERSP-OV-AVR",AA::SMAA_Adaptive,4,false,15,true},{"O-ERSP-OV-ABR",AA::SMAA,4,false,16,true},{"A-ERSP-OV-ABR",AA::SMAA_Adaptive,4,false,16,true},
                  {"O-ERSP-OV-AVL",AA::SMAA,4,false,18,true},{"A-ERSP-OV-AVL",AA::SMAA_Adaptive,4,false,18,true},{"O-ERSP-OV-AVLG16",AA::SMAA,4,false,19,true},{"A-ERSP-OV-AVLG16",AA::SMAA_Adaptive,4,false,19,true},
                  {"O-ERSP-OV-AVLG32",AA::SMAA,4,false,20,true},{"A-ERSP-OV-AVLG32",AA::SMAA_Adaptive,4,false,20,true},
+                 {"O-ERSP-OV-AVLG64",AA::SMAA,4,false,21,true},{"A-ERSP-OV-AVLG64",AA::SMAA_Adaptive,4,false,21,true},{"O-ERSP-OV-RJ32",AA::SMAA,4,false,22,true},{"A-ERSP-OV-RJ32",AA::SMAA_Adaptive,4,false,22,true},
                  // ERSP selection cost (experiment/edge-t2xr-selection-cost): G, O, GO select the same pixels as ERSP; NP and SO are diagnostics
                  {"O-ERSP-G",AA::SMAA,4,false,5,false,1},{"A-ERSP-G",AA::SMAA_Adaptive,4,false,5,false,1},{"O-ERSP-O",AA::SMAA,4,false,5,false,2},{"A-ERSP-O",AA::SMAA_Adaptive,4,false,5,false,2},
                  {"O-ERSP-GO",AA::SMAA,4,false,5,false,3},{"A-ERSP-GO",AA::SMAA_Adaptive,4,false,5,false,3},{"O-ERSP-NP",AA::SMAA,4,false,5,false,4},{"O-ERSP-SO",AA::SMAA,4,false,5,false,5},

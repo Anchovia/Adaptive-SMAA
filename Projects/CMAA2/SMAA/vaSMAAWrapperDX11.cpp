@@ -464,7 +464,7 @@ bool vaSMAAWrapperDX11::UpdateResources( vaRenderDeviceContext & deviceContext, 
         if( m_temporalHistoryPrevious2 == nullptr )
             return false;
     }
-    const bool accumVariant = m_fusedEdgeSelective && (m_fusedEdgeVariant == 10 || m_fusedEdgeVariant == 11 || (m_fusedEdgeVariant >= 13 && m_fusedEdgeVariant <= 16) || (m_fusedEdgeVariant >= 18 && m_fusedEdgeVariant <= 20));
+    const bool accumVariant = m_fusedEdgeSelective && (m_fusedEdgeVariant == 10 || m_fusedEdgeVariant == 11 || (m_fusedEdgeVariant >= 13 && m_fusedEdgeVariant <= 16) || (m_fusedEdgeVariant >= 18 && m_fusedEdgeVariant <= 21));
     const bool accumVelocity = m_fusedEdgeSelective && (m_fusedEdgeVariant == 10 || m_fusedEdgeVariant == 11);   // Cross5's previous velocity (11 swaps it too)
     if( accumVariant && m_accumHistory[0] == nullptr )
     {
@@ -773,7 +773,7 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
         const bool fusedFrame = m_fusedResolve && m_temporalHistoryValid;
         // Variants 10 and 11: the first fused frame since the reset takes the previous spatial frame as the accumulated
         // history and a zero previous velocity.
-        const bool accumFrame = fusedFrame && m_fusedEdgeSelective && (m_fusedEdgeVariant == 10 || m_fusedEdgeVariant == 11 || (m_fusedEdgeVariant >= 13 && m_fusedEdgeVariant <= 16) || (m_fusedEdgeVariant >= 18 && m_fusedEdgeVariant <= 20)) && m_accumHistory[0] != nullptr;
+        const bool accumFrame = fusedFrame && m_fusedEdgeSelective && (m_fusedEdgeVariant == 10 || m_fusedEdgeVariant == 11 || (m_fusedEdgeVariant >= 13 && m_fusedEdgeVariant <= 16) || (m_fusedEdgeVariant >= 18 && m_fusedEdgeVariant <= 21)) && m_accumHistory[0] != nullptr;
         const bool accumVelocity = accumFrame && (m_fusedEdgeVariant == 10 || m_fusedEdgeVariant == 11);   // 13 and 14 use the velocity alphas
         if( accumFrame )
         {

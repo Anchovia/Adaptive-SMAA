@@ -290,6 +290,12 @@ Texture2D fusedPreviousEdges : register(t10);
 #ifndef EDGE_ACCUM_GATE
 #define EDGE_ACCUM_GATE 0
 #endif
+// experiment/aersp-ov-history-gate-sweep: variant 21 is 20 with the gate at 64 levels. Variant 22 (EDGE_REJECT_GATE 32) is
+// the control without accumulation: a selected moving pixel whose phases differ by more than the gate keeps this frame's
+// colour (weight 0) and the others take variant 4's T2x-R blend, so no accumulation texture is read or written.
+#ifndef EDGE_REJECT_GATE
+#define EDGE_REJECT_GATE 0
+#endif
 #if EDGE_ACCUM == 1
 #include "CatmullRomHistory5Tap.hlsli"
 Texture2D fusedAccumPrevious : register(t14);
@@ -417,6 +423,10 @@ void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 te
 #endif
     float delta = abs(current.a * current.a - previous.a * previous.a) / 5.0;
     float weight = 0.5 * saturate(1.0 - sqrt(delta) * SMAA_REPROJECTION_WEIGHT_SCALE);
+#if FUSED_EDGE_SELECTIVE && EDGE_REJECT_GATE
+    const float3 rejectDiff = abs(sqrt(saturate(spatial.rgb)) - sqrt(saturate(previous.rgb)));
+    if (max(rejectDiff.r, max(rejectDiff.g, rejectDiff.b)) > EDGE_REJECT_GATE / 255.0) weight = 0.0;
+#endif
 #if FUSED_EDGE_SELECTIVE && EDGE_PHASE_CHECK == 1
     const float3 sameDiff = abs(FusedLinearToSRGB(spatial.rgb) - FusedLinearToSRGB(fusedPrevious2.Load(int3(int2(position.xy), 0)).rgb));
     const bool changed = any(sameDiff > EDGE_PHASE_TOLERANCE);

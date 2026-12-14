@@ -155,7 +155,8 @@ class SMAA {
             // Variants 15 and 16: 13 and 14 whose first moving frame after a frame with an unmoved camera (accumRestart)
             // resolves as variant 4 and stores its spatial colour as the accumulated history (EDGE_ACCUM 3).
             // Variants 18..20 (experiment/aersp-ov-history-linear): 15 with the linear mix (EDGE_ACCUM_LINEAR), 19 and 20
-            // accumulating only where the jitter phases differ by more than 16 or 32 levels (EDGE_ACCUM_GATE).
+            // accumulating only where the jitter phases differ by more than 16 or 32 levels (EDGE_ACCUM_GATE); 21 at 64 levels
+            // and 22 (still frames as 5) keeping this frame's colour past 32 levels instead (experiment/aersp-ov-history-gate-sweep).
             bool accumRestart = false;
             ID3D11RenderTargetView *accumOutput = nullptr;      // This frame's output again, the next frame's accumulated history.
             ID3D11ShaderResourceView *accumPrevious = nullptr;  // The accumulated history (t14).
@@ -386,7 +387,7 @@ class SMAA {
         SMAATechniqueInterface *        selectedEdgeTechniques[4];  // [input]
         SMAATechniqueInterface *        selectedNeighborhoodTechnique, *selectedSeedResolveTechnique, *selectedCross5ResolveTechnique;
         SMAATechniqueInterface *        fusedReprojectionNeighborhoodTechnique;    // only with reprojection
-        SMAATechniqueInterface *        fusedEdgeNeighborhoodTechniques[21];        // Edge T2x-R [edgeVariant], only with reprojection; 12 is the still
+        SMAATechniqueInterface *        fusedEdgeNeighborhoodTechniques[23];        // Edge T2x-R [edgeVariant], only with reprojection; 12 is the still
                                                                                     // frame of variants 10, 11 and 13..16 (variant 5 that also writes accumOutput),
                                                                                     // 17 the first moving frame of 15, 16 and 18..20 (EDGE_ACCUM 3)
         SMAATechniqueInterface *        fusedEdgeImplTechniques[7][2] = {};         // Edge T2x-R [edgeImpl][variant 4 or 5], edgeImpl 1..6
