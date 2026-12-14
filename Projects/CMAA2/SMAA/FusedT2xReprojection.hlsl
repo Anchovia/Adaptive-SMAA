@@ -256,19 +256,39 @@ Texture2D fusedPreviousEdges : register(t10);
 // that differs most in speed among the texel under the history position and its four axis neighbours, t15); 0 keeps 0.8.
 // The selection is variant 4's and the jitter stays on. EDGE_ACCUM 2 is variant 5's still frame (same-phase check, no
 // accumulation) that also writes its output to SV_TARGET2, so the history is the shown image in every frame.
+// Cheaper reads (edge variants 13 and 14, experiment/aersp-ov-history-cheap): EDGE_ACCUM_ALPHA 1 takes the weight from
+// the velocity alphas that T2x-R's resolve uses (this frame's spatial alpha after the history round trip and the
+// previous spatial frame's alpha at the history position, already read for the difference band), scaled to 0.8, so
+// neither the previous velocity texture nor the five Cross5 reads are needed. EDGE_ACCUM_BILINEAR 1 reads the history
+// with one bilinear fetch instead of the 5-tap Catmull-Rom filter.
+// EDGE_ACCUM 3 (technique 17, for variants 15 and 16): the first frame whose camera moved after a frame with an unmoved
+// camera. That frame's velocity (and its spatial alpha) is zero everywhere, so neither weight can tell a surface that
+// became visible from one that was there; the accumulated history would carry the hidden surface on for several frames
+// at 0.8 per frame. This frame resolves as variant 4 (the previous spatial frame, T2x-R's weight) and writes its
+// spatial colour, not its output, to SV_TARGET2, so the next frame accumulates from a history without that surface.
 #ifndef EDGE_ACCUM
 #define EDGE_ACCUM 0
 #endif
 #ifndef EDGE_ACCUM_CROSS5
 #define EDGE_ACCUM_CROSS5 1
 #endif
+#ifndef EDGE_ACCUM_ALPHA
+#define EDGE_ACCUM_ALPHA 0
+#endif
+#ifndef EDGE_ACCUM_BILINEAR
+#define EDGE_ACCUM_BILINEAR 0
+#endif
 #if EDGE_ACCUM == 1
 #include "CatmullRomHistory5Tap.hlsli"
 Texture2D fusedAccumPrevious : register(t14);
 Texture2D fusedPreviousVelocity : register(t15);
-float4 FusedAccumResolve(float2 texcoord, float2 velocity, float4 spatial) {
+float4 FusedAccumResolve(float2 texcoord, float2 velocity, float4 spatial, float previousAlpha) {
     const float2 historyUV = texcoord + velocity;
-#if EDGE_ACCUM_CROSS5
+#if EDGE_ACCUM_ALPHA
+    const float currentAlpha = FusedHistoryRoundTrip(float4(0.0, 0.0, 0.0, spatial.a)).a;
+    const float delta = abs(currentAlpha * currentAlpha - previousAlpha * previousAlpha) / 5.0;
+    const float weight = 0.8 * saturate(1.0 - sqrt(delta) * SMAA_REPROJECTION_WEIGHT_SCALE);
+#elif EDGE_ACCUM_CROSS5
     const int2 n = int2(floor(historyUV * SMAA_RT_METRICS.zw)), last = int2(SMAA_RT_METRICS.zw) - 1;
     const int2 offsets[5] = { int2(0, 0), int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1) };
     const float speed = length(velocity);
@@ -280,7 +300,11 @@ float4 FusedAccumResolve(float2 texcoord, float2 velocity, float4 spatial) {
     const float weight = 0.8;
 #endif
     const float3 c = FusedLinearToSRGB(spatial.rgb);
+#if EDGE_ACCUM_BILINEAR
+    const float3 h = FusedLinearToSRGB(fusedAccumPrevious.SampleLevel(LinearSampler, historyUV, 0).rgb);
+#else
     const float3 h = FusedLinearToSRGB(SampleHistoryCatmullRom5Tap(fusedAccumPrevious, LinearSampler, historyUV, SMAA_RT_METRICS.zw));
+#endif
     return float4(FusedSRGBToLinear(sqrt(lerp(c * c, h * h, weight))), spatial.a);
 }
 #endif
@@ -361,7 +385,7 @@ void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 te
     [branch] if (selected) {
 #endif
 #if FUSED_EDGE_SELECTIVE && EDGE_ACCUM == 1
-    output = FusedAccumResolve(texcoord, velocity, spatial);
+    output = FusedAccumResolve(texcoord, velocity, spatial, previous.a);
 #else
     float4 current = FusedHistoryRoundTrip(spatial);
 #if !(FUSED_EDGE_SELECTIVE && EDGE_SELECT_DETAIL)
@@ -395,10 +419,14 @@ void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 te
 #endif
 }
 #if FUSED_EDGE_SELECTIVE && EDGE_ACCUM
-// Variants 10 and 11: the shown image is also the next frame's accumulated history.
+// Variants 10 and 11: the shown image is also the next frame's accumulated history (EDGE_ACCUM 3: the spatial colour).
 void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 texcoord : TEXCOORD0, float4 offset : TEXCOORD1,
                                         out float4 output : SV_TARGET0, out float4 spatial : SV_TARGET1, out float4 accum : SV_TARGET2) {
     FusedT2xReprojectionNeighborhoodBody(position, texcoord, offset, output, spatial);
+#if EDGE_ACCUM == 3
+    accum = spatial;
+#else
     accum = output;
+#endif
 }
 #endif

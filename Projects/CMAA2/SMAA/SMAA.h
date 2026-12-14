@@ -150,6 +150,11 @@ class SMAA {
             // Variants 10 and 11 (experiment/aersp-ov-thin-line-history): variant 5 whose selected pixels outside the
             // same-phase still check mix in the accumulated history (the previous output) with the selected route's
             // 5-tap Catmull-Rom filter and weight 0.8, scaled by Cross5 (variant 10) or fixed (variant 11).
+            // Variants 13 and 14 (experiment/aersp-ov-history-cheap): the same with the weight from T2x-R's velocity alphas
+            // (EDGE_ACCUM_ALPHA), 13 with the Catmull-Rom history, 14 with one bilinear read (EDGE_ACCUM_BILINEAR).
+            // Variants 15 and 16: 13 and 14 whose first moving frame after a frame with an unmoved camera (accumRestart)
+            // resolves as variant 4 and stores its spatial colour as the accumulated history (EDGE_ACCUM 3).
+            bool accumRestart = false;
             ID3D11RenderTargetView *accumOutput = nullptr;      // This frame's output again, the next frame's accumulated history.
             ID3D11ShaderResourceView *accumPrevious = nullptr;  // The accumulated history (t14).
             ID3D11ShaderResourceView *previousVelocity = nullptr; // Variant 10: the previous frame's velocity for Cross5 (t15).
@@ -379,8 +384,9 @@ class SMAA {
         SMAATechniqueInterface *        selectedEdgeTechniques[4];  // [input]
         SMAATechniqueInterface *        selectedNeighborhoodTechnique, *selectedSeedResolveTechnique, *selectedCross5ResolveTechnique;
         SMAATechniqueInterface *        fusedReprojectionNeighborhoodTechnique;    // only with reprojection
-        SMAATechniqueInterface *        fusedEdgeNeighborhoodTechniques[13];        // Edge T2x-R [edgeVariant], only with reprojection; 12 is the still
-                                                                                    // frame of variants 10 and 11 (variant 5 that also writes accumOutput)
+        SMAATechniqueInterface *        fusedEdgeNeighborhoodTechniques[18];        // Edge T2x-R [edgeVariant], only with reprojection; 12 is the still
+                                                                                    // frame of variants 10, 11 and 13..16 (variant 5 that also writes accumOutput),
+                                                                                    // 17 the first moving frame of 15 and 16 (EDGE_ACCUM 3)
         SMAATechniqueInterface *        fusedEdgeImplTechniques[7][2] = {};         // Edge T2x-R [edgeImpl][variant 4 or 5], edgeImpl 1..6
         SMAATechniqueInterface *        selectedNeighborhoodStillTechniques[2]; // replaced still frames: [stillVariant - 1]
 

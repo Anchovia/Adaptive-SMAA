@@ -191,6 +191,12 @@ public:
                      // AC with the Cross5 weight, A8 with the fixed weight 0.8
                      {"O-ERSP-OV-AC",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,10,true},{"A-ERSP-OV-AC",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,10,true},
                      {"O-ERSP-OV-A8",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,11,true},{"A-ERSP-OV-A8",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,11,true},
+                     // ... with the weight from T2x-R's velocity alphas (experiment/aersp-ov-history-cheap): AV Catmull-Rom history, AB bilinear
+                     {"O-ERSP-OV-AV",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,13,true},{"A-ERSP-OV-AV",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,13,true},
+                     {"O-ERSP-OV-AB",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,14,true},{"A-ERSP-OV-AB",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,14,true},
+                     // ... whose first moving frame after a still one resolves as ERSP and restarts the accumulation
+                     {"O-ERSP-OV-AVR",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,15,true},{"A-ERSP-OV-AVR",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,15,true},
+                     {"O-ERSP-OV-ABR",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,16,true},{"A-ERSP-OV-ABR",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,16,true},
                      // ERSP selection cost (experiment/edge-t2xr-selection-cost): G gathers, O band first, GO both (the same
                      // pixels as ERSP); diagnostics NP without the previous edges, SO selection without resolve; 50 = ERSP as ps_5_0 (control for G, GO)
                      {"O-ERSP-G",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,1},{"A-ERSP-G",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,1},
@@ -364,6 +370,8 @@ public:
         m_modes={{"O-T2X-R",AA::SMAA,1},{"O-FR-NS",AA::SMAA,3,true},{"O-FR",AA::SMAA,3},{"A-T2X-R",AA::SMAA_Adaptive,1},{"A-FR",AA::SMAA_Adaptive,3},{"A-SEL",AA::SMAA_Adaptive,2},
                  {"O-ER",AA::SMAA,4},{"A-ER",AA::SMAA_Adaptive,4},{"O-ER3",AA::SMAA,4,false,1},{"A-ER3",AA::SMAA_Adaptive,4,false,1},{"O-ERD",AA::SMAA,4,false,2},{"A-ERD",AA::SMAA_Adaptive,4,false,2},{"O-ERD5",AA::SMAA,4,false,3},{"A-ERD5",AA::SMAA_Adaptive,4,false,3},{"O-ERDB",AA::SMAA,4,false,4},{"A-ERDB",AA::SMAA_Adaptive,4,false,4},{"O-ERSP",AA::SMAA,4,false,5},{"A-ERSP",AA::SMAA_Adaptive,4,false,5},{"O-ERSM",AA::SMAA,4,false,6},{"A-ERSM",AA::SMAA_Adaptive,4,false,6},{"O-ERSW",AA::SMAA,4,false,7},{"A-ERSW",AA::SMAA_Adaptive,4,false,7},{"O-ERSH",AA::SMAA,4,false,8},{"A-ERSH",AA::SMAA_Adaptive,4,false,8},{"O-ERSC",AA::SMAA,4,false,9},{"A-ERSC",AA::SMAA_Adaptive,4,false,9},
                  {"O-T2X-OV",AA::SMAA,1,false,0,true},{"A-T2X-OV",AA::SMAA_Adaptive,1,false,0,true},{"O-ERSP-OV",AA::SMAA,4,false,5,true},{"A-ERSP-OV",AA::SMAA_Adaptive,4,false,5,true},{"O-ERSC-OV",AA::SMAA,4,false,9,true},{"A-ERSC-OV",AA::SMAA_Adaptive,4,false,9,true},{"O-ERSP-OV-AC",AA::SMAA,4,false,10,true},{"A-ERSP-OV-AC",AA::SMAA_Adaptive,4,false,10,true},{"O-ERSP-OV-A8",AA::SMAA,4,false,11,true},{"A-ERSP-OV-A8",AA::SMAA_Adaptive,4,false,11,true},
+                 {"O-ERSP-OV-AV",AA::SMAA,4,false,13,true},{"A-ERSP-OV-AV",AA::SMAA_Adaptive,4,false,13,true},{"O-ERSP-OV-AB",AA::SMAA,4,false,14,true},{"A-ERSP-OV-AB",AA::SMAA_Adaptive,4,false,14,true},
+                 {"O-ERSP-OV-AVR",AA::SMAA,4,false,15,true},{"A-ERSP-OV-AVR",AA::SMAA_Adaptive,4,false,15,true},{"O-ERSP-OV-ABR",AA::SMAA,4,false,16,true},{"A-ERSP-OV-ABR",AA::SMAA_Adaptive,4,false,16,true},
                  // ERSP selection cost (experiment/edge-t2xr-selection-cost): G, O, GO select the same pixels as ERSP; NP and SO are diagnostics
                  {"O-ERSP-G",AA::SMAA,4,false,5,false,1},{"A-ERSP-G",AA::SMAA_Adaptive,4,false,5,false,1},{"O-ERSP-O",AA::SMAA,4,false,5,false,2},{"A-ERSP-O",AA::SMAA_Adaptive,4,false,5,false,2},
                  {"O-ERSP-GO",AA::SMAA,4,false,5,false,3},{"A-ERSP-GO",AA::SMAA_Adaptive,4,false,5,false,3},{"O-ERSP-NP",AA::SMAA,4,false,5,false,4},{"O-ERSP-SO",AA::SMAA,4,false,5,false,5},

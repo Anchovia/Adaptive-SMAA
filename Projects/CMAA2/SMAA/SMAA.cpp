@@ -263,9 +263,10 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     selectedSeedResolveTechnique    = techniqueManagerInterface->CreateTechnique("SelectedSeedResolvePS", defines);
     selectedCross5ResolveTechnique  = techniqueManagerInterface->CreateTechnique("SelectedResolveVelocityCross5PS", defines);
     fusedReprojectionNeighborhoodTechnique = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS", defines) : nullptr;
-    static const char * const detailRange[] = { "9", "9", "9", "5", "0", "0", "0", "0", "0", "0", "0", "0", "0" };
-    static const char * const phaseCheck[] = { "0", "0", "0", "0", "0", "1", "2", "2", "3", "4", "0", "0", "1" };
-    for (int variant = 0; variant < 13; variant++) {
+    static const char * const detailRange[] = { "9", "9", "9", "5", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0" };
+    static const char * const phaseCheck[] = { "0", "0", "0", "0", "0", "1", "2", "2", "3", "4", "0", "0", "1", "0", "0", "0", "0", "0" };
+    static const char * const accumMode[] = { "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "1", "1", "2", "1", "1", "1", "1", "3" };
+    for (int variant = 0; variant < 18; variant++) {
         std::vector<D3D_SHADER_MACRO> edgeDefines(defines.begin(), defines.end() - 1);
         edgeDefines.push_back({ "FUSED_EDGE_SELECTIVE", "1" });
         edgeDefines.push_back({ "EDGE_SELECT_SIDES", variant == 1 ? "3" : "2" });
@@ -273,8 +274,14 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
         edgeDefines.push_back({ "EDGE_DETAIL_RANGE", detailRange[variant] });
         edgeDefines.push_back({ "EDGE_PHASE_CHECK", phaseCheck[variant] });
         edgeDefines.push_back({ "EDGE_PHASE_REVERSE", variant == 7 ? "1" : "0" });
-        edgeDefines.push_back({ "EDGE_ACCUM", variant == 10 || variant == 11 ? "1" : variant == 12 ? "2" : "0" });
-        edgeDefines.push_back({ "EDGE_ACCUM_CROSS5", variant == 11 ? "0" : "1" });
+        edgeDefines.push_back({ "EDGE_ACCUM", accumMode[variant] });
+        edgeDefines.push_back({ "EDGE_ACCUM_CROSS5", variant == 11 || variant >= 13 ? "0" : "1" });
+        if( variant >= 13 && variant <= 16 )
+        {   // experiment/aersp-ov-history-cheap: velocity-alpha weight, 13 and 15 with the Catmull-Rom history, 14 and 16
+            // bilinear; 15 and 16 only run through FusedEdgeTechnique as 13 and 14 (17 is their first moving frame)
+            edgeDefines.push_back({ "EDGE_ACCUM_ALPHA", "1" });
+            edgeDefines.push_back({ "EDGE_ACCUM_BILINEAR", variant == 14 || variant == 16 ? "1" : "0" });
+        }
         edgeDefines.push_back(defines.back());
         fusedEdgeNeighborhoodTechniques[variant] = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS", edgeDefines) : nullptr;
         // Selection cost implementations of variants 4 and 5 (FusedResolveTargets::edgeImpl).
@@ -726,8 +733,10 @@ void SMAA::blendingWeightsCalculationPass(ID3D11DeviceContext * context, ID3D11D
 // while t, t-1 and t-2 share the camera and their own reprojected check otherwise.
 // Variant 8 runs variant 5's still check while t, t-1 and t-2 share the camera and its own history test otherwise.
 static int FusedEdgeTechnique( const SMAA::FusedResolveTargets & fused ) {
-    if( fused.edgeVariant == 10 || fused.edgeVariant == 11 )
+    if( fused.edgeVariant == 10 || fused.edgeVariant == 11 || fused.edgeVariant == 13 || fused.edgeVariant == 14 )
         return fused.previous2 != nullptr ? 12 : fused.edgeVariant;
+    if( fused.edgeVariant == 15 || fused.edgeVariant == 16 )
+        return fused.previous2 != nullptr ? 12 : fused.accumRestart ? 17 : fused.edgeVariant - 2;
     if( fused.edgeVariant == 8 )
         return fused.previous2 != nullptr ? 5 : 8;
     if( fused.edgeVariant >= 5 && fused.previous2 == nullptr )
