@@ -303,7 +303,8 @@ Texture2D fusedPreviousEdges : register(t10);
 // frame's fallback history) counts as 0. A pixel accumulates where the gate passes or the previous count is above 0.
 // EDGE_ACCUM_THIN 0 starts the chain where the gate passes; 1 starts it on one-pixel-wide lines of this frame's edges
 // (an edge on both sides of the pixel, left and right or top and bottom), so textures the gate passes do not keep
-// accumulating. Elsewhere the count drops by one per frame.
+// accumulating; 2 also starts it on two-pixel-wide lines (the pixel is the first or the second of the two). Elsewhere
+// the count drops by one per frame.
 #ifndef EDGE_ACCUM_CHAIN
 #define EDGE_ACCUM_CHAIN 0
 #endif
@@ -428,7 +429,16 @@ void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 te
 #if EDGE_ACCUM_CHAIN
     float chain = round(fusedAccumPrevious.SampleLevel(PointSampler, texcoord + velocity, 0).a * 255.0);
     if (chain > EDGE_ACCUM_CHAIN) chain = 0.0;
-#if EDGE_ACCUM_THIN
+#if EDGE_ACCUM_THIN == 2
+    const int2 tp = int2(position.xy), tlast = int2(SMAA_RT_METRICS.zw) - 1;
+    const float2 te = edgesTex.Load(int3(tp, 0)).rg;
+    const bool r1 = edgesTex.Load(int3(min(tp + int2(1, 0), tlast), 0)).r > 0.0;
+    const bool g1 = edgesTex.Load(int3(min(tp + int2(0, 1), tlast), 0)).g > 0.0;
+    const bool start = (te.r > 0.0 && (r1 || edgesTex.Load(int3(min(tp + int2(2, 0), tlast), 0)).r > 0.0))
+                    || (r1 && edgesTex.Load(int3(max(tp - int2(1, 0), int2(0, 0)), 0)).r > 0.0)
+                    || (te.g > 0.0 && (g1 || edgesTex.Load(int3(min(tp + int2(0, 2), tlast), 0)).g > 0.0))
+                    || (g1 && edgesTex.Load(int3(max(tp - int2(0, 1), int2(0, 0)), 0)).g > 0.0);
+#elif EDGE_ACCUM_THIN
     const int2 tp = int2(position.xy), tlast = int2(SMAA_RT_METRICS.zw) - 1;
     const float2 te = edgesTex.Load(int3(tp, 0)).rg;
     const bool start = (te.r > 0.0 && edgesTex.Load(int3(min(tp + int2(1, 0), tlast), 0)).r > 0.0)
