@@ -312,6 +312,16 @@ Texture2D fusedPreviousEdges : register(t10);
 // footprint's largest less four when that is more, so the chain reaches at most two pixels past the line.
 // EDGE_ACCUM_THIN 4 starts the chain only on one-pixel-wide lines whose pixel above or below (left or right for a
 // horizontal line) is one pixel wide too, so single one-pixel marks of pixel-art textures start none.
+// experiment/aersp-ov-history-thin-cost splits the chain's cost. EDGE_ACCUM_CHAIN_READONLY 1 reads and writes the count
+// as variant 25 does but accumulates only where the gate passes, so the screen output is AVLG32's and the extra time is
+// the count's read and write. EDGE_ACCUM_THIN_NOW 1 keeps no count and accumulates where the gate passes or this
+// frame's edges mark a one-pixel-wide line, so the extra time is that accumulation.
+#ifndef EDGE_ACCUM_CHAIN_READONLY
+#define EDGE_ACCUM_CHAIN_READONLY 0
+#endif
+#ifndef EDGE_ACCUM_THIN_NOW
+#define EDGE_ACCUM_THIN_NOW 0
+#endif
 #ifndef EDGE_ACCUM_CHAIN_FOOTPRINT
 #define EDGE_ACCUM_CHAIN_FOOTPRINT 0
 #endif
@@ -493,7 +503,17 @@ void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 te
 #else
     fusedAccumChain = start ? EDGE_ACCUM_CHAIN : max(chain - 1.0, 0.0);
 #endif
+#if EDGE_ACCUM_CHAIN_READONLY
+    [branch] if (gate) {
+#else
     [branch] if (gate || chain > 0.0) {
+#endif
+#elif EDGE_ACCUM_THIN_NOW
+    const int2 tp = int2(position.xy), tlast = int2(SMAA_RT_METRICS.zw) - 1;
+    const float2 te = edgesTex.Load(int3(tp, 0)).rg;
+    const bool thin = (te.r > 0.0 && edgesTex.Load(int3(min(tp + int2(1, 0), tlast), 0)).r > 0.0)
+                   || (te.g > 0.0 && edgesTex.Load(int3(min(tp + int2(0, 1), tlast), 0)).g > 0.0);
+    [branch] if (gate || thin) {
 #else
     [branch] if (gate) {
 #endif
