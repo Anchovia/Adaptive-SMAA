@@ -278,6 +278,18 @@ Texture2D fusedPreviousEdges : register(t10);
 #ifndef EDGE_ACCUM_BILINEAR
 #define EDGE_ACCUM_BILINEAR 0
 #endif
+// experiment/aersp-ov-history-linear (variants 18..20, all with variant 15's first-frame restart): EDGE_ACCUM_LINEAR 1
+// mixes the history in linear colour (the textures' sRGB views decode it) instead of the squared display encoding, so the
+// nine pow calls of the encode/decode go away. EDGE_ACCUM_GATE n (> 0) accumulates only where this frame's spatial colour
+// and the previous spatial frame at the history position differ by more than n/255 in some channel (square-root
+// encoding, as the difference band): there the two jitter phases disagree, as on a line one phase misses. Other
+// selected pixels take T2x-R's blend with the previous spatial frame and skip the Catmull-Rom reads.
+#ifndef EDGE_ACCUM_LINEAR
+#define EDGE_ACCUM_LINEAR 0
+#endif
+#ifndef EDGE_ACCUM_GATE
+#define EDGE_ACCUM_GATE 0
+#endif
 #if EDGE_ACCUM == 1
 #include "CatmullRomHistory5Tap.hlsli"
 Texture2D fusedAccumPrevious : register(t14);
@@ -298,6 +310,9 @@ float4 FusedAccumResolve(float2 texcoord, float2 velocity, float4 spatial, float
     const float weight = 0.8 * saturate(1.0 - sqrt(delta) * SMAA_REPROJECTION_WEIGHT_SCALE);
 #else
     const float weight = 0.8;
+#endif
+#if EDGE_ACCUM_LINEAR
+    return float4(lerp(spatial.rgb, SampleHistoryCatmullRom5Tap(fusedAccumPrevious, LinearSampler, historyUV, SMAA_RT_METRICS.zw), weight), spatial.a);
 #endif
     const float3 c = FusedLinearToSRGB(spatial.rgb);
 #if EDGE_ACCUM_BILINEAR
@@ -384,7 +399,16 @@ void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 te
 #endif
     [branch] if (selected) {
 #endif
-#if FUSED_EDGE_SELECTIVE && EDGE_ACCUM == 1
+#if FUSED_EDGE_SELECTIVE && EDGE_ACCUM == 1 && EDGE_ACCUM_GATE
+    const float3 gateDiff = abs(sqrt(saturate(spatial.rgb)) - sqrt(saturate(previous.rgb)));
+    [branch] if (max(gateDiff.r, max(gateDiff.g, gateDiff.b)) > EDGE_ACCUM_GATE / 255.0) {
+        output = FusedAccumResolve(texcoord, velocity, spatial, previous.a);
+    } else {
+        const float4 current = FusedHistoryRoundTrip(spatial);
+        const float delta = abs(current.a * current.a - previous.a * previous.a) / 5.0;
+        output = lerp(current, previous, 0.5 * saturate(1.0 - sqrt(delta) * SMAA_REPROJECTION_WEIGHT_SCALE));
+    }
+#elif FUSED_EDGE_SELECTIVE && EDGE_ACCUM == 1
     output = FusedAccumResolve(texcoord, velocity, spatial, previous.a);
 #else
     float4 current = FusedHistoryRoundTrip(spatial);
