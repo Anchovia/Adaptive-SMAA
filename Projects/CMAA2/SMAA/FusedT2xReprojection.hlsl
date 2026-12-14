@@ -304,7 +304,12 @@ Texture2D fusedPreviousEdges : register(t10);
 // EDGE_ACCUM_THIN 0 starts the chain where the gate passes; 1 starts it on one-pixel-wide lines of this frame's edges
 // (an edge on both sides of the pixel, left and right or top and bottom), so textures the gate passes do not keep
 // accumulating; 2 also starts it on two-pixel-wide lines (the pixel is the first or the second of the two). Elsewhere
-// the count drops by one per frame.
+// the count drops by one per frame. EDGE_ACCUM_CHAIN_FOOTPRINT 1 reads the count as the largest of the four texels
+// around the history position (the bilinear footprint) instead of the nearest one, so a line that moved by part of a
+// pixel keeps its chain.
+#ifndef EDGE_ACCUM_CHAIN_FOOTPRINT
+#define EDGE_ACCUM_CHAIN_FOOTPRINT 0
+#endif
 #ifndef EDGE_ACCUM_CHAIN
 #define EDGE_ACCUM_CHAIN 0
 #endif
@@ -427,7 +432,15 @@ void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 te
     const float3 gateDiff = abs(sqrt(saturate(spatial.rgb)) - sqrt(saturate(previous.rgb)));
     const bool gate = max(gateDiff.r, max(gateDiff.g, gateDiff.b)) > EDGE_ACCUM_GATE / 255.0;
 #if EDGE_ACCUM_CHAIN
+#if EDGE_ACCUM_CHAIN_FOOTPRINT
+    const int2 cp = int2(floor((texcoord + velocity) * SMAA_RT_METRICS.zw - 0.5)), clast = int2(SMAA_RT_METRICS.zw) - 1;
+    float chain = 0.0;
+    [unroll] for (int ci = 0; ci < 4; ++ci)
+        chain = max(chain, fusedAccumPrevious.Load(int3(clamp(cp + int2(ci & 1, ci >> 1), int2(0, 0), clast), 0)).a);
+    chain = round(chain * 255.0);
+#else
     float chain = round(fusedAccumPrevious.SampleLevel(PointSampler, texcoord + velocity, 0).a * 255.0);
+#endif
     if (chain > EDGE_ACCUM_CHAIN) chain = 0.0;
 #if EDGE_ACCUM_THIN == 2
     const int2 tp = int2(position.xy), tlast = int2(SMAA_RT_METRICS.zw) - 1;
