@@ -263,11 +263,12 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     selectedSeedResolveTechnique    = techniqueManagerInterface->CreateTechnique("SelectedSeedResolvePS", defines);
     selectedCross5ResolveTechnique  = techniqueManagerInterface->CreateTechnique("SelectedResolveVelocityCross5PS", defines);
     fusedReprojectionNeighborhoodTechnique = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS", defines) : nullptr;
-    static const char * const detailRange[] = { "9", "9", "9", "5", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0" };
-    static const char * const phaseCheck[] = { "0", "0", "0", "0", "0", "1", "2", "2", "3", "4", "0", "0", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0" };
-    static const char * const accumMode[] = { "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "1", "1", "2", "1", "1", "1", "1", "3", "1", "1", "1", "1", "0" };
-    static const char * const accumGate[] = { "0", "16", "32", "64" };     // variants 18, 19, 20, 21
-    for (int variant = 0; variant < 23; variant++) {
+    static const char * const detailRange[] = { "9", "9", "9", "5", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0" };
+    static const char * const phaseCheck[] = { "0", "0", "0", "0", "0", "1", "2", "2", "3", "4", "0", "0", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0" };
+    static const char * const accumMode[] = { "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "1", "1", "2", "1", "1", "1", "1", "3", "1", "1", "1", "1", "0", "1", "1", "1" };
+    static const char * const accumGate[] = { "0", "16", "32", "64", "", "32", "32", "32" };     // variants 18..21, 23..25
+    static const char * const accumChain[] = { "4", "4", "8" };                          // variants 23, 24, 25
+    for (int variant = 0; variant < 26; variant++) {
         std::vector<D3D_SHADER_MACRO> edgeDefines(defines.begin(), defines.end() - 1);
         edgeDefines.push_back({ "FUSED_EDGE_SELECTIVE", "1" });
         edgeDefines.push_back({ "EDGE_SELECT_SIDES", variant == 1 ? "3" : "2" });
@@ -279,7 +280,13 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
         edgeDefines.push_back({ "EDGE_ACCUM_CROSS5", variant == 11 || variant >= 13 ? "0" : "1" });
         if( variant == 22 )
             edgeDefines.push_back({ "EDGE_REJECT_GATE", "32" });   // experiment/aersp-ov-history-gate-sweep: no accumulation
-        if( variant >= 18 && variant <= 21 )
+        if( variant >= 23 )
+        {   // experiment/aersp-ov-history-thin-chain: AVLG32 whose accumulation carries on for 4 or 8 frames after a chain
+            // starts (23: where the gate passes; 24, 25: on one-pixel-wide lines of this frame's edges)
+            edgeDefines.push_back({ "EDGE_ACCUM_CHAIN", accumChain[variant - 23] });
+            edgeDefines.push_back({ "EDGE_ACCUM_THIN", variant == 23 ? "0" : "1" });
+        }
+        if( (variant >= 18 && variant <= 21) || variant >= 23 )
         {   // experiment/aersp-ov-history-linear: variant 15 with the linear mix, 19..21 accumulating only past a gate
             edgeDefines.push_back({ "EDGE_ACCUM_ALPHA", "1" });
             edgeDefines.push_back({ "EDGE_ACCUM_LINEAR", "1" });
@@ -746,7 +753,7 @@ static int FusedEdgeTechnique( const SMAA::FusedResolveTargets & fused ) {
         return fused.previous2 != nullptr ? 12 : fused.edgeVariant;
     if( fused.edgeVariant == 15 || fused.edgeVariant == 16 )
         return fused.previous2 != nullptr ? 12 : fused.accumRestart ? 17 : fused.edgeVariant - 2;
-    if( fused.edgeVariant >= 18 && fused.edgeVariant <= 21 )
+    if( (fused.edgeVariant >= 18 && fused.edgeVariant <= 21) || (fused.edgeVariant >= 23 && fused.edgeVariant <= 25) )
         return fused.previous2 != nullptr ? 12 : fused.accumRestart ? 17 : fused.edgeVariant;
     if( fused.edgeVariant == 22 )
         return fused.previous2 != nullptr ? 5 : 22;

@@ -296,6 +296,23 @@ Texture2D fusedPreviousEdges : register(t10);
 #ifndef EDGE_REJECT_GATE
 #define EDGE_REJECT_GATE 0
 #endif
+// experiment/aersp-ov-history-thin-chain (variants 23..25, on top of AVLG32): EDGE_ACCUM_CHAIN n keeps a selected pixel
+// accumulating for n more moving frames after it starts a chain, so a line that the phase gate lets go of for a frame
+// stays in the history. The count lives in the alpha of the accumulation texture (otherwise unread), read with one
+// point fetch at the history position; still frames and the motion-start frame write 0, and a value above n (the first
+// frame's fallback history) counts as 0. A pixel accumulates where the gate passes or the previous count is above 0.
+// EDGE_ACCUM_THIN 0 starts the chain where the gate passes; 1 starts it on one-pixel-wide lines of this frame's edges
+// (an edge on both sides of the pixel, left and right or top and bottom), so textures the gate passes do not keep
+// accumulating. Elsewhere the count drops by one per frame.
+#ifndef EDGE_ACCUM_CHAIN
+#define EDGE_ACCUM_CHAIN 0
+#endif
+#ifndef EDGE_ACCUM_THIN
+#define EDGE_ACCUM_THIN 0
+#endif
+#if EDGE_ACCUM_CHAIN
+static float fusedAccumChain = 0.0;
+#endif
 #if EDGE_ACCUM == 1
 #include "CatmullRomHistory5Tap.hlsli"
 Texture2D fusedAccumPrevious : register(t14);
@@ -407,7 +424,23 @@ void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 te
 #endif
 #if FUSED_EDGE_SELECTIVE && EDGE_ACCUM == 1 && EDGE_ACCUM_GATE
     const float3 gateDiff = abs(sqrt(saturate(spatial.rgb)) - sqrt(saturate(previous.rgb)));
-    [branch] if (max(gateDiff.r, max(gateDiff.g, gateDiff.b)) > EDGE_ACCUM_GATE / 255.0) {
+    const bool gate = max(gateDiff.r, max(gateDiff.g, gateDiff.b)) > EDGE_ACCUM_GATE / 255.0;
+#if EDGE_ACCUM_CHAIN
+    float chain = round(fusedAccumPrevious.SampleLevel(PointSampler, texcoord + velocity, 0).a * 255.0);
+    if (chain > EDGE_ACCUM_CHAIN) chain = 0.0;
+#if EDGE_ACCUM_THIN
+    const int2 tp = int2(position.xy), tlast = int2(SMAA_RT_METRICS.zw) - 1;
+    const float2 te = edgesTex.Load(int3(tp, 0)).rg;
+    const bool start = (te.r > 0.0 && edgesTex.Load(int3(min(tp + int2(1, 0), tlast), 0)).r > 0.0)
+                    || (te.g > 0.0 && edgesTex.Load(int3(min(tp + int2(0, 1), tlast), 0)).g > 0.0);
+#else
+    const bool start = gate;
+#endif
+    fusedAccumChain = start ? EDGE_ACCUM_CHAIN : max(chain - 1.0, 0.0);
+    [branch] if (gate || chain > 0.0) {
+#else
+    [branch] if (gate) {
+#endif
         output = FusedAccumResolve(texcoord, velocity, spatial, previous.a);
     } else {
         const float4 current = FusedHistoryRoundTrip(spatial);
@@ -461,6 +494,11 @@ void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 te
     accum = spatial;
 #else
     accum = output;
+#endif
+#if EDGE_ACCUM_CHAIN
+    accum.a = fusedAccumChain / 255.0;
+#elif EDGE_ACCUM >= 2
+    accum.a = 0.0;   // still frames and the motion-start frame start no chain (variants 23..25 read this alpha)
 #endif
 }
 #endif
