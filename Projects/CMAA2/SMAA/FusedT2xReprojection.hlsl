@@ -306,7 +306,12 @@ Texture2D fusedPreviousEdges : register(t10);
 // accumulating; 2 also starts it on two-pixel-wide lines (the pixel is the first or the second of the two). Elsewhere
 // the count drops by one per frame. EDGE_ACCUM_CHAIN_FOOTPRINT 1 reads the count as the largest of the four texels
 // around the history position (the bilinear footprint) instead of the nearest one, so a line that moved by part of a
-// pixel keeps its chain.
+// pixel keeps its chain. Taken as the next count, that largest value spreads the chain by a pixel per frame, up to
+// n pixels from the line, and the pixels around thin bars and pixel-art leaves accumulate too. EDGE_ACCUM_CHAIN_FOOTPRINT
+// 2 still accumulates where the footprint holds a count, but writes the nearest texel's count less one, or the
+// footprint's largest less four when that is more, so the chain reaches at most two pixels past the line.
+// EDGE_ACCUM_THIN 4 starts the chain only on one-pixel-wide lines whose pixel above or below (left or right for a
+// horizontal line) is one pixel wide too, so single one-pixel marks of pixel-art textures start none.
 #ifndef EDGE_ACCUM_CHAIN_FOOTPRINT
 #define EDGE_ACCUM_CHAIN_FOOTPRINT 0
 #endif
@@ -432,7 +437,20 @@ void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 te
     const float3 gateDiff = abs(sqrt(saturate(spatial.rgb)) - sqrt(saturate(previous.rgb)));
     const bool gate = max(gateDiff.r, max(gateDiff.g, gateDiff.b)) > EDGE_ACCUM_GATE / 255.0;
 #if EDGE_ACCUM_CHAIN
-#if EDGE_ACCUM_CHAIN_FOOTPRINT
+#if EDGE_ACCUM_CHAIN_FOOTPRINT == 2
+    const float2 cpos = (texcoord + velocity) * SMAA_RT_METRICS.zw - 0.5;
+    const int2 cp = int2(floor(cpos)), clast = int2(SMAA_RT_METRICS.zw) - 1;
+    const int cnear = (frac(cpos.x) >= 0.5 ? 1 : 0) + (frac(cpos.y) >= 0.5 ? 2 : 0);
+    float chain = 0.0, chainNear = 0.0;
+    [unroll] for (int ci = 0; ci < 4; ++ci) {
+        const float c = fusedAccumPrevious.Load(int3(clamp(cp + int2(ci & 1, ci >> 1), int2(0, 0), clast), 0)).a;
+        chain = max(chain, c);
+        chainNear = ci == cnear ? c : chainNear;
+    }
+    chain = round(chain * 255.0);
+    chainNear = round(chainNear * 255.0);
+    if (chainNear > EDGE_ACCUM_CHAIN) chainNear = 0.0;
+#elif EDGE_ACCUM_CHAIN_FOOTPRINT
     const int2 cp = int2(floor((texcoord + velocity) * SMAA_RT_METRICS.zw - 0.5)), clast = int2(SMAA_RT_METRICS.zw) - 1;
     float chain = 0.0;
     [unroll] for (int ci = 0; ci < 4; ++ci)
@@ -451,6 +469,17 @@ void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 te
                     || (r1 && edgesTex.Load(int3(max(tp - int2(1, 0), int2(0, 0)), 0)).r > 0.0)
                     || (te.g > 0.0 && (g1 || edgesTex.Load(int3(min(tp + int2(0, 2), tlast), 0)).g > 0.0))
                     || (g1 && edgesTex.Load(int3(max(tp - int2(0, 1), int2(0, 0)), 0)).g > 0.0);
+#elif EDGE_ACCUM_THIN == 4
+    const int2 tp = int2(position.xy), tlast = int2(SMAA_RT_METRICS.zw) - 1;
+    #define FUSED_THIN_V(o) (edgesTex.Load(int3(clamp(tp + (o), int2(0, 0), tlast), 0)).r > 0.0 && edgesTex.Load(int3(clamp(tp + (o) + int2(1, 0), int2(0, 0), tlast), 0)).r > 0.0)
+    #define FUSED_THIN_H(o) (edgesTex.Load(int3(clamp(tp + (o), int2(0, 0), tlast), 0)).g > 0.0 && edgesTex.Load(int3(clamp(tp + (o) + int2(0, 1), int2(0, 0), tlast), 0)).g > 0.0)
+    bool start = false;
+    [branch] if (FUSED_THIN_V(int2(0, 0)))
+        start = FUSED_THIN_V(int2(0, -1)) || FUSED_THIN_V(int2(0, 1));
+    [branch] if (!start && FUSED_THIN_H(int2(0, 0)))
+        start = FUSED_THIN_H(int2(-1, 0)) || FUSED_THIN_H(int2(1, 0));
+    #undef FUSED_THIN_V
+    #undef FUSED_THIN_H
 #elif EDGE_ACCUM_THIN
     const int2 tp = int2(position.xy), tlast = int2(SMAA_RT_METRICS.zw) - 1;
     const float2 te = edgesTex.Load(int3(tp, 0)).rg;
@@ -459,7 +488,11 @@ void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 te
 #else
     const bool start = gate;
 #endif
+#if EDGE_ACCUM_CHAIN_FOOTPRINT == 2
+    fusedAccumChain = start ? EDGE_ACCUM_CHAIN : max(max(chainNear, chain - 3.0) - 1.0, 0.0);
+#else
     fusedAccumChain = start ? EDGE_ACCUM_CHAIN : max(chain - 1.0, 0.0);
+#endif
     [branch] if (gate || chain > 0.0) {
 #else
     [branch] if (gate) {
