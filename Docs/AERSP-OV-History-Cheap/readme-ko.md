@@ -97,7 +97,7 @@
 
 실행 파일은 00fae10으로 만든 것(SHA-256 `50DCA41B…83E25D9`)이다. `-improvedSmaaBenchmark`에서 IMPROVED_SMAA_ONLY를 O-T2X-R, A-ERSP-OV, A-ERSP-OV-AC, A-ERSP-OV-AVR로 두고 세 장면을 한 번씩 쟀다(`D:/SMAAResearchCaptures/c51/run_timing.ps1`, 실행 이름 `tav-Benchmark-<장면>-try1`). 조건은 `Docs/Edge-T2xR-Object-Velocity/readme-ko.md`와 같다. 보이는 테두리 없는 1920×1080 창, RTX 3060 Ti, 캡처와 같은 고정 60 Hz 시간축, warm-up 300프레임, 4,800프레임×6회(회마다 모드 순서를 뒤집음)다. AA 시간은 profiler `SMAA` 범위의 GPU 시간이고 카메라 velocity와 물체 velocity 패스를 포함한다. 대괄호는 6회 평균의 95% 구간이다. 결과는 `D:/SMAAResearchCaptures/c51/analysis/timing-{bistro,minecraft,oc}.json`이다.
 
-처음 16:04~16:14에 시도한 여섯 번은 GPU가 P8로 내려가지 않아 측정 전에 거부됐다(`c51/timing_log_failed_1604.txt`). NVIDIA 드라이버 서비스 프로세스 nvgwls.exe(NVDisplay.Container의 자식)가 PID를 바꿔 가며 GPU 3D 엔진을 25~100% 쓰고 있었다. 30초마다 GPU 상태를 기록하다(`c51/gpu_wait_log.txt`) 16:18:45와 16:19:15에 P8이 두 번 이어진 뒤 측정을 시작했다. 세 실행 모두 한 번에 통과했고, 시작 때 GPU는 P8이었고 사용자 입력은 85분 넘게 없었으며 실행 전후 CMAA2 프로세스는 0개였다. 측정 중에 그 서비스가 다시 돌았는지는 기록하지 않았다. ④, A-ERSP-OV, AC 값은 앞 측정(`Docs/AERSP-OV-Thin-Line-History/readme-ko.md`)과 0.6% 안에서 같았다.
+처음 16:04~16:14에 시도한 여섯 번은 GPU가 P8로 내려가지 않아 측정 전에 거부됐다(`c51/timing_log_failed_1604.txt`). NVIDIA 드라이버 서비스 프로세스 nvgwls.exe(NVDisplay.Container의 자식)가 PID를 바꿔 가며 GPU 3D 엔진을 25~100% 쓰고 있었다. 30초마다 GPU 상태를 기록하다(`c51/gpu_wait_log.txt`) 16:18:45와 16:19:15에 P8이 두 번 이어진 뒤 측정을 시작했다. 세 실행 모두 한 번에 통과했고, 시작 때 GPU는 P8이었고 사용자 입력은 85분 넘게 없었으며 실행 전후 CMAA2 프로세스는 0개였다. 측정 중에 그 서비스가 다시 돌았는지는 기록하지 않았다. ④, A-ERSP-OV, AC 값은 앞 측정(`Docs/AERSP-OV-Thin-Line-History/readme-ko.md`)과 0.9% 안에서 같았다.
 
 ④ 대비 AA 시간
 
@@ -115,11 +115,11 @@
 
 - AVR은 A-ERSP-OV보다 이동 프레임에서 Bistro 14.3 µs, Minecraft 28.9 µs, 카메라+스쿠터 14.4 µs 길었다. AC의 26.6, 40.2, 26.8 µs보다 11.4~12.5 µs 줄었다. 이전 velocity 텍스처와 Cross5 다섯 번 읽기가 빠진 몫이다.
 - 남은 비용은 선택 화소의 Catmull-Rom 5-tap과 누적 텍스처 쓰기다. 정지 프레임은 A-ERSP-OV보다 1.7~3.1 µs 길었다. 누적 텍스처에 한 장을 더 쓰는 비용이다.
-- 전체 AA 시간은 세 장면 모두 ④보다 짧았다(−6.78%, −1.54%, −5.85%). 이동 프레임만 보면 세 장면 모두 ④보다 길었다(+1.17%, +5.59%, +2.59%). 전체가 짧은 것은 카메라가 멈춘 120프레임에서 A-ERSP-OV와 같은 velocity 생략으로 15% 안팎 줄기 때문이다.
+- 전체 AA 시간은 세 장면 모두 ④보다 짧았다(−6.78%, −1.54%, −5.85%). 이동 프레임만 보면 세 장면 모두 ④보다 길었다(+1.17%, +5.59%, +2.59%). 전체가 짧은 것은 카메라가 멈춘 120프레임에서 A-ERSP-OV와 같은 velocity 생략으로 10~16% 줄기 때문이다.
 
 ## 판정
 
 - AB와 ABR은 탈락이다. bilinear history가 섞일수록 흐려져 Minecraft 전체 PSNR이 ④보다 1.5 dB 낮았다.
-- AVR은 얇은 선 문제를 AC만큼 고쳤다. Minecraft 돌 이음매와 Bistro 의자 다리가 이동 중 끊기지 않았고, 얇은 선 영역 PSNR은 ④보다 0.27~1.92 dB 높았다. 이동 시작 잔상도 ④와 같은 한 프레임으로 줄였다.
+- AVR은 얇은 선 문제를 AC만큼 고쳤다. Minecraft 돌 이음매와 Bistro 의자 다리가 이동 중 끊기지 않았고, 의자 다리, 난간, 돌 이음매, 잎, 블록 영역 PSNR은 ④보다 0.27~1.92 dB 높았다(Bistro 지붕 영역은 ④와 같았다). 이동 시작 잔상도 ④와 같은 한 프레임으로 줄였다.
 - AVR은 A-ERSP-OV를 대체하지 않는다. 이동 프레임 AA 시간이 세 장면 모두 ④보다 길었다. 연구 목표는 ④ 수준 품질을 더 짧은 AA 시간에 내는 것이고, 누적 history가 일하는 구간이 이동 프레임이다. 품질도 Minecraft 잎 텍스처가 ④보다 눈에 띄게 뭉개졌고 잔상 화소(흐림)가 ④보다 Bistro 1.6배, Minecraft 1.1배 많았다.
-- 이동 프레임에서 ④보다 짧으려면 누적 history의 추가 비용이 A-ERSP-OV의 이동 프레임 절감(Bistro 12.4 µs, Minecraft 14.7 µs, 카메라+스쿠터 10.0 µs) 안에 들어가야 한다. AVR은 Bistro와 카메라+스쿠터에서 2~4 µs, Minecraft에서 14 µs 넘는다. Catmull-Rom 5-tap 대신 한 번 읽기로는 흐림이 쌓였다(AB). 다음 후보는 누적을 얇은 선을 이루는 화소로 좁혀 Catmull-Rom을 읽는 화소 수를 줄이는 것이다.
+- 이동 프레임에서 ④보다 짧으려면 누적 history의 추가 비용이 A-ERSP-OV의 이동 프레임 절감(Bistro 12.4 µs, Minecraft 14.7 µs, 카메라+스쿠터 10.0 µs) 안에 들어가야 한다. AVR은 Bistro에서 1.9 µs, 카메라+스쿠터에서 4.4 µs, Minecraft에서 14.1 µs 넘는다. Catmull-Rom 5-tap 대신 한 번 읽기로는 흐림이 쌓였다(AB). 다음 후보는 누적을 얇은 선을 이루는 화소로 좁혀 Catmull-Rom을 읽는 화소 수를 줄이는 것이다.
