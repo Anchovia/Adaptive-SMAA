@@ -25,7 +25,10 @@ Phases: camera path (still 60 / move 120 / still 60): moving f60-179, transition
 bistro-object (camera still, scooter moving 61..180): object f62-180, fast f75-105, after f190-239.
 bistro-object-cam (camera path and scooter together): moving f60-179, fast f75-105, transition f180-209.
 
-usage: analyze_aersp_ov_thin_line.py --run <scene>=<run dir> ... --out <json>
+experiment/aersp-ov-history-cheap: --modes picks the modes (A-1X must stay in), e.g. the c51 run with
+A-ERSP-OV-AV and A-ERSP-OV-AB; A-ERSP-OV-AC is then also bridged to the c50 capture (the build it was timed with).
+
+usage: analyze_aersp_ov_thin_line.py --run <scene>=<run dir> ... --out <json> [--modes A-1X,O-T2X-R,...]
 """
 import argparse
 import glob
@@ -63,6 +66,11 @@ C45 = {
     'bistro-object': CAP / 'c45/ov-bistro-object-try1/capture/bistro-object/20261213_225743',
     'bistro-object-cam': CAP / 'c45/ov-bistro-object-cam-try1/capture/bistro-object-cam/20261213_225318',
 }
+
+
+def c50_dir(scene):
+    g = glob.glob(str(CAP / f'c50/cap-{scene}-try1/capture' / scene / '*'))
+    return Path(g[0]) if g else None
 
 
 def final_dir(scene):
@@ -193,16 +201,22 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--run', action='append', required=True)
     ap.add_argument('--out', required=True)
+    ap.add_argument('--modes', default=','.join(MODES))
     x = ap.parse_args()
+    modes_arg = x.modes.split(',')
+    assert 'A-1X' in modes_arg
     runs = dict(r.split('=', 1) for r in x.run)
-    res = dict(modes=MODES, reference=REF, scenes={})
+    res = dict(modes=modes_arg, reference=REF, scenes={})
     for scene, run in runs.items():
-        dirs = {m: Path(run) / m for m in [REF] + MODES}
+        dirs = {m: Path(run) / m for m in [REF] + modes_arg}
         fd = final_dir(scene)
         if fd is not None:
             dirs['FINAL'] = fd
         checks = {m: check(d) for m, d in dirs.items()}
         bridges = {m: bridge(Path(run) / m, C45[scene] / m) for m in ('O-T2X-R', 'A-ERSP-OV') if (C45[scene] / m).is_dir()}
+        c50 = c50_dir(scene)
+        if 'A-ERSP-OV-AC' in modes_arg and c50 is not None and Path(run).resolve() != c50.resolve() and (c50 / 'A-ERSP-OV-AC').is_dir():
+            bridges['A-ERSP-OV-AC'] = bridge(Path(run) / 'A-ERSP-OV-AC', c50 / 'A-ERSP-OV-AC')
         s = dict(run=run, final=str(fd) if fd else None, checks=checks, bridges=bridges,
                  all_checks_pass=all(c['pass_'] for c in checks.values()))
         if not s['all_checks_pass']:
