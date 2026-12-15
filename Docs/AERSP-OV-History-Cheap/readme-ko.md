@@ -2,6 +2,8 @@
 
 > 최신 결과 기준 문서는 `Deliverables/SMAA-Paper-Reference-Summary-ko.md`(작업 폴더 `C:/Users/USER/Desktop/research`, Git에 넣지 않음)다. Adaptive SMAA와 temporal 구성의 품질, 시간, 결정 상태는 그 문서를 따른다. 이 문서의 수치나 서술과 다르면 그 문서가 우선이다.
 
+> **정정(2026-12-15):** 이 문서의 ④ 대비 AA 시간과 품질 비교는 Adaptive SMAA 모드(A-)를 원본 SMAA의 ④(O-T2X-R)와 비교한 값이라, 시간에는 Adaptive SMAA가 줄인 공간 처리 시간이 섞여 있다. temporal 처리 자체의 속도는 같은 공간 SMAA끼리 비교해야 한다. AVR을 탈락시킨 판정은 그대로다(A- 모드로도 이동 프레임이 ④보다 길었다). 판정에 쓴 A-ERSP-OV의 이동 프레임 절감 12.4 / 14.7 / 10.0 µs는 대부분 Adaptive SMAA의 공간 절감이고, 원본 SMAA에서 O-ERSP-OV가 이동 프레임에 ④보다 짧은 시간은 3.2 / 2.6 / −0.2 µs다. 같은 공간 SMAA로 잰 결과는 `validation/aersp-ov-avlg32`의 `Docs/AERSP-OV-AVLG32-Validation/readme-ko.md`를 따른다.
+
 ## 목적
 
 `experiment/aersp-ov-thin-line-history`(문서 `Docs/AERSP-OV-Thin-Line-History/readme-ko.md`)의 A-ERSP-OV-AC는 A-ERSP-OV의 선택 화소에 누적 history를 섞어 Minecraft 돌 이음매와 Bistro 의자 다리 같은 얇은 선을 이동 중에도 이었다. 그러나 이동 프레임 AA 시간이 A-ERSP-OV보다 Bistro 26.6 µs, Minecraft 40.4 µs 길어 세 장면 모두 ④보다 8~10% 길었고, Minecraft 전체 AA 시간도 ④보다 1.13% 길어 탈락했다. 이동을 시작한 뒤 세 프레임 동안 사라진 물체가 남는 잔상도 있었다. 이 브랜치에서 누적 history를 읽는 비용을 줄이고 이동 시작 잔상을 없앴다.
