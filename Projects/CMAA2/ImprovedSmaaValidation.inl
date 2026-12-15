@@ -220,7 +220,10 @@ public:
                      {"O-ERSP-O",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,2},{"A-ERSP-O",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,2},
                      {"O-ERSP-GO",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,3},{"A-ERSP-GO",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,3},
                      {"O-ERSP-NP",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,4},{"O-ERSP-SO",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,5},
-                     {"O-ERSP-50",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,6},{"A-ERSP-50",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,6}};
+                     {"O-ERSP-50",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,6},{"A-ERSP-50",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,6},
+                     // experiment/ersp-edge-pass-near-mask: the edge pass writes the near-edge mask, the selection reads one texel per frame
+                     {"O-ERSP-N",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,7},{"A-ERSP-N",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,7},
+                     {"O-ERSP-OV-N",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,7},{"A-ERSP-OV-N",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,7}};
     }
     void Tick(AutoBenchTool& tool,float) override {
         const double now=m_parent.GetApplication().GetTimeFromStart();
@@ -401,7 +404,10 @@ public:
                  // ERSP selection cost (experiment/edge-t2xr-selection-cost): G, O, GO select the same pixels as ERSP; NP and SO are diagnostics
                  {"O-ERSP-G",AA::SMAA,4,false,5,false,1},{"A-ERSP-G",AA::SMAA_Adaptive,4,false,5,false,1},{"O-ERSP-O",AA::SMAA,4,false,5,false,2},{"A-ERSP-O",AA::SMAA_Adaptive,4,false,5,false,2},
                  {"O-ERSP-GO",AA::SMAA,4,false,5,false,3},{"A-ERSP-GO",AA::SMAA_Adaptive,4,false,5,false,3},{"O-ERSP-NP",AA::SMAA,4,false,5,false,4},{"O-ERSP-SO",AA::SMAA,4,false,5,false,5},
-                 {"O-ERSP-50",AA::SMAA,4,false,5,false,6},{"A-ERSP-50",AA::SMAA_Adaptive,4,false,5,false,6}};
+                 {"O-ERSP-50",AA::SMAA,4,false,5,false,6},{"A-ERSP-50",AA::SMAA_Adaptive,4,false,5,false,6},
+                 // experiment/ersp-edge-pass-near-mask: the edge pass writes the near-edge mask (same pixels as ERSP)
+                 {"O-ERSP-N",AA::SMAA,4,false,5,false,7},{"A-ERSP-N",AA::SMAA_Adaptive,4,false,5,false,7},
+                 {"O-ERSP-OV-N",AA::SMAA,4,false,5,true,7},{"A-ERSP-OV-N",AA::SMAA_Adaptive,4,false,5,true,7}};
         // IMPROVED_SMAA_ONLY=<name,name,...>: only these modes (short trials; the report records the list).
         char only[512]={};
         char stages[8]={};m_stages=GetEnvironmentVariableA("IMPROVED_SMAA_STAGES",stages,sizeof(stages))>0&&stages[0]=='1';

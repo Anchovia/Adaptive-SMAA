@@ -754,7 +754,7 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
         // T2x-R Fast: the neighborhood pass also resolves (with valid history; the first frame resolves as T2x-R does).
         SMAA::FusedResolveTargets fused = { dstRT->SafeCast<vaTextureDX11*>( )->GetRTV( ), m_temporalHistoryValid? previousHistory->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr,
             m_fusedEdgeSelective, m_fusedEdgeVariant };
-        if( m_fusedEdgeImpl != 0 && (!m_fusedEdgeSelective || (m_fusedEdgeVariant != 4 && m_fusedEdgeVariant != 5) || m_fusedEdgeImpl < 0 || m_fusedEdgeImpl > 6) )
+        if( m_fusedEdgeImpl != 0 && (!m_fusedEdgeSelective || (m_fusedEdgeVariant != 4 && m_fusedEdgeVariant != 5) || m_fusedEdgeImpl < 0 || m_fusedEdgeImpl > 7) )
             return vaDrawResultFlags::UnspecifiedError;   // SetFusedEdgeImpl: variants 4 and 5 only
         fused.edgeImpl = m_fusedEdgeImpl;
         // Same-phase check (edge variant 5): frames t, t-1 and t-2 with one camera and a spatial frame t-2 since the reset.
@@ -948,8 +948,19 @@ SMAATechniqueInterface* vaSMAAWrapperDX11::CreateTechnique( const char * _name, 
     string vsVersion = "vs_4_0";
     string psVersion = "ps_4_1";
 
+    // Edge T2x-R edgeImpl 7: SMAA's edge pass that also marks the near-edge mask (a UAV, so ps_5_0); states of the edge pass.
+    if( name.substr( 0, 13 ) == "FusedNearMask" )
+    {
+        tech->VS->CreateShaderAndILFromFile( shaderFileName, vsVersion, "DX10_SMAAEdgeDetectionVS", inputElements, shaderMacros, true );
+        tech->PS->CreateShaderFromFile( L"SMAA/FusedT2xReprojection.hlsl", "ps_5_0", name, shaderMacros, true );
+        tech->DSS = m_DisableDepthReplaceStencil;
+        tech->BS  = m_NoBlending;
+        for( int i = 0; i < 4; i++ ) tech->BlendFactor[i] = 0;
+        tech->SampleMask = 0xFFFFFFFF;
+        tech->StencilRef = 1;
+    }
     // T2x-R Fast: SMAA's neighborhood pass (T2x, blend factor 1) with the resolve; two outputs, no blending.
-    if( name == "FusedT2xReprojectionNeighborhoodPS" )
+    else if( name == "FusedT2xReprojectionNeighborhoodPS" )
     {
         tech->VS->CreateShaderAndILFromFile( shaderFileName, vsVersion, "DX10_SMAANeighborhoodBlendingVS", inputElements, shaderMacros, true );
         // Edge T2x-R selection cost: the gather implementations (FUSED_PS_5_0) and their control compile as ps_5_0.

@@ -146,7 +146,10 @@ class SMAA {
                                                     // (EDGE_SELECT_GATHER), 2 band before the previous edges (EDGE_SELECT_ORDER),
                                                     // 3 both; diagnostics with another output: 4 no previous edges
                                                     // (EDGE_SELECT_PREVIOUS 0), 5 selection without resolve (EDGE_SELECT_ONLY);
-                                                    // 6 as 0 compiled as ps_5_0 (control for 1 and 3, which need ps_5_0).
+                                                    // 6 as 0 compiled as ps_5_0 (control for 1 and 3, which need ps_5_0);
+                                                    // 7 the edge pass marks the near-edge pixels in an R8 mask and the
+                                                    // selection reads one texel of it per frame (EDGE_SELECT_MASK,
+                                                    // experiment/ersp-edge-pass-near-mask).
             // Variants 10 and 11 (experiment/aersp-ov-thin-line-history): variant 5 whose selected pixels outside the
             // same-phase still check mix in the accumulated history (the previous output) with the selected route's
             // 5-tap Catmull-Rom filter and weight 0.8, scaled by Cross5 (variant 10) or fixed (variant 11).
@@ -339,7 +342,8 @@ class SMAA {
 
         void loadAreaTex();
         void loadSearchTex();
-        void edgesDetectionPass(ID3D11DeviceContext * context, ID3D11DepthStencilView *dsv, Input input, const SelectedTemporalTargets *selected=nullptr);
+        void edgesDetectionPass(ID3D11DeviceContext * context, ID3D11DepthStencilView *dsv, Input input, const SelectedTemporalTargets *selected=nullptr,
+                                bool nearMask=false);
         void blendingWeightsCalculationPass(ID3D11DeviceContext * context, ID3D11DepthStencilView *dsv, Mode mode, int subsampleIndex);
         void neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderTargetView *dstRTV, ID3D11DepthStencilView *dsv, const SelectedTemporalTargets *selected=nullptr,
                                       const FusedResolveTargets *fused=nullptr);
@@ -352,6 +356,13 @@ class SMAA {
 
         RenderTarget *edgesRT;
         RenderTarget *previousRawEdgesRT = nullptr;    // selected route: last frame's raw edges (ping-pong with edgesRT)
+        // Edge T2x-R edgeImpl 7: the near-edge masks (R8, ping-pong) the edge pass writes (UAV) and the neighborhood pass reads.
+        ID3D11Texture2D *nearMaskTex[2] = {};
+        ID3D11ShaderResourceView *nearMaskSRV[2] = {};
+        ID3D11UnorderedAccessView *nearMaskUAV[2] = {};
+        int nearMaskCurrent = 0;
+        bool nearMaskWrittenLastFrame = false;      // the previous go() wrote nearMaskTex[1 - nearMaskCurrent]
+        bool nearMaskPreviousValid = false;         // this frame: the previous frame's mask exists (else the selection reads raw edges)
         RenderTarget *blendRT;
 
         ID3D11Texture2D *areaTex;
@@ -391,7 +402,8 @@ class SMAA {
         SMAATechniqueInterface *        fusedEdgeNeighborhoodTechniques[32];        // Edge T2x-R [edgeVariant], only with reprojection; 12 is the still
                                                                                     // frame of variants 10, 11 and 13..16 (variant 5 that also writes accumOutput),
                                                                                     // 17 the first moving frame of 15, 16 and 18..20 (EDGE_ACCUM 3)
-        SMAATechniqueInterface *        fusedEdgeImplTechniques[7][2] = {};         // Edge T2x-R [edgeImpl][variant 4 or 5], edgeImpl 1..6
+        SMAATechniqueInterface *        fusedEdgeImplTechniques[8][2] = {};         // Edge T2x-R [edgeImpl][variant 4 or 5], edgeImpl 1..7
+        SMAATechniqueInterface *        nearMaskEdgeTechniques[4] = {};             // edgeImpl 7: [input], the edge pass that also writes the mask
         SMAATechniqueInterface *        selectedNeighborhoodStillTechniques[2]; // replaced still frames: [stillVariant - 1]
 
         SMAATechniqueInterface * msaaOrderRenderTechnique;

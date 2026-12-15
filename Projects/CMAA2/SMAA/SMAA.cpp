@@ -309,17 +309,28 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
         edgeDefines.push_back(defines.back());
         fusedEdgeNeighborhoodTechniques[variant] = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS", edgeDefines) : nullptr;
         // Selection cost implementations of variants 4 and 5 (FusedResolveTargets::edgeImpl).
-        for (int impl = 1; impl < 7 && (variant == 4 || variant == 5); impl++) {
+        for (int impl = 1; impl < 8 && (variant == 4 || variant == 5); impl++) {
             std::vector<D3D_SHADER_MACRO> implDefines(edgeDefines.begin(), edgeDefines.end() - 1);
             implDefines.push_back({ "EDGE_SELECT_GATHER", (impl == 1 || impl == 3) ? "1" : "0" });
             implDefines.push_back({ "EDGE_SELECT_ORDER", (impl == 2 || impl == 3) ? "1" : "0" });
             implDefines.push_back({ "EDGE_SELECT_PREVIOUS", impl == 4 ? "0" : "1" });
             implDefines.push_back({ "EDGE_SELECT_ONLY", impl == 5 ? "1" : "0" });
+            implDefines.push_back({ "EDGE_SELECT_MASK", impl == 7 ? "1" : "0" });   // experiment/ersp-edge-pass-near-mask
             if (impl == 1 || impl == 3 || impl == 6)
                 implDefines.push_back({ "FUSED_PS_5_0", "1" });   // GatherRed/GatherGreen need ps_5_0 (vaSMAAWrapperDX11::CreateTechnique)
             implDefines.push_back(edgeDefines.back());
             fusedEdgeImplTechniques[impl][variant - 4] = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS", implDefines) : nullptr;
         }
+    }
+    // edgeImpl 7: SMAA's edge pass that also writes the near-edge mask (FusedT2xReprojection.hlsl, FUSED_NEAR_MASK_EDGE).
+    if (reprojection) {
+        std::vector<D3D_SHADER_MACRO> maskDefines(defines.begin(), defines.end() - 1);
+        maskDefines.push_back({ "FUSED_NEAR_MASK_EDGE", "1" });
+        maskDefines.push_back(defines.back());
+        nearMaskEdgeTechniques[SMAA::INPUT_LUMA]     = techniqueManagerInterface->CreateTechnique("FusedNearMaskLumaEdgePS", maskDefines);
+        nearMaskEdgeTechniques[SMAA::INPUT_LUMA_RAW] = techniqueManagerInterface->CreateTechnique("FusedNearMaskLumaRawEdgePS", maskDefines);
+        nearMaskEdgeTechniques[SMAA::INPUT_COLOR]    = techniqueManagerInterface->CreateTechnique("FusedNearMaskColorEdgePS", maskDefines);
+        nearMaskEdgeTechniques[SMAA::INPUT_DEPTH]    = techniqueManagerInterface->CreateTechnique("FusedNearMaskDepthEdgePS", maskDefines);
     }
     selectedNeighborhoodStillTechniques[0] = techniqueManagerInterface->CreateTechnique("SelectedNeighborhoodStillPhasePS", defines);
     selectedNeighborhoodStillTechniques[1] = techniqueManagerInterface->CreateTechnique("SelectedNeighborhoodStillPhaseDepthUncheckedPS", defines);
@@ -335,6 +346,7 @@ SMAA::~SMAA() {
     SAFE_DELETE(triangle);
     SAFE_DELETE(edgesRT);
     SAFE_DELETE(previousRawEdgesRT);
+    for (int i = 0; i < 2; i++) { SAFE_RELEASE(nearMaskUAV[i]); SAFE_RELEASE(nearMaskSRV[i]); SAFE_RELEASE(nearMaskTex[i]); }
     SAFE_DELETE(blendRT);
     SAFE_RELEASE(areaTex);
     SAFE_RELEASE(areaTexSRV);
@@ -404,6 +416,28 @@ void SMAA::go(ID3D11DeviceContext * context,
     context->ClearRenderTargetView(*edgesRT, clearColor);
     context->ClearRenderTargetView(*blendRT, clearColor);
 
+    // Edge T2x-R edgeImpl 7: the edge pass marks this frame's near-edge mask (cleared here); the selection also reads the
+    // previous frame's mask, or the previous raw edges when the previous go() did not write one.
+    const bool nearMask = edgeSelective && fused->edgeImpl == 7;
+    nearMaskPreviousValid = nearMask && nearMaskWrittenLastFrame;
+    nearMaskWrittenLastFrame = nearMask;
+    if(nearMask) {
+        if(!nearMaskTex[0]) {
+            HRESULT hr;
+            D3D11_TEXTURE2D_DESC desc = {};
+            desc.Width = width; desc.Height = height; desc.MipLevels = 1; desc.ArraySize = 1;
+            desc.Format = DXGI_FORMAT_R8_UNORM; desc.SampleDesc.Count = 1; desc.Usage = D3D11_USAGE_DEFAULT;
+            desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+            for(int i = 0; i < 2; i++) {
+                V(device->CreateTexture2D(&desc, nullptr, &nearMaskTex[i]));
+                V(device->CreateShaderResourceView(nearMaskTex[i], nullptr, &nearMaskSRV[i]));
+                V(device->CreateUnorderedAccessView(nearMaskTex[i], nullptr, &nearMaskUAV[i]));
+            }
+        }
+        nearMaskCurrent = 1 - nearMaskCurrent;
+        context->ClearUnorderedAccessViewFloat(nearMaskUAV[nearMaskCurrent], clearColor);
+    }
+
     // Get the subsample index:
     int subsampleIndex = getSubsampleIndex(mode, pass);
 
@@ -445,7 +479,7 @@ void SMAA::go(ID3D11DeviceContext * context,
         ID3D11ShaderResourceView *oldRaw=selected->previousValid ? (ID3D11ShaderResourceView*)*previousRawEdgesRT : nullptr;
         context->PSSetShaderResources(10,1,&oldRaw);
     }
-    edgesDetectionPass(context, dsv, input, selected);
+    edgesDetectionPass(context, dsv, input, selected, nearMask);
     if(selected) {ID3D11ShaderResourceView *none=nullptr;context->PSSetShaderResources(10,1,&none);}
     texturesInterface->SetResource_edgesTex(context, *edgesRT);
     if(stageHook) stageHook("SMAAStageWeights");
@@ -654,16 +688,24 @@ void SMAA::loadSearchTex() {
 }
 
 
-void SMAA::edgesDetectionPass(ID3D11DeviceContext * context, ID3D11DepthStencilView *dsv, Input input, const SelectedTemporalTargets *selected) {
+void SMAA::edgesDetectionPass(ID3D11DeviceContext * context, ID3D11DepthStencilView *dsv, Input input, const SelectedTemporalTargets *selected,
+                              bool nearMask) {
     //HRESULT hr;
 
     //PerfEventScope perfEvent(L"SMAA: Edge Detection Pass");
 
     // Select the technique accordingly:
     //V(edgeDetectionTechniques[int(input)]->GetPassByIndex(0)->Apply(0));
-    (selected ? selectedEdgeTechniques[int(input)] : edgeDetectionTechniques[int(input)])->ApplyStates(context);
+    (nearMask ? nearMaskEdgeTechniques[int(input)] : selected ? selectedEdgeTechniques[int(input)] : edgeDetectionTechniques[int(input)])->ApplyStates(context);
 
-    // Do it!
+    // Do it! (edgeImpl 7: the near-edge mask is the UAV in slot 1)
+    if(nearMask) {
+        context->OMSetRenderTargetsAndUnorderedAccessViews(1, *edgesRT, dsv, 1, 1, &nearMaskUAV[nearMaskCurrent], nullptr);
+        triangle->draw(context);
+        ID3D11UnorderedAccessView *noUAV = nullptr;
+        context->OMSetRenderTargetsAndUnorderedAccessViews(0, nullptr, nullptr, 1, 1, &noUAV, nullptr);
+        return;
+    }
     context->OMSetRenderTargets(1, *edgesRT, dsv);
     triangle->draw(context);
     context->OMSetRenderTargets(0, nullptr, nullptr);
@@ -790,8 +832,10 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
     {
         const int variant = FusedEdgeTechnique( *fused );
         // The selection cost implementations exist for variants 4 and 5 only (variant 5 runs 4 without frame t-2).
-        assert( fused->edgeImpl >= 0 && fused->edgeImpl < 7 && (fused->edgeImpl == 0 || variant == 4 || variant == 5) );
-        fusedTechnique = fused->edgeImpl != 0 ? fusedEdgeImplTechniques[fused->edgeImpl][variant - 4] : fusedEdgeNeighborhoodTechniques[variant];
+        assert( fused->edgeImpl >= 0 && fused->edgeImpl < 8 && (fused->edgeImpl == 0 || variant == 4 || variant == 5) );
+        // edgeImpl 7 without the previous frame's mask selects from the raw edges (edgeImpl 0) for this frame.
+        const int impl = (fused->edgeImpl == 7 && !nearMaskPreviousValid) ? 0 : fused->edgeImpl;
+        fusedTechnique = impl != 0 ? fusedEdgeImplTechniques[impl][variant - 4] : fusedEdgeNeighborhoodTechniques[variant];
     }
     (still ? selectedNeighborhoodStillTechniques[still - 1] : selected ? selectedNeighborhoodTechnique : fused ? fusedTechnique : neighborhoodBlendingTechnique)->ApplyStates( context );
     // Replaced still frame: the previous spatial frame (t4), then the spatial frame t-2 (t13) or the two depths (t14, t15).
@@ -808,8 +852,12 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
         texturesInterface->SetResource_colorTexPrev( context, fused->previous );
         context->PSSetShaderResources( 11, 1, &fusedRoundingSRV );
         // Edge T2x-R: the previous frame's raw edges (t10); this frame's edges are still bound as edgesTex.
-        ID3D11ShaderResourceView *previousEdges = fused->edgeSelective ? (ID3D11ShaderResourceView*)*previousRawEdgesRT : nullptr;
+        // edgeImpl 7 with the previous frame's mask: that mask (t10) and this frame's (t16) instead.
+        const bool maskFrame = fused->edgeSelective && fused->edgeImpl == 7 && nearMaskPreviousValid;
+        ID3D11ShaderResourceView *previousEdges = fused->edgeSelective ? (maskFrame ? nearMaskSRV[1 - nearMaskCurrent] : (ID3D11ShaderResourceView*)*previousRawEdgesRT) : nullptr;
         context->PSSetShaderResources( 10, 1, &previousEdges );
+        ID3D11ShaderResourceView *currentMask = maskFrame ? nearMaskSRV[nearMaskCurrent] : nullptr;
+        context->PSSetShaderResources( 16, 1, &currentMask );
         // Edge T2x-R with the same-phase check: the spatial frame t-2 (t12).
         ID3D11ShaderResourceView *previous2 = fused->edgeSelective ? fused->previous2 : nullptr;
         context->PSSetShaderResources( 12, 1, &previous2 );
@@ -842,6 +890,7 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
         texturesInterface->SetResource_colorTexPrev( context, nullptr );
         context->PSSetShaderResources( 11, 1, &none );
         context->PSSetShaderResources( 10, 1, &none );
+        context->PSSetShaderResources( 16, 1, &none );
         context->PSSetShaderResources( 12, 1, &none );
         context->PSSetShaderResources( 13, 1, &none );
         ID3D11ShaderResourceView *noViews[2] = { nullptr, nullptr };

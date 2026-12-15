@@ -67,6 +67,13 @@ float4 FusedHistoryRoundTrip(float4 c) {
 // test, so pixels that the band selects skip those reads. Both select the same pixels as 0. Diagnostics (the output
 // differs): EDGE_SELECT_PREVIOUS 0 drops the previous-edge test, EDGE_SELECT_ONLY 1 selects but never resolves and
 // writes the selection to the screen output as a white/black mask (the history stays the spatial frame).
+// EDGE_SELECT_MASK 1 (experiment/ersp-edge-pass-near-mask): the edge pass already marks the near-edge pixels in an R8
+// mask (FusedNearMask*EdgePS below: every pixel with an edge marks itself, its left neighbour for a left edge and its
+// upper neighbour for a top edge, which is the set FusedNearEdge finds), so the selection reads one texel of this
+// frame's mask (t16) and one of the previous frame's (t10) instead of three raw edges each. Selects the same pixels.
+#ifndef EDGE_SELECT_MASK
+#define EDGE_SELECT_MASK 0
+#endif
 #ifndef EDGE_SELECT_GATHER
 #define EDGE_SELECT_GATHER 0
 #endif
@@ -248,6 +255,9 @@ bool FusedChangedSincePhase(int2 p, float2 texcoord, float3 colour) {
 }
 #endif
 Texture2D fusedPreviousEdges : register(t10);
+#if FUSED_EDGE_SELECTIVE && EDGE_SELECT_MASK
+Texture2D fusedNearMask : register(t16);
+#endif
 // EDGE_ACCUM (edge variants 10 and 11, experiment/aersp-ov-thin-line-history): the selected pixels of frames whose camera
 // moved take the accumulated history of the selected route instead of the previous spatial frame. The history is the
 // previous frame's output (t14, written by every frame of these variants as SV_TARGET2), read at the camera-reprojected
@@ -420,7 +430,11 @@ void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 te
     spatial = DX10_SMAANeighborhoodBlendingPS(position, texcoord, offset);
     float2 velocity = -SMAA_DECODE_VELOCITY(SMAASamplePoint(velocityTex, texcoord).rg);
 #if FUSED_EDGE_SELECTIVE
+#if EDGE_SELECT_MASK
+    bool selected = fusedNearMask.Load(int3(int2(position.xy), 0)).r > 0.0;
+#else
     bool selected = FusedNearEdge(edgesTex, int2(position.xy));
+#endif
 #if EDGE_SELECT_DETAIL && EDGE_SELECT_ORDER
     float4 previous = SMAASamplePoint(colorTexPrev, texcoord + velocity);
     [branch] if (!selected) selected = FusedJitterDetail(int2(position.xy), spatial.rgb, previous.rgb);
@@ -428,7 +442,11 @@ void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 te
 #if EDGE_SELECT_PREVIOUS
     const float2 previousUV = texcoord + velocity;
     if (!selected && all(previousUV >= 0.0) && all(previousUV < 1.0))
+#if EDGE_SELECT_MASK
+        selected = fusedPreviousEdges.Load(int3(int2(floor(previousUV * SMAA_RT_METRICS.zw)), 0)).r > 0.0;
+#else
         selected = FusedNearEdge(fusedPreviousEdges, int2(floor(previousUV * SMAA_RT_METRICS.zw)));
+#endif
 #endif
 #if EDGE_SELECT_DETAIL && !EDGE_SELECT_ORDER
     float4 previous = SMAASamplePoint(colorTexPrev, texcoord + velocity);
@@ -577,4 +595,30 @@ void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 te
     accum.a = 0.0;   // still frames and the motion-start frame start no chain (variants 23..25 read this alpha)
 #endif
 }
+#endif
+
+#if FUSED_NEAR_MASK_EDGE
+// Edge pass of EDGE_SELECT_MASK: SMAA's edge detection unchanged (same output, same discard, so the same stencil), and
+// each pixel with an edge marks the near-edge mask (u1, cleared every frame): itself, its left neighbour if it has a left
+// edge (R) and its upper neighbour if it has a top edge (G). A discarded pixel returns no edge and writes nothing.
+// Writes past the left or top border are dropped (out-of-range UAV writes do nothing).
+RWTexture2D<float> fusedNearMaskOut : register(u1);
+void FusedNearMaskMark(int2 p, float2 edge) {
+    [branch] if (any(edge > 0.0)) {
+        fusedNearMaskOut[p] = 1.0;
+        if (edge.r > 0.0) fusedNearMaskOut[p - int2(1, 0)] = 1.0;
+        if (edge.g > 0.0) fusedNearMaskOut[p - int2(0, 1)] = 1.0;
+    }
+}
+#define FUSED_NEAR_MASK_EDGE_PS(kind)                                                                   \
+SMAA_EDGE_OUTPUT FusedNearMask##kind##EdgePS(float4 position : SV_POSITION, float2 texcoord : TEXCOORD0, \
+                                             float4 offset[3] : TEXCOORD1) : SV_TARGET {               \
+    SMAA_EDGE_OUTPUT edge = DX10_SMAA##kind##EdgeDetectionPS(position, texcoord, offset);              \
+    FusedNearMaskMark(int2(position.xy), edge.rg);                                                      \
+    return edge;                                                                                        \
+}
+FUSED_NEAR_MASK_EDGE_PS(Luma)
+FUSED_NEAR_MASK_EDGE_PS(LumaRaw)
+FUSED_NEAR_MASK_EDGE_PS(Color)
+FUSED_NEAR_MASK_EDGE_PS(Depth)
 #endif
