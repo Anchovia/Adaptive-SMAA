@@ -2,6 +2,8 @@
 
 > 최신 결과 기준 문서는 `Deliverables/SMAA-Paper-Reference-Summary-ko.md`(작업 폴더 `C:/Users/USER/Desktop/research`, Git에 넣지 않음)다. Adaptive SMAA와 temporal 구성의 품질, 시간, 결정 상태는 그 문서를 따른다. 이 문서의 수치나 서술과 다르면 그 문서가 우선이다.
 
+> **정정(2026-12-15):** 이 문서의 ④ 대비 AA 시간과 품질 비교는 Adaptive SMAA 모드(A-)를 원본 SMAA의 ④(O-T2X-R)와 비교한 값이라, 시간에는 Adaptive SMAA가 줄인 공간 처리 시간이 섞여 있다. temporal 처리 자체의 속도는 같은 공간 SMAA끼리 비교해야 한다. 'AVLG32의 ④ 대비 여유 8.1 / 2.3 / 5.0 µs'는 Adaptive 절감이 섞인 값이다. 원본 SMAA로는 O-ERSP-OV-AVLG32가 이동 프레임에서 ④보다 0.9 / 9.6 / 3.8 µs 길어 여유가 없고 탈락이다. 카운트 읽기와 사슬 누적의 비용 분해는 A- 모드끼리의 차이라 그대로다. 같은 공간 SMAA로 잰 결과는 `validation/aersp-ov-avlg32`의 `Docs/AERSP-OV-AVLG32-Validation/readme-ko.md`를 따른다.
+
 ## 목적
 
 `experiment/aersp-ov-history-thin-chain`(문서 `Docs/AERSP-OV-History-Thin-Chain/readme-ko.md`)의 사슬 변형은 모두 Minecraft 이동 프레임에서 AVLG32보다 11 µs 이상 길어 ④보다 느렸다. AVLG32는 그 구간에서 ④보다 약 2 µs 짧을 뿐이다. 사슬의 비용이 어디서 나오는지 나눠, 사슬 방식으로 ④ 예산 안에서 얇은 선을 이을 수 있는지 판단했다.
