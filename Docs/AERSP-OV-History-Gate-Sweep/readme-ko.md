@@ -2,6 +2,8 @@
 
 > 최신 결과 기준 문서는 `Deliverables/SMAA-Paper-Reference-Summary-ko.md`(작업 폴더 `C:/Users/USER/Desktop/research`, Git에 넣지 않음)다. Adaptive SMAA와 temporal 구성의 품질, 시간, 결정 상태는 그 문서를 따른다. 이 문서의 수치나 서술과 다르면 그 문서가 우선이다.
 
+> **정정(2026-12-15):** 이 문서의 ④ 대비 AA 시간과 품질 비교는 Adaptive SMAA 모드(A-)를 원본 SMAA의 ④(O-T2X-R)와 비교한 값이라, 시간에는 Adaptive SMAA가 줄인 공간 처리 시간이 섞여 있다. temporal 처리 자체의 속도는 같은 공간 SMAA끼리 비교해야 한다. '모든 구간에서 ④보다 짧은 후보는 여전히 AVLG32'는 틀렸다. 원본 SMAA로 잰 O-ERSP-OV-AVLG32는 이동 프레임 AA 시간이 ④보다 Bistro 0.53%, Minecraft 3.78%, 카메라+스쿠터 2.27% 길어 탈락이다. AVLG64는 원본 SMAA로 재지 않았고, RJ32의 품질 탈락은 그대로다. 같은 공간 SMAA로 잰 결과는 `validation/aersp-ov-avlg32`의 `Docs/AERSP-OV-AVLG32-Validation/readme-ko.md`를 따른다.
+
 ## 목적
 
 `experiment/aersp-ov-history-linear`(문서 `Docs/AERSP-OV-History-Linear/readme-ko.md`)의 A-ERSP-OV-AVLG32는 위상 차이가 32/255보다 큰 선택 화소만 누적 history를 섞어, ④보다 모든 구간에서 짧으면서 이동 중 품질이 ④와 A-ERSP-OV보다 좋았다. 이 브랜치에서 두 가지를 확인했다.
