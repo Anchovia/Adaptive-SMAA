@@ -24,8 +24,8 @@
 - 이미 시험했는지: 아니오(누적 history 계열 AC/AVR/AVLG/T4~TF는 같은 문제를 history 누적으로 풀었고 6절에서 탈락)
 - 이전 조사: 있음(서지만)
 
-### T5-03 Salvi, 슬라이드 "temporal supersampling", NVIDIA GDC 2016
-- 서지: Marco Salvi / (파일명 msalvi_temporal_supersampling.pdf, 제목 슬라이드는 이미지라 추출 텍스트에 제목 없음. 발표 제목을 확인하지 못했으므로 파일명으로 인용) / GDC 2016 NVIDIA GameWorks / https://developer.download.nvidia.com/gameworks/events/GDC2016/msalvi_temporal_supersampling.pdf
+### T5-03 Salvi, "An Excursion in Temporal Supersampling", GDC 2016 (NVIDIA)
+- 서지: Marco Salvi / An Excursion in Temporal Supersampling / Game Developers Conference 2016, NVIDIA GameWorks 게시본(파일명 msalvi_temporal_supersampling.pdf). 제목 슬라이드는 이미지라 이 PDF의 추출 텍스트에는 제목이 없고, 제목과 연도는 Filmic SMAA 슬라이드의 참고문헌([Salvi2016])과 Currius 외 2022의 참고문헌 항목(Marco Salvi. 2016. An Excursion In Temporal Supersampling. GDC)으로 확인함 / https://developer.download.nvidia.com/gameworks/events/GDC2016/msalvi_temporal_supersampling.pdf
 - 종류: 발표
 - 확인 범위: 슬라이드 전체(발표자 노트 텍스트 포함, 도식은 못 봄)
 - 핵심: variance clipping을 제안한다. 현재 3x3 색의 평균·표준편차로 AABB를 만들고(gamma=1) history를 그 안으로 clip한다. 얇은 선 관련 핵심 서술: 지터 때문에 "극히 얇은" 기하나 조명 형상이 샘플 사이로 빠지면 현재 색 분포에서 그 기여가 사라지고 분산이 줄어, 모든 과거 색이 현재 색으로 clip되어 EMA가 리셋된다. 이것이 반복되면 정지 화면에서도 깜빡인다. 해법으로 이 flicker는 공간 aliasing 과잉의 결과이므로 샘플을 늘리거나 선필터링 AA를 쓰라고 한다.
@@ -75,7 +75,7 @@
 - 이전 조사: 없음
 
 ### T5-08 Drobot, "Hybrid Reconstruction Antialiasing" (HRAA), SIGGRAPH 2014 Advances in Real-Time Rendering (슬라이드 노트판)
-- 서지: Michal Drobot (Infinity Ward / Activision) / Hybrid Reconstruction Antialiasing / SIGGRAPH 2014 Advances in Real-Time Rendering in Games course, 노트 포함 PDF(HRAA_notes_final.pdf) / https://www.advances.realtimerendering.com/s2014/drobot/HRAA_notes_final.pdf. 제목과 발표자는 PDF 추출 텍스트에 없고, 같은 과정 Filmic SMAA 슬라이드의 참고문헌 항목 "[Drobot2014] Hybrid Reconstruction Antialiasing"으로 확인함. 저자 소속은 확인하지 못해 적지 않음.
+- 서지: Drobot(이름 전체와 소속은 이 PDF와 참고문헌 표기에서 확인하지 못함) / Hybrid Reconstruction Antialiasing / SIGGRAPH 2014 Advances in Real-Time Rendering in Games course, 노트 포함 PDF(HRAA_notes_final.pdf) / https://www.advances.realtimerendering.com/s2014/drobot/HRAA_notes_final.pdf. 제목은 PDF 추출 텍스트에 없고 같은 과정 Filmic SMAA 슬라이드의 참고문헌 항목([Drobot2014] Hybrid Reconstruction Antialiasing)으로 확인함.
 - 종류: 발표
 - 확인 범위: 슬라이드 노트 텍스트 전체(PDF 추출). 슬라이드 그림과 수식 도식은 못 봄.
 - 핵심: 형태학적 방법(SMAA, FXAA)은 래스터화된 화소 변화에만 반응하므로 움직이는 긴 edge가 "wobble"하고, 중간 위치는 AA에 반영되지 않는다고 설명한다. 그에 비해 coverage 기반(CRAA: 1샘플 shading + 하드웨어 coverage 마스크) 복원은 샘플 0을 화소 중앙에 두면 sub-pixel 세부 복원에 유리하다고 노트에 적었고, 이웃 화소가 같은 삼각형을 래스터화했다면 그 색을 가져와 CLUT로 sub-pixel 세부를 올바르게 섞는다. 시간 쪽은 SMAA T2x를 확장해 두 프레임만 supersampling에 쓰고 motion flow(velocity)와 color flow(N−2와 SAD 비교) 제약으로 정지 중 지터 없음을 보장한다. 지수 history는 단일 샘플을 뺄 수 없어 유한 길이 패턴이 수렴하지 못하고 고대비 세부가 "fizzing"(페이드 인/아웃)한다고 지적하고, 이를 피하려고 지수 history를 resolve 뒤에 둔다.
@@ -185,7 +185,7 @@
 - 이전 조사: 없음
 
 ### T5-19 Tafuri, "Strand-based Hair Rendering in Frostbite", SIGGRAPH 2019 Advances in Real-Time Rendering
-- 서지: Sebastian Tafuri (EA DICE/Frostbite) / Strand-based Hair Rendering in Frostbite / SIGGRAPH 2019 Advances in Real-Time Rendering in Games course / https://www.advances.realtimerendering.com/s2019/hair_presentation_final.pdf. 소속은 발표 텍스트에서 "Frostbite"만 확인함.
+- 서지: Sebastian Tafuri (Frostbite) / Strand-based Hair Rendering in Frostbite / SIGGRAPH 2019 Advances in Real-Time Rendering in Games course / https://www.advances.realtimerendering.com/s2019/hair_presentation_final.pdf. 소속은 발표 텍스트에서 "Frostbite"만 확인함.
 - 종류: 발표
 - 확인 범위: 렌더링 절(스트랜드 폭, MSAA, visibility buffer, 중복 제거, 성능)과 노트. 산란, 시뮬레이션 절은 읽지 않음.
 - 핵심: strand 폭이 화소보다 얇으면 끊기거나 사라지므로 tessellation 시 화소 크기에 맞춰 폭을 늘려야 하지만, 그러면 굵은 스파게티처럼 보이고 overdraw가 커진다고 명시한다. MSAA만 켜면 얇은 모양은 유지되나 overdraw가 늘어난다. 해법은 visibility buffer + MSAA 래스터 후 screen-space shading, 화소 안에서 비슷한 샘플은 한 번만 shading하는 sample dedup(약 2배 속도)이다. TAA 언급은 없다.
@@ -223,3 +223,69 @@
 - 우리 파이프라인과의 관계: 지오메트리 패스에서 coverage를 만드는 방식이라 후처리 SMAA를 쓰는 우리 파이프라인에는 적용 불가이고 비용도 수 ms로 우리 µs 예산과 거리가 크다. 구조적 시사점(coverage를 색과 분리해 저장)만 참고.
 - 이미 시험했는지: 아니오
 - 이전 조사: 없음
+
+## 이 주제의 후보 아이디어
+
+문헌 전체에서 읽히는 구조는 세 가지다. (1) 1화소 이하 선이 사라지는 원인은 입력 샘플링이라, 1x 공간 필터(MLAA, SMAA 1x)는 구조상 복원하지 못한다(T5-05, T5-10, T5-09). (2) 실제로 선을 살리는 방식은 정보를 더하거나(ray, 서브샘플 G-buffer, conservative 층, conservative velocity: T5-04, T5-09, T5-15, T5-18) 상태를 다음 프레임으로 넘긴다(FSR2 lock, TSR coverage 평균과 선 누적: T5-11, T5-12, T5-20). (3) 상태를 넘기는 방식은 모두 검출을 현재 프레임 3x3의 휘도·깊이에서 하고(history 읽기 없음), 비용은 상태 텍스처를 읽고 쓰는 쪽에서 난다. 우리 조건에서 이동 구간 여유는 A-ERSP-OV 기준 ④보다 약 0.1~3.2 µs뿐이라(인계 문서 3절) 상태 텍스처를 새로 읽는 순간 여유를 넘는다(count read 6.5 µs, 인계 문서 6절). 따라서 아래 후보는 "기존 채널에 얹기"와 "먼저 원인을 재기" 두 가지에 집중한다. µs는 모두 우리 측정(화면 전체 texel 읽기 약 2.5 µs, 빈 compute 패스 약 51 µs, edge 패스 UAV 쓰기 +23~29 µs, camera velocity 패스 약 25 µs)에서 낸 추정이다.
+
+1. **원인 분류를 먼저 한다(비용 0, 오프라인).**
+   - 바뀌는 비용 요소: 없음. 기존 캡처 프레임(Minecraft 돌 이음매, Bistro 의자 다리)에서 1화소 선 화소를 (a) 현재 프레임 입력에 그 화소의 선이 없음, (b) 있으나 velocity 가중이나 같은 위상 검사로 history가 거부됨, (c) 있고 섞였으나 위상 때문에 점선처럼 보임으로 나눠 센다.
+   - 방향과 근거: Salvi는 선이 현재 분포에서 빠져 history가 리셋되는 것을(T5-03), STAR은 얇은 선이 가끔 놓치는 샘플링 문제를(T5-06) 원인으로 든다. 우리 resolve는 clamp가 없으므로 (b)와 (a)의 비율이 해법 선택을 가른다. (a)가 대부분이면 history 상태 없이는 못 고친다(아래 2번 이하가 의미 있음). (b)가 크면 선 화소에 한해 거부 기준을 푸는 것만으로 충분할 수 있다(3번).
+   - ④ 품질 위험: 없음(측정만).
+   - 시험 방법: 기존 캡처 PNG와 velocity, 같은 위상 검사 결과를 오프라인으로 대조. 새 측정 불필요.
+   - 근거: T5-03, T5-06, T5-02.
+
+2. **ridge 검출을 edge/weight 패스에서 하고 결과를 이미 읽는 채널에 얹는다.**
+   - 바뀌는 비용 요소: neighborhood(또는 FR의 fused resolve) 패스의 history 가중. 이동·정지 둘 다 해당하나 판정 비용은 이동 구간이 중요하다.
+   - 방향과 근거: FSR2는 3x3에서 중앙이 이웃의 극값(ridge)이고 중앙을 포함하는 2x2 블록 중 전부 유사한 것이 없을 때 lock을 건다(T5-11, T5-20). TSR도 깊이와 휘도 대비 선을 별도 문턱으로 검출한다(T5-12). SMAA edge 패스는 이미 좌·상 edge와 휘도 차를 계산하고, weight 패스는 edge 텍스처를 읽는다. 1화소 선은 평행한 edge 쌍으로 나타나므로 weight 패스에서 거의 공짜로 판별될 가능성이 있다(추정). 결과는 새 텍스처가 아니라 neighborhood 패스가 이미 읽는 텍스처(blend weight나 edge 텍스처의 남는 비트, 또는 Adaptive 단계 표시가 이미 있는 채널)에 얹는다. 그러면 읽기 비용이 추가되지 않는다. 소비 쪽은 선 화소에서만 history 거부(velocity 가중, 같은 위상 검사)를 느슨하게 하는 것이다.
+   - 예상 시간: 채널이 이미 있으면 ALU 몇 개와 비트 정리라 이동 +0~3 µs(추정). 새 렌더 타깃이나 UAV를 쓰면 edge 패스 UAV 시험(+23~29 µs)이 선례이므로 탈락 가능성이 높다. 기존 채널 여유 확인이 선결 과제다.
+   - ④ 품질 위험: lock이 틀리면 ghosting(FSR2가 인정, T5-20), 질감 세부를 ridge로 오검출(TSR의 한계 목록, T5-12). 선택 경로 때 겪은 1X 모양 번쩍임과 달리 jitter는 유지되므로 위험은 선 화소에 한정된다.
+   - 시험 방법: 먼저 오프라인으로 검출 규칙만 적용해 플래그 화소를 PNG에 칠해 선과 질감을 구분하는지 본다. 그다음 소비 쪽만 구현해 PNG 비교. 시간은 허락을 받고 잰다.
+   - 근거: T5-11, T5-20, T5-12, T5-07.
+   - 6절과 관계: 6절의 얇은 선 누적 사슬(T4~TF)은 count를 별도 텍스처에 쌓아 읽었다. 이 후보는 count 없이 1비트 플래그만 쓰므로 다르지만, 플래그를 소비하는 쪽이 history 읽기를 늘리면 같은 결과가 된다.
+
+3. **플래그 1비트를 history alpha에 지속시켜 lock 수명(= 지터 길이 2프레임)을 만든다.**
+   - 바뀌는 비용 요소: 이동 구간 resolve. 상태는 history와 함께 읽히므로 별도 읽기가 없다.
+   - 방향과 근거: FSR2 lock은 지터 열 길이만큼 유지되다 소멸한다(T5-11). 2-phase T2x에서는 수명이 2프레임이다. 이 길이면 count 누적(T4~TF)이 필요 없다. Filmic SMAA의 공간 대비 추적도 같은 자리를 쓴다(T5-07, 슬라이드는 저장 위치를 밝히지 않아 추정).
+   - 선결 조건: history alpha가 비어 있어야 한다. SMAA T2x는 alpha에 velocity를 쓰고 FR, ERSP는 비중에 쓴다(인계 문서 4절). 비어 있지 않으면 이 후보는 막힌다.
+   - ④ 품질 위험: 선이 지나간 자리에 남는 lock 잔상. 우리 규칙의 같은 위상 검사와 velocity 불일치로 lock을 죽일 수 있다(FSR2의 해제 조건과 같은 구조, T5-20).
+   - 시험 방법: 2번이 효과를 보인 뒤에만. 이동 구간 시간은 ④ 및 같은 공간 SMAA 기준 A-ERSP-OV와 비교.
+   - 근거: T5-11, T5-20, T5-07.
+
+4. **ridge 화소를 ERSP 선택 집합에 포함시킨다(점검).**
+   - 바뀌는 비용 요소: ERSP 경계 선택. TSCMAA는 CMAA edge 후보의 50%만 TAA 후보로 쓴다(T5-16). 우리 ERSP가 선택하는 화소 집합에 1화소 선 화소가 모두 들어가는지 확인한다. 들어 있지 않다면 선 화소가 temporal 밖에 남아 1X처럼 보일 수 있다.
+   - 예상 시간: 점검 자체는 0. 보강이 필요하면 선택 판정에 edge 쌍 조건 하나를 더하는 정도라 ALU 수준(추정).
+   - ④ 품질 위험: 선택 화소가 늘면 ERSP의 resolve 비용이 늘어난다(화소당 ④의 약 4.3배라는 선택 경로 사례, 인계 문서 3절).
+   - 시험 방법: ERSP 선택 마스크를 기존 브랜치로 PNG에 출력해 선 화소 포함 여부 확인(오프라인).
+   - 근거: T5-16, T5-04.
+
+5. **weight 패스에서 ridge 화소의 공간 blend를 약화한다.**
+   - 바뀌는 비용 요소: 공간 패스(weight). 읽기 추가 없음.
+   - 방향과 근거: CMAA2는 edge가 이웃에 많을수록 blend 계수를 줄이고 단독 직선 edge는 건드리지 않는다(T5-17). Filmic SMAA는 질감 세부를 morphological 패턴으로 오인하는 것을 막는 silhouette line 검출과 local contrast suppression을 둔다(T5-07). SMAA 논문도 1x에서는 얇은 선 연결이 복원되지 않는다고 한다(T5-05). 이 방법은 선을 복원하지 못하고 선이 흐려지는 정도만 줄인다.
+   - ④ 품질 위험: 1화소 단차의 계단이 더 보일 수 있다. Adaptive 1% 단계와 공존해야 한다.
+   - 시험 방법: 1X에서 먼저 PNG 확인. 1X가 개선되지 않으면 ④에서도 효과가 없다.
+   - 근거: T5-17, T5-07, T5-05.
+
+6. **깊이 3x3 nearest-depth로 선 근처 velocity를 확장한다.**
+   - 바뀌는 비용 요소: camera velocity 패스(이동 구간만, 정지 구간은 velocity 패스를 생략하므로 영향 없음).
+   - 방향과 근거: Karis는 가장 앞 velocity로 dilate(T5-02), Salvi는 3x3의 가장 긴 velocity를 쓴다(T5-03). DLSS 문서는 놓친 선이 배경 velocity와 짝지어져 구멍이 유지되는 구조를 서술하고 conservative raster velocity를 권한다(T5-15). 우리 velocity는 깊이에서 계산하므로 선이 샘플링되지 않은 화소의 깊이는 배경이라 같은 일이 일어난다.
+   - 예상 시간: 깊이 읽기가 최대 8탭 늘어난다. 읽기 하나가 약 2.5 µs이므로 Gather를 써도 이동 +5~10 µs 안팎(추정)으로 A-ERSP-OV의 여유(0.1~3.2 µs)를 넘을 가능성이 높다. 시간 기준으로는 탈락 가능성이 크다.
+   - ④ 품질 위험: 전경 물체 가장자리 AA 변화.
+   - 시험 방법: 1번에서 (b)가 지배적일 때만 오프라인 품질 확인.
+   - 근거: T5-02, T5-03, T5-15.
+
+시도하지 않을 것: (i) FSR2식 lock에 별도 수명 텍스처를 쓰는 방식, TSR식 coverage 이동평균 텍스처(history 읽기가 늘어 6절 얇은 선 누적 사슬과 같음), (ii) 서브샘플 G-buffer, ray, conservative 층 기반 방식(T5-04, T5-09, T5-18: 렌더러 수정과 ms 단위 비용, 후처리 SMAA 파이프라인 밖), (iii) 재질 단계 처리(hashed alpha, T5-21: 우리 선은 alpha test 형상이 아닐 가능성이 큼).
+
+## 확인 못 한 출처
+
+- Pedersen, "Temporal Reprojection Anti-Aliasing in INSIDE", GDC 2016: GDC Vault 세션 페이지는 열었으나(제목, 발표자, 초록만 확인) 슬라이드 PDF는 접근 거부(Access Denied)와 로그인 제한으로 못 읽음. 대신 같은 구현을 공개한 Playdead 저장소 셰이더를 T5-14로 읽었으나 발표 내용과의 대응은 확인 못 함.
+- Lottes, TSSAA 블로그(2011): Filmic SMAA 슬라이드 참고문헌에 "blog post, no longer available"이라고 적혀 있고, 검색에서 원문을 찾지 못함.
+- Persson, GPAA/GBAA(Humus 사이트, GPU Pro 2 "Geometric Antialiasing Methods"): humus.name은 호스팅 보안 확인 페이지만 반환되어 본문을 못 읽었고, 책 장은 서지만 검색에서 확인함. 해석적 기하 AA 계열은 T5-22(DCAA), T5-09(SRAA), T5-08(HRAA 노트의 분석적 방법 서술)로 대체.
+- Guo, Chen, Dong, Tong, "Classifier Guided Temporal Supersampling for Real-time Rendering", Pacific Graphics 2022 (CGF 41(7), pp. 237–246): diglib.eg.org 연결 시간 초과로 본문을 못 열었다. 검색 결과 요약에서 "기존 temporal 방법은 얇은 형상을 휴리스틱으로 처리한다"는 내용이 있다고 보였으나 본문 확인 못 함.
+- Xiao 외, "Neural Supersampling for Real-time Rendering", SIGGRAPH 2020 / ExtraSS(SIGGRAPH Asia 2023): 본문을 열지 않았다. 검색 결과에서 얇은 구조에 관한 서술을 찾지 못함.
+- Epic TSR 발표(Abadie, SIGGRAPH 2022 Advances)와 TSR 셰이더 소스: 슬라이드를 찾지 못했고 소스는 열지 않음. 대신 Epic 문서 T5-12 사용.
+- Unigine TAA 문서("Fix Flicker" 옵션이 얇은 밧줄, 전선에 권장됨): 검색 결과 요약만 보고 열지 않음.
+- Amulet(arXiv 2608.10423, 얇은 구조 frame extrapolation): 검색 결과 요약만 보고 열지 않음. frame extrapolation이라 이 주제와 거리도 있음.
+- Intel XeSS, Epic hair 관련 TAA 문서: 조사하지 않음.
+- 얇은 선 깜빡임과 끊김에 대한 지각 연구: 검색에서 얇은 선 렌더링에 특화된 연구를 찾지 못했다. 나온 결과는 디스플레이 깜빡임(CFF)과 시공간 대비 민감도 일반 모델뿐이라 출처로 세지 않았다.
+- Wu 외 T5-01의 원문 PDF: 10 MB 제한으로 못 읽고 HTML 판 요약으로 대체함. 수식, 그림은 못 봄.
