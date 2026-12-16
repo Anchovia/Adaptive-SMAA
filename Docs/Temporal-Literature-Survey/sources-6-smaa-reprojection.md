@@ -171,3 +171,64 @@
 - 우리 파이프라인과의 관계: T6-07과 같은 내용의 요약판. 별도의 새 정보는 적다. 이동/정지 모두 해당하는 일반 지식.
 - 이미 시험했는지: 아니오
 - 이전 조사: 없음
+
+### T6-18 Sousa, "Anti-Aliasing Methods in CryENGINE 3", SIGGRAPH 2011 course "Filtering Approaches for Real-Time Anti-Aliasing"
+- 서지: Tiago Sousa (Crytek) / Anti-Aliasing Methods in CryENGINE 3 / SIGGRAPH 2011 Courses (Filtering Approaches for Real-Time Anti-Aliasing) / https://iryoku.com/aacourse/downloads/13-Anti-Aliasing-Methods-in-CryENGINE-3.pdf (저자·학회는 파일명과 Jimenez 2016 슬라이드의 참고문헌 표기로 확인, 슬라이드 표지 텍스트는 추출되지 않음)
+- 종류: 발표
+- 확인 범위: 일부(슬라이드 39장 중 텍스트로 추출된 부분만. 그림 위주의 슬라이드는 읽지 못함)
+- 핵심: 읽은 텍스트는 temporal AA 설계 선택지 목록이다. "||V||>0이면 누적을 끄는" 방식은 플레이어가 멈추는 경우가 드물고 카메라 이동 중에도 AA가 필요하므로 부적합하다고 평가한다. 색 가중은 sub-pixel/고주파 세부에서 깜빡임을 만든다고 쓴다. Crysis 2에 쓴 방식은 reprojection 범위 clamp이며, 화소 가중을 velocity 길이와 최대 길이의 비로 정하고(blend weight = saturate(1 − 길이/최대길이)), coarse depth를 subsample 버퍼 alpha에 저장해 속도가 문턱을 넘고 현재 depth가 이전보다 크면 마스크한다. alpha 8비트로는 넓은 범위를 못 덮어 가까운 곳으로 제한된다고 쓴다. SMAA 논문 식 6의 velocity 가중과 같은 계열의 출발점.
+- 비용 정보: 원문(읽은 부분)에 시간 수치 없음. G-buffer 메모리 규모 정도만 언급(PC 720p 49 MB 등).
+- 우리 파이프라인과의 관계: "velocity가 0이 아니면 누적을 끄는" 접근이 이동 중 AA를 잃는다는 1차 서술이다. 우리 선택 경로(A-SEL)가 이동 중 jitter 없이 1X 모양이 되는 것과 같은 선택이며, 이동 구간에서 마우스를 조금씩 움직이면 번쩍인다는 사용자 확인(인계 4절 품질표)과 연결된다. 이 방식으로 resolve를 건너뛰는 것은 이동 AA 품질 손실을 대가로 한다.
+- 이미 시험했는지: 선택 경로 이동 중 jitter 끄기와 같은 계열(22번, SEL). O-ERSC(카메라 velocity 이동 잔상 검사)는 인계 6절.
+- 이전 조사: 없음
+
+## 이 주제의 후보 아이디어
+
+아래 µs 추정은 우리 측정(화면 전체 texel 읽기 약 2.5 µs, 빈 compute 패스 약 51 µs, edge 패스 UAV 쓰기 +23~29 µs, camera velocity 패스 약 25 µs)에서 곱셈과 뺄셈으로만 얻은 값이며 모두 추정이다. 문헌에는 우리와 같은 구조(SMAA T2x, 화면 전체 resolve)의 건너뛰기 수치가 없다.
+
+1. **워프 정렬 타일 단위 판정(저해상도 pixel shader 마스크 후 분기)**
+   - 바뀌는 비용 요소: neighborhood(또는 FR) 패스의 history 읽기와 경계 선택 비용. 이동/정지 모두, 효과는 정지 구간에서 가장 클 가능성(ERSP 38.8 µs 대 FR 15.4 µs의 격차 23.4 µs가 선택 비용).
+   - 예상 방향과 근거: Nehab 2007(T6-04), Scherzer 외 강의(T6-07), STAR 2011(T6-17)은 GPU가 2×2 quad 단위로 lock-step 실행하므로 화소별 판정은 블록 안에 miss가 하나만 있어도 블록 전체가 비용을 낸다고 설명하고, 갱신 영역을 2×2~4×4 이상 블록으로 맞춰 효율을 얻었다. 우리 ERSP는 경계 화소와 이웃, band 화소가 흩어진 선택이라 한 warp 안에 선택/비선택이 섞여 history 읽기를 아낀 몫이 실제로는 실현되지 않을 수 있다(가설, 우리 측정으로 아직 확인되지 않음). 판정을 타일(예: 8×4 warp 크기 이상)로 올리고 타일 단위로 분기하면 같은 선택이 더 싸질 수 있다. 판정용 마스크는 compute가 아니라 저해상도(1/8) pixel shader 패스로 만들 근거가 SGSR2의 compute 대비 fragment shader 약 1/2 시간(T6-16)이다. 추정: 저해상도 pixel shader 패스 비용은 측정 전 모름(빈 compute 51 µs보다는 훨씬 작을 것으로 예상하나 근거 없음).
+   - ④ 품질 위험: 타일 안의 건너뛸 화소도 같이 resolve하면 ④와 같고(안전한 쪽), 타일 안의 필요한 화소를 건너뛰면 jitter 흔들림이 생긴다(위험). 타일 확장은 안전 쪽 확장만 쓴다.
+   - 시험 방법: ERSP의 선택 조건은 그대로 두고, 선택 마스크를 2×2, 4×4, 8×4로 팽창한 변형을 같은 하니스에서 각각 구현해 neighborhood 패스 시간과 PSNR만 비교(마스크 생성은 별도 패스이므로 그 패스 비용을 따로 잰다). 인계 6절 "edge 패스에서 경계 근처 마스크 작성(N)", "화면 전체 마스크 compute(Direct)"와 마스크를 어디서 만드는지가 다르다(pixel shader 저해상도 패스는 시도 전).
+   - 근거: T6-04, T6-07, T6-09, T6-16, T6-17
+
+2. **depth로 camera velocity 재구성하기: jitter 제거 점검 후 재시도**
+   - 바뀌는 비용 요소: camera velocity 패스(약 25 µs). 이동 구간만(정지 구간은 이미 생략).
+   - 예상 방향과 근거: UE4는 움직이는 물체만 velocity를 저장하고 나머지는 TAA 패스에서 depth와 이전/현재 view-projection 행렬로 즉석에서 재구성한다(T6-08). Karis는 재투영 때 jitter를 제거해야 한다고 명시한다(T6-12). 우리 552da4a는 이동 프레임에서 ④와 최대 78단계 달랐다는 이유로 멈췄는데, 원인이 jitter 오프셋을 depth 위치와 행렬에 일관되게 넣지 않은 것인지, 보간 끝자리 차이인지 문헌만으로는 알 수 없다. 이 항목은 인계 문서 6절과 겹칠 수 있으나 탈락 사유가 품질 차이이고 원인 분석 기록이 문서에 없어 후보로 둔다. 속도 패스 −25 µs, neighborhood에 depth 읽기 1회(+약 2.5 µs)와 ALU가 더해져 이동 구간 순이득 약 15~20 µs로 추정(FR 기준, 추정).
+   - ④ 품질 위험: 이전 프레임 depth가 아니라 현재 depth로 이전 위치를 계산하므로 움직이는 물체에서는 velocity가 틀린다. 카메라 velocity만 쓰는 ④도 같은 한계가 있어 ④와 같은 범위로 비교할 수 있다. ④와 바이트 단위 차이를 허용 범위 안으로 맞추는 것이 관건.
+   - 시험 방법: 552da4a의 차이 화소를 jitter 제거 전후로 나누어 차이 분포를 비교(구현 변경 전에 분석만). 그 뒤 수정 변형을 FR 위에서 이동 시간 측정.
+   - 근거: T6-08, T6-12, T6-03
+
+3. **velocity 크기가 큰 화소는 history 읽기 생략(이동 구간)**
+   - 바뀌는 비용 요소: resolve(또는 FR neighborhood)의 history 읽기. 이동 구간만.
+   - 예상 방향과 근거: Wronski(T6-14)는 약 2화소/프레임보다 빠르면 history를 섞지 않고, Sousa(T6-18)와 SMAA 참조 구현(T6-02)은 velocity 크기로 가중을 줄이거나 끈다. velocity는 이미 읽으므로 "history를 읽지 않고도" 판정 가능한 현재 프레임 정보이다. 줄어드는 비용은 history 1 texel(약 2.5 µs 이하, 추정)로 작아 이득은 이동 구간 최대 몇 µs 수준일 것으로 추정.
+   - ④ 품질 위험: SMAA의 weight는 카메라가 균일하게 움직이면 velocity 차가 작아 0.5로 유지되므로 history가 살아 있다. 빠른 이동에서 history를 끄면 T2x의 이동 중 supersampling 이득을 잃는다(T6-02의 SCALE 설명). 인계 6절의 O-ERSC(카메라 velocity만 쓰는 이동 잔상 검사, 이동 PSNR 손실)와 겹칠 가능성이 크다.
+   - 시험 방법: 이동 구간에서 velocity 크기 분포(화소 비율)만 먼저 측정해 history 읽기 생략 가능한 화소 비율의 상한을 본다. 분포가 작으면 중단.
+   - 근거: T6-02, T6-14, T6-18
+
+4. **jitter 해소와 장기 filter의 분리(Filmic SMAA 구조)에서 "temporal edge만 처리"를 적용하는 위치 점검**
+   - 바뀌는 비용 요소: 우리에겐 장기 지수 history가 없으므로 직접 해당하지 않음. Filmic SMAA는 jitter resolve(N, N−1, 색 비교는 N−2)를 전 화소에 하고 temporal filter만 temporal contrast 문턱 이하를 건너뛰며 deferred queue로 소비한다(T6-03). 즉 문헌의 건너뛰기는 jitter 해소 단계가 아니라 그 뒤 단계에만 있다.
+   - 의미: 핵심 질문의 한 답. 이 구조에서도 jitter resolve 자체는 화면 전체에서 도는 비용으로 남는다. 따라서 문헌 근거로는 "jitter를 켠 채 jitter resolve를 건너뛰는" 사례를 확보하지 못했다.
+   - 시험 방법: 없음(정보 항목).
+   - 근거: T6-03, T6-12, T6-13
+
+5. **같은 위상 비교의 읽기를 휘도 한 채널의 2×2 Gather로 대체(Filmic color weighting)**
+   - 바뀌는 비용 요소: ERSP의 같은 위상 색 비교(정지 +2.9~5.2 µs). 정지/이동.
+   - 예상 방향과 근거: Filmic SMAA는 프레임마다 휘도를 저장하고 2×2 블록을 Gather로 비교해 읽기를 18개에서 2개로 줄였다(T6-03). 우리 비교는 sRGB 3채널 1.5/255 문턱이라 휘도 한 채널로 바꾸면 판정이 달라진다. 추가로 휘도 R8 쓰기가 늘어 순이득이 거의 없을 것으로 추정(읽기 감소 약 1~2 µs 대 쓰기 증가 같은 규모). 인계 6절 "경계 선택 Gather(G)"가 이동 +6.5~7.5 µs 손해였으므로 Gather가 우리 GPU에서 불리할 가능성이 이미 확인되어 있다.
+   - 평가: 우선순위 낮음.
+   - 근거: T6-03
+
+가장 쓸 만한 순서는 1, 2, 3이다.
+
+## 확인 못 한 출처
+- Mark, McMillan, Bishop, "Post-Rendering 3D Warping", I3D 1997, pp. 7-16(서지는 DBLP 검색 결과로만 확인): 본문을 열지 못했다. typeset.io / scispace.com 링크는 빈 내용을 돌려주었고 ACM 쪽은 접근 거부. 본문 미확인이라 출처에 넣지 않았다.
+- Walter, Drettakis, Parker, "Interactive Rendering using the Render Cache", Eurographics Workshop on Rendering 1999 (DOI 10.2312/EGWR/EGWR99/019-030, 서지는 검색 결과로만 확인): Cornell 저자 페이지와 Eurographics 디지털 라이브러리 연결 시간 초과, academia.edu는 403. 본문 미확인.
+- Scherzer 외, "Temporal Coherence Methods in Real-Time Rendering", CGF 31(8) 2012 (STAR): Eurographics 디지털 라이브러리와 TU Wien 페이지가 시간 초과. 같은 저자들의 Eurographics 2011 STAR(T6-17)와 SIGGRAPH Asia 2010 강의 노트(T6-07)는 읽음.
+- Pedersen, "Temporal Reprojection Anti-Aliasing in INSIDE", GDC 2016: GDC Vault 페이지는 로그인/접근 제한, 슬라이드 PDF를 찾지 못함. 본문 미확인.
+- Lottes, TSSAA 블로그(2011): 알려진 주소가 404, 검색에서도 원문을 찾지 못함. 미확인.
+- Jimenez, "Dynamic Temporal Antialiasing and Upsampling in Call of Duty" (SIGGRAPH 2017 Advances): Activision PDF 내려받기와 WebFetch 모두 시간 초과. 이번 조사에서 읽지 못했다(Filmic SMAA 슬라이드 T6-03만 읽음).
+- AMD FidelityFX Super Resolution 2 문서(https://gpuopen.com/manuals/fsr_sdk/techniques/super-resolution-temporal/): 열었으나 패스별 시간이 없고 전체 시간 표만 있다(1080p 업스케일 총 시간 예: RX 6800 XT 품질 모드 0.3 ms 표기, 반올림 0.1 ms). 브리프의 조건(패스별 수치)에 맞지 않아 출처 수에 넣지 않았다. 내부 패스 구성 설명도 이 페이지에 없었다.
+- Qualcomm Adreno의 TAA 패스 시간: 공식 자료에서 TAA 단독 시간을 찾지 못했다. 관련 확인은 SGSR2 블로그(T6-16)뿐. SGSR2 공개 소스의 v2 셰이더 파일은 열지 못했다.
+- Yang 외 2009의 supplemental(https://www.hhoppe.com/supersample_supplemental.pdf), Intel TSCMAA 코드 샘플, FSR2/XeSS/DLSS의 내부 패스별 시간: 이번 주제 범위에서 시도하지 않음 또는 패스별 수치를 못 찾음.
+- SMAA 논문(T6-01)에는 "1TX/2TX"라는 용어가 없다. 1TX는 Sousa 2013(CryENGINE3 Graphics Gems)의 SMAA 1TX를 Jimenez 슬라이드(T6-03)가 인용한 것이며, 원문 Sousa 2013은 열지 못했다.
