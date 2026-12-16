@@ -201,3 +201,61 @@
 - 우리 파이프라인과의 관계: velocity 비용. "정지 시 blending 끄기"는 우리의 정지 프레임 camera velocity 생략과 다른 처리다(AA를 끄는 것). velocity 길이를 alpha에 싣는 방식은 T1-09와 같다. 이동/정지 구간.
 - 이미 시험했는지: 아니오
 - 이전 조사: 없음
+
+## 이 주제의 후보 아이디어
+
+문헌에서 먼저 확인된 사실: 읽은 모든 구현이 camera velocity를 (a) 전체 화면 패스로 따로 만들거나(T1-02, T1-06, T1-14), (b) 입력으로 받거나(T1-01, T1-07), (c) 물체 velocity 없이 TAA 셰이더 안에서 depth로 직접 구한다(T1-12, T1-13의 샘플 코드). velocity 패스 시간을 µs로 보고한 출처는 하나도 없다. 아래 µs 추정은 우리 측정(화면 전체 texel 읽기 약 2.5 µs, 빈 compute 패스 약 51 µs, camera velocity 패스 약 25 µs)에서만 나온 것이며 추정이다.
+
+1. **depth 재투영 velocity의 78/255 차이를 값 단위로 분해해 원인을 가린다 (진단 아이디어)**
+   - 바뀌는 비용 요소: camera velocity 패스 −24 µs(이동 구간 ④ temporal 시간의 약 38%). 정지 구간은 이미 생략 중이라 이동 구간만 해당.
+   - 방향과 근거: 552da4a가 멈춘 원인이 "알고리즘 한계"인지 "계산 차이"인지 구분되지 않았다. 문헌이 가리키는 점검 후보는 네 가지다. (i) 화소 중심 0.5 오프셋 누락(T1-01 소스에서 0.5 오프셋 누락이 전 화소를 반 화소 옮긴다고 확인), (ii) 행렬이나 depth 읽기 위치에 jitter가 섞임(T1-07은 motion vector에 jitter를 넣지 않는다고 정의, T1-10은 소수 부분 velocity가 bilinear history 읽기에서 흐림으로 바뀐다고 분석), (iii) ④가 velocity를 텍스처에 저장할 때의 반올림이 셰이더 안 직접 계산에는 없음(T1-07 fp16 권장, T1-17 R16G16_FLOAT, T1-19 R8G8 gamma 2.0 사용), (iv) 사전 합성 행렬과 분리 행렬의 float 반올림 차이와 reversed-Z 여부(T1-15, T1-16). 화소별 velocity 값(단위: 화소)을 ④와 새 계산에서 모두 덤프해 최대 차이가 0.01 화소 수준인지 0.5 화소 수준인지부터 보면 (i)(ii)와 (iii)(iv)가 구분된다.
+   - 예상: (iii)이면 셰이더 안에서 같은 형식으로 반올림해 해결될 가능성이 있다. (i)(ii)면 코드 실수다. 어느 쪽이든 해결되면 neighborhood 패스에 행렬 곱 한 번과 depth 읽기 한 번이 추가되고 velocity 패스 −24 µs가 빠진다. depth 읽기가 이미 있다면 순수 추가는 ALU뿐이라 순이득은 20 µs 안팎일 것으로 추정(실측 아님).
+   - ④ 품질 위험: 반올림을 맞추면 ④와 최대 1/255 이내로 수렴할 가능성이 있다. 맞지 않으면 78단계 차이가 그대로 남는다.
+   - 시험 방법: 구현 전에 velocity 값만 비교한다(측정 불필요). 근거 출처: T1-01, T1-07, T1-10, T1-14, T1-15, T1-16, T1-17.
+   - 6절과의 관계: 552da4a는 인계 문서 4절 끝에서 "78단계로 멈춤"이라고만 적혀 있고 6절 탈락 목록에는 없다.
+
+2. **velocity 렌더 타깃 형식을 줄여 camera velocity 패스를 싸게 한다 (패스는 유지)**
+   - 바뀌는 비용 요소: camera velocity 패스(이동 구간만).
+   - 방향과 근거: 패스를 없애는 대신 쓰기 대역폭을 줄이는 방향이다. 읽은 출처 중 Playdead는 RGFloat(PS4는 RGHalf)(T1-02), Dark Souls Remastered는 R16G16_FLOAT(T1-17), Crytek은 R8G8 gamma 2.0(T1-19), XeSS는 fp16 권장(T1-07)이다. 우리 형식은 인계 문서에 없어 모른다. 형식이 RG32F라면 RG16F로 줄이는 것이 4~8 B/화소 쓰기를 줄이는 쪽이다. 8비트는 정밀도 문제가 보고되었다(T1-08 Wronski: 8비트 velocity는 문턱 맞추기 어려움, T1-18: 정수 버퍼 인코딩 한계, T1-19: 정밀도 불충분).
+   - 예상 방향과 크기: 1080p 한 번의 화면 전체 읽기가 약 2.5 µs라는 우리 측정에 비춰 보면 25 µs 패스가 대역폭 지배라면 수 µs 단위의 이득이 나올 수 있다. 순수 추정이고 근거 출처에는 수치가 없다.
+   - ④ 품질 위험: RG16F면 낮다. 8비트면 이동 프레임 history 읽기 위치가 달라져 ④와 다를 가능성이 크다(높음).
+   - 시험 방법: 현재 형식 확인 후 RG16F로 바꾸고 출력 차이만 비교, 시간 측정은 사용자 허락 후.
+   - 근거: T1-02, T1-07, T1-08, T1-17, T1-18, T1-19.
+
+3. **camera velocity를 base pass(G-buffer)에서 함께 쓴다 (별도 패스 제거)**
+   - 바뀌는 비용 요소: camera velocity 패스(이동 구간만)를 없애고 장면 렌더 패스의 MRT 쓰기로 옮김.
+   - 방향과 근거: UE는 `r.VelocityOutputPass`로 velocity를 depth 패스, base pass, base pass 뒤 중에서 고르게 하며 base pass 쓰기는 GBuffer 타깃이 하나 늘어난다고 적는다(T1-05). Crytek은 물체 velocity를 필요할 때만 G-buffer에 쓴다(T1-19). Nehab 2007은 이전 위치를 정점 단계 보간으로 얻는 구조를 제안한다(T1-03). 어느 출처도 이 변경이 화면 전체 velocity 패스보다 빠른지 수치를 주지 않는다. AMD는 "모든 물체를 base pass에서 velocity 출력하면 GPU 일이 는다"고만 적는다(T1-05).
+   - 예상: 우리 데모가 장면 렌더 코드를 수정할 수 있고 SMAA를 후처리로만 쓰지 않아도 된다는 전제가 필요하다(후처리 이식성 포함 여부는 사용자 결정). 장면 셰이더 수정이 필요하다.
+   - ④ 품질 위험: 보간된 이전 위치와 depth 복원 위치가 달라 ④와 화소 단위로 어긋날 수 있다(T1-03, T1-10의 정밀도 논의).
+   - 근거: T1-03, T1-05, T1-10, T1-19.
+
+4. **3x3 가장 가까운 depth velocity dilation (품질 항목, 비용은 늘어남)**
+   - 바뀌는 비용 요소: neighborhood/resolve에서 velocity 읽기 위치 선택. 비용을 줄이지 않고 늘린다.
+   - 방향과 근거: Playdead(T1-14, T1-02), FSR2(T1-01), XeSS(T1-07), Salvi(T1-04, 최대 velocity)가 모두 쓴다. 우리 파이프라인에는 인계 문서 기준으로 dilation이 없다. 이동 중 1화소 선이 조각나는 문제(인계 문서 3절 품질 요약)와의 관계는 문헌에서 확인되지 않았다. 목표(④보다 빠르게)와 맞지 않으므로 참고로만 적는다.
+   - 시험 방법: 시험하지 않는 것을 권장.
+
+5. **물체 velocity를 object ID나 stencil로 제한해 camera velocity와 합치기 비용을 줄인다 (이미 근접한 방향)**
+   - 바뀌는 비용 요소: O-ERSP-OV에서 물체가 움직일 때 늘어나는 +3.2~3.5 µs.
+   - 근거: T1-13(동적 물체만 object ID로 구분), T1-06(움직이는 물체만 물체 패스), T1-02. XeSS 문서는 camera velocity를 TAA 셰이더에서 구하면 물체 velocity와 합치는 추가 패스가 든다고 명시한다(T1-07). 우리 OV 구조에서 합치기가 추가 패스인지 neighborhood 안에서 처리되는지는 이 조사에서 확인할 수 없다. 5절·6절과 겹치므로 새 아이디어로 권하지 않음.
+
+6. **6절과 같음 / 문헌에서 새로 얻은 것이 없는 방향**
+   - 정지 프레임 camera velocity 생략: 읽은 출처에는 이 기법이 없고(T1-20만 "카메라가 안 움직이면 blending을 끈다"는 다른 처리), 이미 사용 중이다.
+   - velocity 없이 색 clamp만 쓰는 SMAA 1TX(T1-19): jitter를 쓰지 않는 방식이라 우리 T2x 목표와 다르다. 22번(카메라만 보고 정지 판정)과 같은 위험(정지 중 물체 잔상)이 있어 권하지 않는다.
+
+## 확인 못 한 출처
+
+- **Karis, "High Quality Temporal Supersampling", SIGGRAPH 2014**: 서지(저자 Brian Karis, Epic Games, 제목 High-Quality Temporal Supersampling)는 https://advances.realtimerendering.com/s2014/index.html 에서 확인했으나 파일이 27 MB 파워포인트(`epic/TemporalAA.pptx`)로 PDF가 없고, 열람 도구의 크기 제한(10 MB)을 넘어 본문을 못 읽었다.
+- **Xu, "Temporal Antialiasing in Uncharted 4", SIGGRAPH 2016**: 슬라이드 경로(advances.realtimerendering.com/s2016/s16_Ke.pptx)를 열려 했으나 크기 제한 초과로 읽지 못했다. 포럼 글에서 슬라이드 주소를 얻은 것이라 서지도 완전히 확인되지 않았다.
+- **Valient, Killzone Shadow Fall GDC 2014**: PDF가 크기 제한(10 MB)을 넘어 못 읽었다. Digital Dragons 2014 발표는 찾지 못함.
+- **Unreal Engine 소스(`PostProcessTemporalAA.usf`, `VelocityCommon.ush`, `BasePassPixelShader`)**: 공식 GitHub 저장소는 Epic 계정 연동이 필요해 raw 주소가 404였고 공개 사본을 찾지 못했다. 그래서 질문 "UE의 velocity 버퍼가 움직이는 물체에만 쓰이고 정적 화소는 depth에서 재투영하는가"는 소스로 확인하지 못했다. 간접 증거: Epic 직원이 아닌 포럼 사용자 한 명의 "움직인 movable 객체만 velocity 패스에 쓴다"는 답글과 AMD GPUOpen의 "UE 5.0 이하는 Static 객체 motion vector 건너뜀"(T1-05). 검색 결과 요약에 UE 이슈 트래커 UE-360005(`PostProcessVelocityLookup`에서 velocity.x가 양수가 아니면 depth와 `ClipToPrevClip`으로 static 화소를 재투영하는 코드가 있다는 내용)가 나왔으나 페이지가 403이라 열지 못했고 검색 요약만 본 것이므로 확인된 것으로 세지 않는다.
+- **Yang, Liu, Salvi, "A Survey of Temporal Antialiasing Techniques", CGF 2020**: 서지는 NVIDIA 연구 페이지에서 확인(저자, CGF 2020)했으나 Eurographics 서버 timeout, 저자 사이트 인증서 오류, Wiley 403으로 본문을 열지 못했다.
+- **Scherzer 외, "Temporal Coherence Methods in Real-Time Rendering", CGF 2012**: 서지만 확인(TU Wien 페이지 목록). 본문 PDF 서버가 timeout.
+- **Zeng 외, "Temporally Reliable Motion Vectors for Real-time Ray Tracing", CGF 2021**: 저자 사이트 PDF가 크기 제한 초과. 이전 조사에 서지는 있음, 본문은 이번에도 못 읽음.
+- **McGuire 외, "A Reconstruction Filter for Plausible Motion Blur", I3D 2012**: 서지만 확인. PDF가 크기 제한 초과. (후속 논문 T1-18을 대신 읽었다.)
+- **Activision, "Dynamic Temporal Antialiasing and Upsampling in Call of Duty"** (Jimenez 외 SIGGRAPH 2017 발표로 보이나 확인 못 함): 세 번 시도했으나 연결이 초기화됨.
+- **Pedersen의 GDC Vault 페이지와 원본 슬라이드 PDF(S3)**: 403. 대신 공식 소스 저장소의 슬라이드 PDF를 읽었다(T1-14).
+- **Intel XeSS GameDev 2023 슬라이드**: 403. 대신 XeSS-SR 개발자 가이드를 읽었다(T1-07).
+- **Wihlidal, "4K Checkerboard in Battlefield 1 and Mass Effect Andromeda", GDC 2017**: 슬라이드 페이지는 열었으나 앞부분에 velocity 관련 내용이 없고 뒤는 잘려 있어 근거로 못 썼다.
+- **Jimenez, "Filmic SMAA", SIGGRAPH 2016**: 검색에서 PDF를 찾지 못했다.
+- 읽었으나 이번 질문과 관련된 내용이 거의 없어 센 수에서 제외한 것: Marrs 외 Adaptive Temporal Antialiasing (HPG 2018, motion vector를 "래스터라이저가 만든다"고만 언급, 비용 없음), NVIDIA Streamline DLSS 프로그래밍 가이드(motion vector 입력 규약만, 생성법과 비용 없음), Diligent Engine TAA README(입력 규약만).
+- 질문에서 요청한 "velocity 패스 또는 depth 재투영의 GPU 시간"을 µs 또는 ms로 보고한 출처는 하나도 찾지 못했다. 가장 가까운 수치는 temporal 패스 전체 약 1.7 ms(Xbox One, 1080p, T1-14)와 SMAA T2x의 resolve 포함 1.32 ms(GTX 470, 1080p, T1-09)이며 velocity 비용을 분리하지 않는다.
