@@ -75,3 +75,43 @@
 - 우리 파이프라인과의 관계: resolve가 읽기(depth+history+현재)와 쓰기 1개로 구성되며 대역폭 중심 패스라는 정성적 근거. 모바일 tile GPU 수치라 RTX 3060 Ti(IMR 구조)와 직접 비교 불가. resolve 비용이 history 읽기 중심이라는 우리 관찰과 같은 방향.
 - 이미 시험했는지: 아니오
 - 이전 조사: 없음
+
+### T2-08 Epic Games, "Temporal Super Resolution FAQ", Unreal Engine documentation
+- 서지: Epic Games(저자 표기 없음) / Temporal Super Resolution Frequently Asked Questions for Unreal Engine / UE 5.4 문서 / https://dev.epicgames.com/documentation/unreal-engine/temporal-super-resolution-frequently-asked-questions-for-unreal-engine
+- 종류: 문서(공식)
+- 확인 범위: 본문 전체(WebFetch 요약)
+- 핵심: TSR history를 R11G11B10으로 저장해도 색 정밀도 문제가 크지 않고, 오래된 플랫폼에서 메모리 대역폭을 아낀다고 쓴다(`r.TemporalAA.R11G11B10History`, 기본 켜짐). UV 좌표는 16비트 셰이더 변형에서도 32비트 float로 계산한다. UE 5.4부터 history를 Texture2DArray로 둬 지속 프레임을 복사 없이 유지한다. tonemapper 패스는 TSR 뒤에 따로 돌고 sharpening만 선택 사양이다(두 패스 합침 여부는 문서에 없음).
+- 비용 정보: history resurrection 평균 0.24 ms(동적 해상도 60% 고정 성능 리플레이, Fortnite, GPU와 출력 해상도 원문에 없음). 패스별 분해 없음.
+- 우리 파이프라인과의 관계: history 형식 선택(R11G11B10 대 RGBA16F/RGBA8)이 history 읽기 대역폭에 닿는다는 근거. 우리 history는 sRGB RGBA8 계열로 이미 작다고 가정하면 더 줄일 여지는 적다(실제 포맷은 확인 필요). resolve 읽기 대역폭 쪽 아이디어이며 µs 수치는 없음.
+- 이미 시험했는지: 아니오
+- 이전 조사: 없음
+
+### T2-09 Jimenez 외, SMAA 참조 구현 `SMAA.hlsl` (iryoku/smaa)
+- 서지: Jorge Jimenez, Jose I. Echevarria, Tiago Sousa, Diego Gutierrez / SMAA.hlsl 공개 소스 / https://raw.githubusercontent.com/iryoku/smaa/master/SMAA.hlsl (논문: SMAA, Computer Graphics Forum 2012)
+- 종류: 소스
+- 확인 범위: 소스 파일(SMAA.hlsl 전체, WebFetch 요약)
+- 핵심: 주석 기준으로 SMAAResolvePS는 선택 패스이며 현재 색과 이전 색을 읽고(reprojection 시 velocity 추가 1번) alpha에 담긴 velocity 차이로 이전 프레임 비중을 낮춘다. 텍스처 읽기는 resolve가 2번(reprojection 없이) 또는 3번이다. NeighborhoodBlending이 reprojection 시 blend된 velocity를 alpha에 써서 다음 resolve가 쓰게 한다. 주석은 SMAASeparatePS(S2x용)를 기존 tone mapping 같은 패스 안에서 돌릴 수 있다고 적는다. 참조 구현은 neighborhood와 resolve를 합치지 않는다.
+- 비용 정보: 원문에 없음. 텍스처 읽기 횟수만 있음.
+- 우리 파이프라인과의 관계: ④의 resolve(31~41 µs)가 읽기 2~3회라는 구조의 원본이다. 여기서 resolve 읽기 중 이전 색은 reprojection 좌표라 비정렬 읽기, velocity는 정렬 읽기다. FR이 이미 이 둘을 neighborhood에 합친 형태. "다른 패스(tone mapping)에 합치는" 선례는 SMAASeparate 한 줄뿐.
+- 이미 시험했는지: 예(FR이 이 합치기). velocity alpha 계산 제거는 인계 4절.
+- 이전 조사: 있음(Jimenez 외 SMAA, 서지만. 이번에 소스를 읽음)
+
+### T2-10 Bondarev and Niverty, "Advanced API Performance: Async Compute and Overlap", NVIDIA Technical Blog, 2021
+- 서지: Vladimir Bondarev, Sriharsha Niverty / Advanced API Performance: Async Compute and Overlap / NVIDIA Technical Blog, 2021-10-22 / https://developer.nvidia.com/blog/advanced-api-performance-async-compute-and-overlap
+- 종류: 블로그(벤더 공식, DX12/Vulkan)
+- 확인 범위: 본문 전체(WebFetch 요약)
+- 핵심: 같은 queue의 UAV barrier는 wait-for-idle(WFI)을 일으킨다고 명시한다. graphics, compute, copy 작업 종류가 바뀌는 subchannel 전환도 WFI 원인이며, draw/dispatch/copy를 번갈아 부르는 것도 마찬가지다. WFI는 queue의 모든 warp가 끝나기를 기다리므로 처리량 공백과 SM 점유율 저하를 만든다.
+- 비용 정보: 원문에 µs 없음(WFI 비용은 수치 없음). 예시 처리량 퍼센트만 있음.
+- 우리 파이프라인과의 관계: "빈 compute 패스 약 51 µs"와 "edge 패스 UAV 쓰기 +23~29 µs"의 구조적 이유를 설명할 가장 가까운 NVIDIA 공식 근거. 픽셀 패스 중간에 compute를 끼우거나 UAV를 쓰면 subchannel 전환이나 UAV barrier로 WFI가 생긴다는 설명이다. 단 이 글은 DX12/Vulkan 기준이며 DX11 드라이버가 같은 규칙으로 WFI를 넣는지는 원문에 없다.
+- 이미 시험했는지: 일부 겹침(빈 compute 패스 51 µs, 기준 문서 3.14절)
+- 이전 조사: 없음
+
+### T2-11 Bavoil, "Optimizing Compute Shaders for L2 Locality using Thread-Group ID Swizzling", NVIDIA Technical Blog, 2020
+- 서지: Louis Bavoil / Optimizing Compute Shaders for L2 Locality using Thread-Group ID Swizzling / NVIDIA Technical Blog, 2020-07-16 / https://developer.nvidia.com/blog/optimizing-compute-shaders-for-l2-locality-using-thread-group-id-swizzling
+- 종류: 블로그(벤더 공식)
+- 확인 범위: 본문 전체(WebFetch 요약)
+- 핵심: thread group ID를 가로(또는 세로) 타일로 다시 매겨 연속 실행되는 그룹이 겹치는 메모리를 읽게 한다. 효과 조건은 VRAM이 가장 바쁜 유닛이고, L2 적중률이 80%보다 한참 낮으며, 이웃 그룹의 texture 읽기 범위가 많이 겹칠 때다. 넓은 커널의 convolution(denoiser)에 해당한다.
+- 비용 정보: RTX 2080, 1440p, Battlefield V DXR의 전체 화면 denoise compute 패스 47% 단축(N=16 가로 타일). L2 읽기 적중률 63%→86%, VRAM 처리량 0.54배. ms 값은 원문에 없음. L1과 texture cache는 다루지 않음.
+- 우리 파이프라인과의 관계: 우리 resolve와 neighborhood는 pixel shader이고 읽기 범위가 3x3~5탭으로 좁아 조건에 안 맞을 가능성이 크다. VRAM 병목인지 확인하는 판정 기준(L2 적중률 80%, 최대 처리량 유닛)은 우리 history 읽기가 DRAM 때문인지 캐시 때문인지 가릴 때 쓸 수 있다.
+- 이미 시험했는지: 아니오
+- 이전 조사: 없음
