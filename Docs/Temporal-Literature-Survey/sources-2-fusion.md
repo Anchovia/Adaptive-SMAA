@@ -225,3 +225,23 @@
 - 우리 파이프라인과의 관계: 여러 패스로 갈라진 temporal 업스케일러 전체가 1080p에서 RX 6800 XT 기준 0.3 ms 정도라는 규모 참고. 우리 ④의 temporal 63.5 µs는 같은 자릿수 아래이지만 upscaler는 입력 해상도 변환을 포함하므로 직접 비교는 안 된다.
 - 이미 시험했는지: 아니오
 - 이전 조사: 없음
+
+### T2-23 Pettineo, "Rendering the Alternate History of The Order: 1886", SIGGRAPH 2015 Advances in Real-Time Rendering
+- 서지: Matt Pettineo (Ready At Dawn) / Rendering the Alternate History of The Order: 1886 / SIGGRAPH 2015 Advances in Real-Time Rendering in Games / https://advances.realtimerendering.com/s2015/rad_siggraph_advances_2015.pptx
+- 종류: 발표
+- 확인 범위: 슬라이드 전체와 발표자 노트(PPTX의 텍스트를 추출해 읽음, 그림 누락)
+- 핵심: temporal AA를 MSAA resolve와 같은 compute shader에 합쳤다. resolve가 이미 이웃을 방문하므로 neighborhood min/max를 같은 단계에서 계산해 따로 읽지 않았다. 필터링되지 않은 subsample로 min/max를 구해 bilinear 표본보다 품질이 좋았다고 한다. 지터는 쓰지 않았고(카메라가 항상 움직여서, 지터는 카메라가 완전히 정지했을 때만 도움이 된다는 이유), 속도 buffer로 이전 프레임을 재투영해 지수 이동평균으로 누적했다.
+- 비용 정보: PS4 GPU 시간표(해상도는 추출한 텍스트에 없음). resolve 단계 시간(ms): 색 fragment 2/coverage 2에서 custom resolve temporal 끔 0.41 → 켬 0.78, 2/4에서 0.61 → 1.02, 4/4에서 0.63 → 1.03. 즉 temporal을 합쳐 켰을 때 resolve가 +0.37~0.41 ms 늘었다(HW resolve 0.50~0.56 ms와 별도). 출하한 구성의 AA 총비용은 약 2.5 ms.
+- 우리 파이프라인과의 관계: resolve를 다른 이미 도는 패스(여기서는 MSAA resolve)에 합쳐 neighborhood 읽기를 공유하는 설계의 선례다(FR이 하는 일과 같은 구조). 합친 뒤에도 temporal 몫이 약 0.4 ms 남았다는 점은 합치기가 history 읽기와 재투영 비용을 없애지 못한다는 참고. 우리 jitter 문제는 해당 없음(지터를 쓰지 않음).
+- 이미 시험했는지: 일부 겹침(FR)
+- 이전 조사: 없음
+
+### T2-24 Drobot, "Hybrid Reconstruction Anti-Aliasing" 발표 노트, SIGGRAPH 2014 Advances in Real-Time Rendering
+- 서지: Michal Drobot (Ubisoft Montreal) / Hybrid Reconstruction Anti-Aliasing (발표 노트판 PDF) / SIGGRAPH 2014 Advances in Real-Time Rendering in Games / https://advances.realtimerendering.com/s2014/drobot/HRAA_notes_final.pdf
+- 종류: 발표
+- 확인 범위: 일부(PDF에서 노트 텍스트만 추출. 슬라이드 그림과 수식, 성능 표는 못 봄. 49~75번 슬라이드 부근 노트를 읽음)
+- 핵심: 지수 history buffer는 stabilization에 편하지만 history에서 표본 하나를 빼지 못해 유한 패턴이 수렴하지 않는다고 한다. 대안으로 서로 다른 두 프레임만 supersampling에 쓰고 "Motion Flow" 제약(가림 해제 정확성)과 "Color Flow" 제약(색 신선도, 정지 위치에서 지터 없음)을 둔다. 유사도 검사는 SAD 같은 이웃 유사도 지표를 쓰고, AMD GCN은 packed 8비트 SAD 명령을 하드웨어로 지원한다고 적는다. history 재샘플링은 bilinear가 안정적이지만 과하게 번지고(상대 속도가 0.5 texel/프레임이면 최대로 번짐), 보정 방식 중 일부는 메모리 접근 수와 대역폭을 줄인다고 쓴다.
+- 비용 정보: 원문(추출한 노트)에 ms 수치 없음.
+- 우리 파이프라인과의 관계: 지터를 켠 채 history를 읽어 "이 화소가 정지한 것과 같다"를 판정하는 방식(Color Flow 제약)이므로 핵심 질문에 직접 해당하는 해법은 아니다(판정에 history 읽기가 필요). 정지 위치에서 지터가 남지 않게 두 프레임만 쓰는 구조는 우리 T2x(t와 t−2 같은 위상 비교)와 닮았다. packed 8비트 SAD 하드웨어 명령은 AMD 전용이라 RTX 3060 Ti에는 해당 없음.
+- 이미 시험했는지: 일부 겹침(같은 위상 색 비교 ERSP)
+- 이전 조사: 없음
