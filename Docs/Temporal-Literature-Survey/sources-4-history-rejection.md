@@ -103,3 +103,43 @@
 - 우리 파이프라인과의 관계: (1) history clamp 대신 "휘도 차이 가중"은 history 읽기만으로 거부 신호를 얻는 가장 싼 형태. 우리 FR의 render target 2개 쓰기 구조와 같다. (2) 속도가 클 때 화면 출력만 motion blur 쪽으로 돌려 잔상을 가리는 방식은 이동 구간에서 history 거부 대신 쓸 수 있으나 화질이 달라져 ④와 비슷한 품질이라는 목표에 맞는지 검토가 필요하다. (3) 4탭 이웃은 읽기 수를 줄이는 변형(단 이웃이 줄면 상자가 좁아져 깜빡임 증가).
 - 이미 시험했는지: 부분적(render target 2개 합치기는 FR). 휘도 가중과 velocity 연동 motion blur 전환은 아니오.
 - 이전 조사: 없음
+
+### T4-11 Herveau, Piochowiak, Dachsbacher, "Minimal Convolutional Neural Networks for Temporal Anti Aliasing", HPG 2023
+- 서지: Killian Herveau, Max Piochowiak, Carsten Dachsbacher / Minimal Convolutional Neural Networks for Temporal Anti Aliasing / High-Performance Graphics 2023 (Delft), pp. 33-41 / DOI 10.2312/hpg.20231134 / https://cg.ivd.kit.edu/publications/2023/neuraltaa/2023_neuraltaa.pdf
+- 종류: 논문
+- 확인 범위: 3~6절 본문(구조, 입력, 비용, jitter 처리), 결과 절 일부
+- 핵심: 4층 합성곱 신경망이 화소마다 5×5 필터 커널 둘을 예측해 현재 프레임 색과 재투영된 이전 출력의 가중합을 만든다. 입력은 현재 RGB, motion vector, depth, 이전 출력 RGB와 학습되는 상태 채널 5개(RNN의 hidden state)이고 history 거부와 보정을 명시적 clamp 없이 네트워크가 학습으로 대신한다. 재투영은 Catmull-Rom. jitter 순서(Halton 2,3)마다 서로 다른 가중치 집합을 쓰는 것이 성능을 올렸다. 저자 평가에서 variance clipping TAA보다 얇은 선 깜빡임과 잔상이 적었다.
+- 비용 정보: RTX 3060, TensorFlow(Python, 32비트) 비최적화 구현, 640×480에서 프레임당 거의 200 ms(대부분 Catmull-Rom 구현), 순수 네트워크 추론은 3 ms 이하. 연산량은 작은 네트워크 기준 화소당 약 18,740 FLOP(곱셈-덧셈 정의는 원문 식), 전체 50,000 FLOP/화소 미만. 저자 서술로 TensorRT 등 최적화 전 수치.
+- 우리 파이프라인과의 관계: resolve 하나가 31~41 µs인 우리에게 화소당 수만 FLOP는 맞지 않는다. 실시간 µs 수준에 쓸 수 없다. 얻을 것은 "jitter 위상별로 다른 가중치/규칙을 쓰면 위상 차이가 만드는 오거부를 줄인다"는 관찰 정도이며, 우리 T2x는 이미 위상이 2개뿐이라 같은 위상끼리 비교하는 구조와 일치한다.
+- 이미 시험했는지: 아니오.
+- 이전 조사: 있음(brief 목록, 본문은 이번에 읽음)
+
+### T4-12 Zeng 외, "Temporally Reliable Motion Vectors for Real-time Ray Tracing", CGF (Eurographics) 2021
+- 서지: Zheng Zeng, Shiqiu Liu, Jinglei Yang, Lu Wang, Ling-Qi Yan / Temporally Reliable Motion Vectors for Real-time Ray Tracing / Computer Graphics Forum 40(2), pp. 79-90 / DOI 10.1111/cgf.142616 / https://sites.cs.ucsb.edu/~lingqi/publications/paper_trmv.pdf
+- 종류: 논문
+- 확인 범위: 3~4절 occlusion 부분, 성능 절, 결론. 그림과 그림자·글로시 반사 절은 훑기만.
+- 핵심: 가림 해제로 새로 드러난 화소는 일반 motion vector가 가림 물체 위에 떨어져 history를 못 쓰거나(SVGF는 거부해서 과도하게 흐려짐), 쓰면 잔상이 생긴다. 이 논문은 가림 물체의 움직임을 한 번 더 따라가는 "dual motion vector"(역투영 다음 순투영)로 이전 프레임에서 색이 비슷한 위치를 찾는다. 단 색을 그대로 복사하면 반복 무늬가 생겨서 입사 radiance를 저장하는 방법을 쓴다. clamp(Salvi 방식)는 가림 물체 색이 배경과 전혀 달라서 이 경우 잔상을 못 막는다고 보인다.
+- 비용 정보: NVIDIA TITAN RTX, 1920×1080, 500프레임 평균. 새 motion vector로 바꾼 비용은 0.23 ms 이하(원문: "always less than 0.23 ms"). 노이즈 제거 전체는 SVGF와 비슷한 약 3.11 ms/프레임(효과별), 간접광 radiance 저장은 색 재사용 대비 약 1.5 ms 증가. 래스터 TAA에 그대로 대응하는 수치는 아님.
+- 우리 파이프라인과의 관계: 레이트레이싱 노이즈 제거용이고 rasterized SMAA에는 직접 못 쓴다. 가림 해제(c)에서 일반 clamp가 약하다는 정량 근거와 "가림 물체의 이동량으로 올바른 history 위치를 예측"하는 발상 정도만 의미가 있다. 우리 rigid object velocity가 비슷한 방향(가림 물체의 이동 보정)이다.
+- 이미 시험했는지: 아니오(강체 object velocity는 다른 접근).
+- 이전 조사: 있음(brief 목록, 본문 일부는 이번에 읽음)
+
+### T4-13 AMD FidelityFX Super Resolution 2 (FSR2) 공개 소스와 매뉴얼의 history 거부 부분
+- 서지: AMD GPUOpen / FidelityFX Super Resolution 2 / 소스 https://github.com/GPUOpen-Effects/FidelityFX-FSR2 (src/ffx-fsr2-api/shaders/ffx_fsr2_depth_clip.h, ffx_fsr2_accumulate.h, ffx_fsr2_lock.h), 매뉴얼 https://gpuopen.com/manuals/fsr_sdk/techniques/super-resolution-temporal/ (v2.3.4)
+- 종류: 소스 + 문서
+- 확인 범위: depth_clip.h, lock.h 전체, accumulate.h 상당 부분(거부 관련 함수), 매뉴얼의 reactive/T&C mask와 성능표
+- 핵심: 거부 신호를 **별도 전처리 패스에서 한 번 만들어 입력 색 텍스처의 alpha에 저장**한다. depth_clip 패스가 현재 화소마다 (1) 이전 프레임 깊이를 재구성한 버퍼와 깊이 차 + 시야 의존 임계로 가림 해제 정도 `fDepthClip`(0~1)을 구해 준비된 YCoCg 입력 색의 알파에 쓰고, (2) 3×3 motion vector 방향 불일치(motion divergence), 이전 프레임 motion vector와의 길이 비(temporal motion divergence), 3×3 깊이 비(depth divergence)를 합쳐 reactive 값을 만든다. 누적 패스는 그 한 번의 읽기로 `fDepthClip`을 얻어 누적 가중을 `(1-depthClip)(1-reactive)`로 줄이고 clipping 상자 크기를 depthClip에 따라 키운다. 추가로 최근 4프레임의 luma를 한 텍셀(4채널)에 저장해 N-1부터 N-4와 비교하는 "luma instability" 거부가 있고, 1화소 두께 선(ridge)을 3×3 이웃 휘도 비로 찾아 그 위치의 history에 "lock"을 건다(lock 수명 있음, 화면 밖으로 가면 해제). reactive mask는 R8, 렌더 해상도이며 값이 크면 history 영향을 줄이고, T&C mask는 lock과 색 clamp에만 영향을 준다.
+- 비용 정보: 소스에 ms 없음. 매뉴얼 성능표(DX12, 3840×2160, 업스케일 포함 전체): Quality 0.7 ms (RX 7900 XTX), 5.4 ms (RX 590). 거부 단계만 따로 분리한 수치는 원문에 없음. 구조상 depth_clip 패스는 화면 전체 compute 한 번 + 재구성 깊이 버퍼 + 준비 색 버퍼 쓰기가 추가된다.
+- 우리 파이프라인과의 관계: (1) "이미 읽는 입력 색 텍스처의 alpha에 거부 신호를 실어 두면 resolve에서 history 텍스처를 읽기 전에 판정에 쓸 수 있다"는 점이 핵심 질문과 맞닿는다. 우리에서 neighborhood 패스가 읽는 SMAA 입력 색(sRGB 8비트)의 alpha 또는 edge 텍스처의 남는 채널에 현재 프레임이 만드는 신호를 쓸 수 있는지는 확인이 필요하다(알파가 쓰이는지 여부). (2) 별도 compute 패스는 우리 측정으로 빈 패스 약 51 µs라 못 쓰고, 이미 도는 edge 패스나 neighborhood 패스 안에서 만들어야 한다. (3) 얇은 선 lock은 우리 Minecraft 이음매, Bistro 의자 다리의 1화소 선 조각남(④, FR, ERSP 공통)의 문헌 선례이다. 단 lock은 jitter 위상이 많은 업스케일 전제이고 우리는 위상 2개이다.
+- 이미 시험했는지: 부분적(얇은 선 누적 사슬 T4, T8 등은 인계 문서 6절에서 탈락, lock 방식 그대로는 아니오. edge 패스에서 마스크 작성 N은 탈락(UAV 쓰기 +23~29 µs)).
+- 이전 조사: 없음
+
+### T4-14 Schied, Peters, Dachsbacher, "Gradient Estimation for Real-Time Adaptive Temporal Filtering" (A-SVGF), HPG 2018 / PACMCGIT
+- 서지: Christoph Schied, Christoph Peters, Carsten Dachsbacher / Gradient Estimation for Real-Time Adaptive Temporal Filtering / Proc. ACM Comput. Graph. Interact. Tech. 1(2), Article 24, 2018 (HPG 2018) / DOI 10.1145/3233301 / https://cg.ivd.kit.edu/publications/2018/adaptive_temporal_filtering/adaptive_temporal_filtering.pdf
+- 종류: 논문
+- 확인 범위: 서론, 3절(temporal gradient 정의, gradient 샘플 구성), 5.3절 성능, 5.4 한계. 4절 응용(그림자, RAE)은 훑기만.
+- 핵심: history를 쓸지 판단하는 신호(temporal gradient)를 얻으려면 "같은 표면 위치"의 이전과 현재 음영을 비교해야 하는데, 현재 프레임 샘플은 매 프레임 위치와 난수가 달라 직접 비교가 안 된다. 그래서 3×3 화소마다 이전 프레임의 표면 샘플 1개를 현재로 순투영(forward projection)하고 같은 난수로 현재 프레임에서 다시 음영해(예산 일부를 gradient에 전용) 양쪽을 비교하며, 이 희소한 gradient를 ā-trous 필터로 조밀화해 누적 계수 α를 정한다. 현재 깊이로 가려진 순투영 샘플은 버린다. Salvi 계열의 clamp와 달리 "같은 위치 비교" 방식이라 조명/그림자 변화도 잡는다.
+- 비용 정보: NVIDIA Titan Xp, 1920×1080, 60 Hz Dungeon 장면에서 temporal filter 전체가 항상 2 ms 미만이고, gradient 샘플링과 재구성 전체 파이프라인이 1 ms 미만. 서문에서 "1080p에서 2 ms". 구현은 비주얼리티 버퍼와 GPU atomic을 요구한다.
+- 우리 파이프라인과의 관계: 이 논문이 보이는 구조는 "거부 판정을 화소 전체가 아닌 3×3 층당 1표본의 희소 샘플로 하고 이웃 화소로 번지게 한다"는 것이다. 우리 같은 위상 비교(N vs N-2)는 이미 같은 위치 비교이고, 이를 3×3 층당 1화소에서만 하고 나머지는 필터로 채우는 것은 가능한 방향이나, 필터 패스가 추가되면 우리 구조에서 비싸다(빈 패스 약 51 µs). 그러므로 이 논문의 직접 적용 가능성은 낮고 "희소 판정"이라는 발상만 참고.
+- 이미 시험했는지: 아니오.
+- 이전 조사: 있음(brief 목록의 A-SVGF, 본문은 이번에 읽음)
