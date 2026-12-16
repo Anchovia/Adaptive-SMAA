@@ -93,3 +93,23 @@
 - 우리 파이프라인과의 관계: "얇은 형상의 존재는 depth/normal 같은 기하 정보가 이미 갖고 있다"는 점을 이용하는 공간 방식의 대표 사례. 우리 쪽에는 깊이 버퍼가 이미 있어(DX11 + camera/depth reprojection) 깊이로 선 위치를 검출해 weight 패스에서 쓰는 구조의 근거가 된다. 그러나 SRAA는 서브샘플 G-buffer 추가 렌더가 필수라 우리 화면 한 번 읽기 2.5 µs 기준으로는 수백 µs 규모다.
 - 이미 시험했는지: 아니오
 - 이전 조사: 없음
+
+### T5-10 Jimenez, Masia, Echevarria, Navarro, Gutierrez, "Practical Morphological Anti-Aliasing", GPU Pro 2 (2011)
+- 서지: Jorge Jimenez, Belen Masia, Jose I. Echevarria, Fernando Navarro, Diego Gutierrez / Practical Morphological Anti-Aliasing / GPU Pro 2 (ed. W. Engel), A K Peters 2011, pp. 95–113 / https://graphics.unizar.es/papers/JimenezMLAA.pdf (저자 사본)
+- 종류: 논문(책 장)
+- 확인 범위: 결과·논의 절(1.5, 1.6)과 초록. 알고리즘 본문의 패턴 처리는 얇은 선과 직접 관계가 없어 읽지 않음.
+- 핵심: MLAA는 edge로 검출된 실루엣의 패턴 유형(L/Z/U)으로 coverage를 추정하는 방식이라, 한계로 "MSAA와 달리 subpixel 형상을 복원할 수 없다"고 직접 적었다. 얇은 선은 1x 입력에 연속 edge가 없어서 AA 대상이 되지 않거나 패턴 오분류로 흐려진다.
+- 비용 정보: 720p에서 Xbox 360 3.79 ms, GeForce 9800 GTX+ 0.44 ms. 8x MSAA 평균 5 ms 대비 11.80배 빠르다고 보고(여러 게임 평균).
+- 우리 파이프라인과의 관계: 우리 SMAA 공간 단계의 전신. 1x 공간 패스는 1화소 선을 정의상 복원하지 못한다는 근거(1X 기준선에서도 선이 끊기는 이유). 이 방향에서 얻을 개선은 없고, 한계를 확인하는 용도.
+- 이미 시험했는지: 아니오
+- 이전 조사: 없음(MLAA 원전 Reshetov는 이전 조사, 이 장은 별개)
+
+### T5-11 Riley, Arcila, "FidelityFX Super Resolution 2.0" (GDC 2022) 및 FSR2 공개 소스의 thin feature lock
+- 서지: Colin Riley, Thomas Arcila (AMD) / FidelityFX Super Resolution 2.0 / GDC 2022 (2022-03) / https://gpuopen.com/gdc-presentations/2022/GDC_FidelityFX_Super_Resolution_2_0.pdf ; 소스 https://raw.githubusercontent.com/GPUOpen-Effects/FidelityFX-FSR2/master/src/ffx-fsr2-api/shaders/ffx_fsr2_lock.h 와 같은 폴더의 ffx_fsr2_accumulate.h
+- 종류: 발표 + 소스
+- 확인 범위: 슬라이드 전체(PDF 텍스트 추출, 그림 못 봄). 소스는 두 파일을 웹 요약기로 읽었고(원문 코드 직접 열람 아님), lock 상태 저장 텍스처 형식과 StoreNewLocks, UpdateLockStatus 본문은 해당 파일에 없어 못 읽음.
+- 핵심: 이 주제에서 가장 직접적인 문헌. 슬라이드 22~27쪽이 thin feature를 따로 다룬다. 얇은 형상은 지터 열의 몇 샘플에만 잡히므로 color rectification이 입력에서 빠진 순간 history를 깎아 불안정하거나 매우 흐려진다고 진단한다. 대응으로 화소 폭 ridge를 "thin feature"로 검출해 lock을 걸고, 다음 rectification에서 그 history의 가중을 키워 clip되지 않게 한다. lock은 지터 열 길이만큼 유지되다 암묵적으로 소멸하며, 장면이 움직이면 lock도 같이 이동시키고 disocclusion과 저주파 휘도 비교(shading 변화)로 lock을 죽인다. 소스에서 검출은 렌더 해상도 3x3에서 이웃 8개를 중앙 휘도와 비(max/min)로 비교(유사 문턱 1.05)해, 중앙이 비유사 이웃의 극값(ridge)이고 중앙을 포함한 2x2 블록 네 개 중 하나라도 전부 유사하면 탈락하는 규칙이다. 통과하면 해당 화소에 lock 값 1.0을 쓰고, accumulate 패스에서 lock 상태(값과 남은 수명 2채널)를 motion vector로 재투영해 읽어 `max(휘도 불안정 계수, lock 기여)`로 clamp와 non-clamp history를 섞는다. 수명은 프레임당 가중 합에 비례해 줄어든다.
+- 비용 정보: 슬라이드에 GPU별 FSR2 전체 시간 표가 있으나(RX 6800 XT 4K Quality < 1.1 ms 등 "Beta3, 변경 가능") 추출 텍스트에서 열 대응이 불분명해 적지 않음. thin feature lock만의 비용은 원문에 없음.
+- 우리 파이프라인과의 관계: 검출은 현재 프레임 3x3 휘도만 읽으므로(history 읽기 없음) edge/weight 패스급 비용이지만, 검출 결과가 효과를 내려면 다음 프레임에 lock을 재투영해 읽어야 해서 우리가 잰 "count read 6.5 µs, 사슬 누적 6.1 µs"와 같은 종류의 history 읽기가 생긴다. 다만 lock 값은 1채널이라 history 색을 읽는 것보다 싸게 할 수 있는지가 쟁점이다(추정). 우리 T4~TF 사슬은 lock 대신 count를 쌓은 방식이라 구조가 비슷하다.
+- 이미 시험했는지: 부분적으로 예(얇은 선 누적 사슬 T4, T8, L8, S8, RD, TF, `-thin-chain` 5a7dde5, `-thin-cost` 7623290: 모두 ④보다 이동 구간이 느림). FSR2식 ridge 검출 규칙과 지터 길이 기반 수명은 아니오.
+- 이전 조사: 없음
