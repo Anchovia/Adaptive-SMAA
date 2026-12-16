@@ -245,3 +245,23 @@
 - 우리 파이프라인과의 관계: 지터를 켠 채 history를 읽어 "이 화소가 정지한 것과 같다"를 판정하는 방식(Color Flow 제약)이므로 핵심 질문에 직접 해당하는 해법은 아니다(판정에 history 읽기가 필요). 정지 위치에서 지터가 남지 않게 두 프레임만 쓰는 구조는 우리 T2x(t와 t−2 같은 위상 비교)와 닮았다. packed 8비트 SAD 하드웨어 명령은 AMD 전용이라 RTX 3060 Ti에는 해당 없음.
 - 이미 시험했는지: 일부 겹침(같은 위상 색 비교 ERSP)
 - 이전 조사: 없음
+
+### T2-25 Karis, "High Quality Temporal Supersampling", SIGGRAPH 2014 Advances in Real-Time Rendering
+- 서지: Brian Karis (Epic Games) / High Quality Temporal Supersampling / SIGGRAPH 2014 Advances in Real-Time Rendering in Games / https://advances.realtimerendering.com/s2014/epic/TemporalAA.pptx
+- 종류: 발표
+- 확인 범위: 슬라이드 전체와 발표자 노트(PPTX 텍스트 추출, 그림 누락)
+- 핵심: 이 발표의 대역폭·융합 관련 내용은 세 가지다. (1) TAA를 모든 후처리보다 앞에 두고, tone map 후 누적하고 다시 역 tone map해서 후처리에 안티에일리어싱된 입력을 준다. (2) tone mapping 대신 휘도 가중치로 표본을 섞고 가중치를 저장하지 않고 다시 유도해 GPR을 아낀다. (3) 번역 입자 같은 "Responsive AA" 재질은 stencil을 켜서 TAA 패스가 stencil을 검사해 최소 feedback만 쓰게 한다. 모든 화소가 같은 jitter를 공유하므로 필터 가중치는 CPU에서 계산해 uniform으로 넘긴다.
+- 비용 정보: 원문에 ms 수치 없음("높은 성능", NVIDIA K1 태블릿에서도 충분히 빠르다는 정성 서술).
+- 우리 파이프라인과의 관계: stencil로 화소별 TAA 경로를 나누는 선례(우리 선택 경로의 stencil과 같은 계열). jitter를 켠 채 건너뛴 화소가 흔들리는 문제에 대해서는 이 발표가 "TAA는 방화벽이라 TAA 뒤에 오는 비색상 값은 jitter한다"고 경고하는 것과 같은 맥락이다. history 읽기 비용 자체는 다루지 않는다.
+- 이미 시험했는지: 일부 겹침(stencil 선택 경로)
+- 이전 조사: 있음(Karis 2014, 서지. 이번에 본문을 읽음)
+
+### T2-26 Sousa, "Graphics Gems from CryENGINE 3", SIGGRAPH 2013 Advances in Real-Time Rendering
+- 서지: Tiago Sousa (Crytek) / Graphics Gems from CryENGINE 3 / SIGGRAPH 2013 Advances in Real-Time Rendering in Games / https://advances.realtimerendering.com/s2013/Sousa_Graphics_Gems_CryENGINE3.pptx
+- 종류: 발표
+- 확인 범위: 슬라이드 전체와 발표자 노트(PPTX 텍스트 추출, 그림 누락)
+- 핵심: SMAA 1TX는 현재 색, 재투영된 누적 색, 현재 프레임 이웃 4개(네 모서리)만 읽어 min/max로 누적 색을 clamp하는 구조이고, 슬라이드가 "겨우 텍스처 읽기 4번 추가와 약간의 ALU"로 요약한다. render target 쓰기 비용은 NVIDIA와 AMD(GCN)에서 RT 개수만큼 더해진다(Export Cost = Cost(RT0)+Cost(RT1)+…)고 적고, GCN에서 fat format의 bilinear 샘플링은 half rate이므로 R11G11B10F를 권한다. 다른 후처리와 비용을 합치는 예로 DOF의 첫 downscale을 bloom용 HDR downscale에 합치고 near/far HDR 입력을 R11G11B10F로 한 패스에서 만든다.
+- 비용 정보: AMD HD 7970, 1080p. DOF 분리 필터 1회차 0.426 ms + 2회차 0.094 ms = 0.52 ms, motion blur 분리 필터 0.236 ms ×2 = 0.472 ms. TAA 자체 ms는 원문에 없음.
+- 우리 파이프라인과의 관계: (1) 이웃 읽기를 4개로 줄이는 설계의 선례로, 우리 neighborhood 판정에서 3×3 대신 4~5탭으로 줄이는 근거가 된다. (2) render target 둘 이상을 쓸 때 쓰기 비용이 RT 수만큼 더해진다는 서술은 FR의 render target 2개 쓰기 비용의 성격을 설명한다(FR은 neighborhood +18.8~19.6 µs, 이 중 쓰기 몫은 분리 측정되지 않음). (3) history 형식을 R11G11B10F처럼 작게 하라는 권고(TSR FAQ와 같은 방향).
+- 이미 시험했는지: 아니오(이웃 4탭 clamp, history 형식 축소는 시험 안 함)
+- 이전 조사: 없음
