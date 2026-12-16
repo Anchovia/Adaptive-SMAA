@@ -517,7 +517,7 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
     // Selected route and T2x-R: camera velocity (current UV - previous UV) from the scene depth and the current
     // and previous view-projection matrices. The camera carries the jitter; the previous matrix and the still test
     // use the unjittered one. The selected route and T2x-R Fast skip the pass on frames with the previous frame's camera.
-    bool cameraStill = false;
+    bool cameraStill = false, fusedDepthVelocity = false;
     m_lastFrameStillVariant = 0; m_lastFrameVelocitySkipped = false; m_lastFrameCameraJittered = false; m_lastFramePhaseCheck = false; m_lastFramePhaseMotionCheck = false; m_lastFrameMovingObjects = 0;   // validation harness
     bool phaseMotion = false;   // Edge T2x-R variant 6: the reprojected same-phase check runs in this frame
     if( m_selectedTemporal || m_nativeReprojection )
@@ -550,6 +550,10 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
             m_reprojectionConstantsBuffer.Update( deviceContext, m_reprojectionConstants );
 
             m_temporalVelocityZero = false;
+            // T2x-R Fast with the depth velocity (O/A-FRDE): the neighborhood pass computes it (with valid history).
+            fusedDepthVelocity = m_fusedResolve && m_fusedDepthVelocity && !m_fusedEdgeSelective && m_temporalHistoryValid;
+            if( !fusedDepthVelocity )
+            {
             deviceContext.SetRenderTarget( m_temporalVelocity, nullptr, true );
             vaGraphicsItem velocityRenderItem;
             deviceContext.FillFullscreenPassRenderItem( velocityRenderItem );
@@ -560,6 +564,7 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
             deviceContext.SetRenderTarget( nullptr, nullptr, false );
             if( velocityResult != vaDrawResultFlags::None )
                 return velocityResult;
+            }
         }
 
         // Object motion vectors (SetObjectMotionVectors): the rigid objects whose world transform changed since the
@@ -728,6 +733,12 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
         const bool phaseRing = m_fusedEdgeSelective && m_fusedEdgeVariant >= 5 && m_temporalHistoryPrevious2 != nullptr;
         if( phaseRing && m_phaseFrames >= 2 && (m_fusedSameCameraRun >= 2 || phaseMotion) )
             fused.previous2 = m_temporalHistoryPrevious2->SafeCast<vaTextureDX11*>( )->GetSRV( );
+        if( fusedDepthVelocity )
+        {
+            fused.depthVelocity = true;
+            fused.depth = optionalDepth->SafeCast<vaTextureDX11*>( )->GetSRV( );
+            fused.reprojectionConstants = m_reprojectionConstantsBuffer.GetBuffer( )->SafeCast<vaConstantBufferDX11*>( )->GetBuffer( );
+        }
         if( phaseMotion )
         {
             fused.phaseMotion = true;
@@ -886,10 +897,14 @@ SMAATechniqueInterface* vaSMAAWrapperDX11::CreateTechnique( const char * _name, 
     string psVersion = "ps_4_1";
 
     // T2x-R Fast: SMAA's neighborhood pass (T2x, blend factor 1) with the resolve; two outputs, no blending.
-    if( name == "FusedT2xReprojectionNeighborhoodPS" )
+    // "|5": the camera velocity from the depth in this pass (FUSED_VELOCITY 5, integer operations: ps_5_0).
+    if( name == "FusedT2xReprojectionNeighborhoodPS" || name == "FusedT2xReprojectionNeighborhoodPS|5" )
     {
+        const bool depthVelocity = name.size( ) > 34;
+        if( depthVelocity )
+            shaderMacros.push_back( { "FUSED_VELOCITY", "5" } );
         tech->VS->CreateShaderAndILFromFile( shaderFileName, vsVersion, "DX10_SMAANeighborhoodBlendingVS", inputElements, shaderMacros, true );
-        tech->PS->CreateShaderFromFile( L"SMAA/FusedT2xReprojection.hlsl", psVersion, name, shaderMacros, true );
+        tech->PS->CreateShaderFromFile( L"SMAA/FusedT2xReprojection.hlsl", depthVelocity ? "ps_5_0" : psVersion, "FusedT2xReprojectionNeighborhoodPS", shaderMacros, true );
         tech->DSS = m_DisableDepthStencil;
         tech->BS = m_NoBlending;
         for( int i = 0; i < 4; i++ ) tech->BlendFactor[i] = 0;

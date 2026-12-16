@@ -69,7 +69,7 @@ class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
     // noSkip: T2x-R Fast with the velocity pass on every frame (validation only).
     // edge: Edge T2x-R selection, 0 both sides of an edge, 1 3x3 neighbourhood, 2 both sides + jitter-consistent detail, 3 the same with a cross range, 4 with a difference band, 5 band + same-phase check, 6 the same check also with a moving camera, 7 variant 6 with the reverse test, 8 variant 5 with a two-sided history test in the other frames, 9 both tests of 7 and 8 (validation only).
     // objVel: object motion vectors over the camera velocity (SetObjectMotionVectors; the -OV modes, never called -R).
-    struct Mode {const char *name; CMAA2Sample::AAType aa; int preset; int temporal=-1; bool noSkip=false; int edge=0; bool objVel=false;};
+    struct Mode {const char *name; CMAA2Sample::AAType aa; int preset; int temporal=-1; bool noSkip=false; int edge=0; bool objVel=false; bool depthVelocity=false;};
     std::vector<Mode> m_modes;
     bool m_showcase,m_minecraft,m_s2x,m_micro=false,m_started=false,m_done=false,m_failed=false,m_rendered=false;
     bool m_object=false,m_objectLogged=false;   // bistro-object: camera still for all frames, the scooter moves
@@ -92,7 +92,7 @@ class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
         s->GetSettings().Preset=(vaSMAAWrapper::Preset)c.preset;
         s->GetSettings().TemporalEnabled=c.temporal>=0;
         if(c.temporal>=0)s->GetSettings().TemporalMethod=(vaSMAAWrapper::Temporal)c.temporal;
-        s->SetFusedStillSkipDisabled(c.noSkip);s->SetFusedEdgeVariant(c.edge);s->SetObjectMotionVectors(c.objVel);
+        s->SetFusedStillSkipDisabled(c.noSkip);s->SetFusedEdgeVariant(c.edge);s->SetObjectMotionVectors(c.objVel);s->SetFusedDepthVelocity(c.depthVelocity);
         m_parent.Settings().CurrentAAOption=c.aa;
         s->ResetTemporalHistory();m_frame=-60;m_rendered=false;
         m_lastProgress=m_parent.GetApplication().GetTimeFromStart();
@@ -170,6 +170,8 @@ public:
                  {"A-SEL-High",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_HIGH,2},{"A-SEL-Medium",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_MEDIUM,2},{"A-SEL-Low",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_LOW,2},
                  // T2x-R Fast (fused resolve, still frames without the velocity pass) and the fused resolve alone
                  {"O-FR",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3},{"O-FR-NS",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3,true},{"A-FR",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3},
+                 // T2x-R Fast without the velocity pass: the neighborhood pass computes the camera velocity bit-exactly (FUSED_VELOCITY 5)
+                 {"O-FRDE",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3,false,0,false,true},{"A-FRDE",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3,false,0,false,true},
                  // Edge T2x-R (the T2x-R Fast resolve only next to SMAA edges, jitter on in every frame)
                  {"O-ER",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4},{"A-ER",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4},
                  {"O-ER3",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,1},{"A-ER3",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,1},
@@ -294,7 +296,7 @@ public:
 // frame ID 6 frames later (x: metrics). After a 30 s precondition each mode renders 300 warm-up frames and 240 (Smoke,
 // 1 run) or 4,800 (Benchmark, 6 runs, mode order reversed every other run) measured frames. No PNG; UI hidden.
 class BenchItemImprovedSmaaTiming : public AutoBenchToolWorkItem {
-    struct Mode {const char *name; CMAA2Sample::AAType aa; int temporal; bool noSkip=false; int edge=0; bool objVel=false;};
+    struct Mode {const char *name; CMAA2Sample::AAType aa; int temporal; bool noSkip=false; int edge=0; bool objVel=false; bool depthVelocity=false;};
     std::vector<Mode> m_modes;
     bool m_minecraft,m_objectCam,m_started=false,m_done=false,m_failed=false,m_rendered=false;   // m_objectCam: bistro-object-cam (the scooter moves with the camera path)
     std::deque<std::pair<int64,int>> m_pending;   // measured frames not read yet: (frame ID, harness frame)
@@ -313,7 +315,7 @@ class BenchItemImprovedSmaaTiming : public AutoBenchToolWorkItem {
         s->GetSettings().Preset=vaSMAAWrapper::PRESET_ULTRA;
         s->GetSettings().TemporalEnabled=c.temporal>=0;
         if(c.temporal>=0)s->GetSettings().TemporalMethod=(vaSMAAWrapper::Temporal)c.temporal;
-        s->SetFusedStillSkipDisabled(c.noSkip);s->SetFusedEdgeVariant(c.edge);s->SetObjectMotionVectors(c.objVel);s->SetStageTimers(m_stages);
+        s->SetFusedStillSkipDisabled(c.noSkip);s->SetFusedEdgeVariant(c.edge);s->SetObjectMotionVectors(c.objVel);s->SetFusedDepthVelocity(c.depthVelocity);s->SetStageTimers(m_stages);
         m_parent.Settings().CurrentAAOption=c.aa;
         s->ResetTemporalHistory();m_frame=-300;m_samples.clear();m_pending.clear();m_rendered=false;
         m_lastProgress=m_parent.GetApplication().GetTimeFromStart();
@@ -351,6 +353,7 @@ public:
         using AA=CMAA2Sample::AAType;
         // case 4 (SMAA + T2x-R), the shipped Improved, T2x-R Fast, its parts (fused resolve alone) and T2x-R with Adaptive.
         m_modes={{"O-T2X-R",AA::SMAA,1},{"O-FR-NS",AA::SMAA,3,true},{"O-FR",AA::SMAA,3},{"A-T2X-R",AA::SMAA_Adaptive,1},{"A-FR",AA::SMAA_Adaptive,3},{"A-SEL",AA::SMAA_Adaptive,2},
+                 {"O-FRDE",AA::SMAA,3,false,0,false,true},{"A-FRDE",AA::SMAA_Adaptive,3,false,0,false,true},
                  {"O-ER",AA::SMAA,4},{"A-ER",AA::SMAA_Adaptive,4},{"O-ER3",AA::SMAA,4,false,1},{"A-ER3",AA::SMAA_Adaptive,4,false,1},{"O-ERD",AA::SMAA,4,false,2},{"A-ERD",AA::SMAA_Adaptive,4,false,2},{"O-ERD5",AA::SMAA,4,false,3},{"A-ERD5",AA::SMAA_Adaptive,4,false,3},{"O-ERDB",AA::SMAA,4,false,4},{"A-ERDB",AA::SMAA_Adaptive,4,false,4},{"O-ERSP",AA::SMAA,4,false,5},{"A-ERSP",AA::SMAA_Adaptive,4,false,5},{"O-ERSM",AA::SMAA,4,false,6},{"A-ERSM",AA::SMAA_Adaptive,4,false,6},{"O-ERSW",AA::SMAA,4,false,7},{"A-ERSW",AA::SMAA_Adaptive,4,false,7},{"O-ERSH",AA::SMAA,4,false,8},{"A-ERSH",AA::SMAA_Adaptive,4,false,8},{"O-ERSC",AA::SMAA,4,false,9},{"A-ERSC",AA::SMAA_Adaptive,4,false,9},
                  {"O-T2X-OV",AA::SMAA,1,false,0,true},{"A-T2X-OV",AA::SMAA_Adaptive,1,false,0,true},{"O-ERSP-OV",AA::SMAA,4,false,5,true},{"A-ERSP-OV",AA::SMAA_Adaptive,4,false,5,true},{"O-ERSC-OV",AA::SMAA,4,false,9,true},{"A-ERSC-OV",AA::SMAA_Adaptive,4,false,9,true}};
         // IMPROVED_SMAA_ONLY=<name,name,...>: only these modes (short trials; the report records the list).

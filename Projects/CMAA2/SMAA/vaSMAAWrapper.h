@@ -76,6 +76,7 @@ namespace VertexAsylum
         bool                        m_nativeReprojection            = false;  // ... with camera/depth reprojection (T2x-R)
         bool                        m_fusedResolve                  = false;  // ... with the resolve in the neighborhood pass (T2x-R Fast)
         bool                        m_fusedEdgeSelective            = false;  // ... only next to SMAA edges (Edge T2x-R)
+        bool                        m_fusedDepthVelocity            = false;  // validation harness: T2x-R Fast with the camera velocity computed in the neighborhood pass (FUSED_VELOCITY 5, O/A-FRDE)
         int                         m_fusedEdgeVariant              = 4;      // Edge T2x-R selection (SMAA::FusedResolveTargets::edgeVariant); the demo uses 4 (edges + difference band), the validation harness sets each mode's
         bool                        m_fusedStillSkipDisabled        = false;  // validation harness: T2x-R Fast with the velocity pass on every frame
         bool                        m_selectedTemporal              = false;  // selected temporal route with (c') Cross5
@@ -143,6 +144,7 @@ namespace VertexAsylum
         // flips Y. T2x and T2x-R jitter every frame, the selected route only its still frames.
         void                        SetFusedStillSkipDisabled( bool disabled )  { m_fusedStillSkipDisabled = disabled; }   // validation harness
         void                        SetFusedEdgeVariant( int variant )          { m_fusedEdgeVariant = variant; }           // validation harness
+        void                        SetFusedDepthVelocity( bool depth )         { m_fusedDepthVelocity = depth; }           // validation harness
         vaVector2                   GetTemporalJitterOffset( ) const    { return !(m_nativeT2x || (m_selectedTemporal && m_stillJitter)) ? vaVector2( 0.0f, 0.0f ) : (m_temporalFrameIndex == 0 ? vaVector2( 0.25f, 0.25f ) : vaVector2( -0.25f, -0.25f )); }
         // The depth test reads the previous frame's scene depth. Instead of copying it, Draw() keeps the depth buffer
         // it was given and asks the application to render the next frame into another one (true once per request).

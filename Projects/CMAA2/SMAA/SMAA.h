@@ -142,6 +142,9 @@ class SMAA {
             bool phaseMotion = false;               // Variants 6 and 7: the camera moved in t-2..t (reprojected check, needs depth and reprojectionConstants).
             ID3D11ShaderResourceView *depth = nullptr;          // Variant 6 with phaseMotion: this frame's depth (t13).
             ID3D11Buffer *reprojectionConstants = nullptr;      // Variant 6 with phaseMotion: SMAAReprojectionConstants (b1) with PreviousViewProj2.
+            bool depthVelocity = false;             // T2x-R Fast (not edge-selective): the camera velocity from depth and
+                                                    // reprojectionConstants in the neighborhood pass, bit-exact with the
+                                                    // velocity pass on the measured GPU (FUSED_VELOCITY 5); validation harness.
         };
 
         /**
@@ -368,6 +371,7 @@ class SMAA {
         SMAATechniqueInterface *        selectedEdgeTechniques[4];  // [input]
         SMAATechniqueInterface *        selectedNeighborhoodTechnique, *selectedSeedResolveTechnique, *selectedCross5ResolveTechnique;
         SMAATechniqueInterface *        fusedReprojectionNeighborhoodTechnique;    // only with reprojection
+        SMAATechniqueInterface *        fusedDepthVelocityNeighborhoodTechnique;   // ... with FusedResolveTargets::depthVelocity
         SMAATechniqueInterface *        fusedEdgeNeighborhoodTechniques[10];        // Edge T2x-R [edgeVariant], only with reprojection
         SMAATechniqueInterface *        selectedNeighborhoodStillTechniques[2]; // replaced still frames: [stillVariant - 1]
 

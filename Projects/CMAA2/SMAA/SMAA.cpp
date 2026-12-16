@@ -27,6 +27,8 @@
  */
 
 #include <cassert>
+#include <cmath>
+#include <cstring>
 #include <sstream>
 #include <stdexcept>
 
@@ -133,6 +135,18 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     string pixelSizeText = s.str();
     D3D_SHADER_MACRO renderTargetMetricsMacro = { "SMAA_RT_METRICS", pixelSizeText.c_str() };
     defines.push_back(renderTargetMetricsMacro);
+
+    // The texcoord step of the framework's full-screen triangle as the measured GPU interpolates it (FusedPassTexcoord
+    // in FusedT2xReprojection.hlsl): (2 * height, 2 * width) * RN(1 / (2 width * 2 height)), rounded toward zero.
+    const float inverseArea = 1.0f / (float(2 * width) * float(2 * height));
+    auto towardZero = [](double p) { float f = float(p); if (std::fabs(double(f)) > std::fabs(p)) f = std::nextafter(f, 0.0f); return f; };
+    auto floatBits = [](float f) { unsigned int u; std::memcpy(&u, &f, sizeof(u)); return u; };
+    stringstream st;
+    st << "float2(asfloat(" << floatBits(towardZero(4.0 * height * double(inverseArea))) << "u), asfloat("
+       << floatBits(towardZero(4.0 * width * double(inverseArea))) << "u))";
+    string texcoordStepText = st.str();
+    D3D_SHADER_MACRO texcoordStepMacro = { "FUSED_TEXCOORD_STEP", texcoordStepText.c_str() };
+    defines.push_back(texcoordStepMacro);
 
     // Setup the preset macro:
     D3D_SHADER_MACRO presetMacros[] = {
@@ -263,6 +277,7 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     selectedSeedResolveTechnique    = techniqueManagerInterface->CreateTechnique("SelectedSeedResolvePS", defines);
     selectedCross5ResolveTechnique  = techniqueManagerInterface->CreateTechnique("SelectedResolveVelocityCross5PS", defines);
     fusedReprojectionNeighborhoodTechnique = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS", defines) : nullptr;
+    fusedDepthVelocityNeighborhoodTechnique = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS|5", defines) : nullptr;
     static const char * const detailRange[] = { "9", "9", "9", "5", "0", "0", "0", "0", "0", "0" };
     for (int variant = 0; variant < 10; variant++) {
         std::vector<D3D_SHADER_MACRO> edgeDefines(defines.begin(), defines.end() - 1);
@@ -324,6 +339,7 @@ void SMAA::go(ID3D11DeviceContext * context,
     assert(((mode == MODE_SMAA_1X  || mode == MODE_SMAA_T2X) &&  pass == 0) ||
            ((mode == MODE_SMAA_S2X || mode == MODE_SMAA_4X)  && (pass == 0  || pass == 1)));
     assert(fused == nullptr || (selected == nullptr && mode == MODE_SMAA_T2X && fusedReprojectionNeighborhoodTechnique != nullptr));
+    assert(fused == nullptr || !fused->depthVelocity || (!fused->edgeSelective && fused->depth != nullptr && fused->reprojectionConstants != nullptr));
     const bool edgeSelective = fused != nullptr && fused->edgeSelective;
 
     // Save the state:
@@ -731,7 +747,7 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
     const int still = (selected && selected->stillPrevious) ? selected->stillVariant : 0;
     assert( (selected == nullptr || (selected->stillPrevious != nullptr) == (selected->stillVariant != 0)) && still >= 0 && still <= 2 );
     assert( (still == 1) == (selected && selected->stillPrevious2 != nullptr) && (still == 2) == (selected && selected->stillDepth != nullptr && selected->stillPreviousDepth != nullptr) );
-    (still ? selectedNeighborhoodStillTechniques[still - 1] : selected ? selectedNeighborhoodTechnique : fused ? (fused->edgeSelective ? fusedEdgeNeighborhoodTechniques[FusedEdgeTechnique( *fused )] : fusedReprojectionNeighborhoodTechnique) : neighborhoodBlendingTechnique)->ApplyStates( context );
+    (still ? selectedNeighborhoodStillTechniques[still - 1] : selected ? selectedNeighborhoodTechnique : fused ? (fused->edgeSelective ? fusedEdgeNeighborhoodTechniques[FusedEdgeTechnique( *fused )] : fused->depthVelocity ? fusedDepthVelocityNeighborhoodTechnique : fusedReprojectionNeighborhoodTechnique) : neighborhoodBlendingTechnique)->ApplyStates( context );
     // Replaced still frame: the previous spatial frame (t4), then the spatial frame t-2 (t13) or the two depths (t14, t15).
     ID3D11ShaderResourceView *stillViews[3] = { still ? selected->stillPrevious2 : nullptr, still ? selected->stillDepth : nullptr, still ? selected->stillPreviousDepth : nullptr };
     if( still )
@@ -753,7 +769,8 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
         context->PSSetShaderResources( 12, 1, &previous2 );
         // Variant 6 in a frame whose camera moved in t-2..t: this frame's depth (t13) and the reprojection constants (b1).
         const int technique = fused->edgeSelective ? FusedEdgeTechnique( *fused ) : 0;
-        if( technique == 6 || technique == 7 || technique == 9 )
+        // T2x-R Fast with the depth velocity: the same depth (t13) and constants (b1).
+        if( technique == 6 || technique == 7 || technique == 9 || fused->depthVelocity )
         {
             assert( fused->depth != nullptr && fused->reprojectionConstants != nullptr );
             context->PSSetShaderResources( 13, 1, &fused->depth );
