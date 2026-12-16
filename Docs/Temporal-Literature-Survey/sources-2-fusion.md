@@ -240,9 +240,9 @@
 - 서지: Michal Drobot (Ubisoft Montreal) / Hybrid Reconstruction Anti-Aliasing (발표 노트판 PDF) / SIGGRAPH 2014 Advances in Real-Time Rendering in Games / https://advances.realtimerendering.com/s2014/drobot/HRAA_notes_final.pdf
 - 종류: 발표
 - 확인 범위: 일부(PDF에서 노트 텍스트만 추출. 슬라이드 그림과 수식, 성능 표는 못 봄. 49~75번 슬라이드 부근 노트를 읽음)
-- 핵심: 지수 history buffer는 stabilization에 편하지만 history에서 표본 하나를 빼지 못해 유한 패턴이 수렴하지 않는다고 한다. 대안으로 서로 다른 두 프레임만 supersampling에 쓰고 "Motion Flow" 제약(가림 해제 정확성)과 "Color Flow" 제약(색 신선도, 정지 위치에서 지터 없음)을 둔다. 유사도 검사는 SAD 같은 이웃 유사도 지표를 쓰고, AMD GCN은 packed 8비트 SAD 명령을 하드웨어로 지원한다고 적는다. history 재샘플링은 bilinear가 안정적이지만 과하게 번지고(상대 속도가 0.5 texel/프레임이면 최대로 번짐), 보정 방식 중 일부는 메모리 접근 수와 대역폭을 줄인다고 쓴다.
+- 핵심: 지수 history buffer는 stabilization에 편하지만 history에서 표본 하나를 빼지 못해 유한 패턴이 수렴하지 않는다고 한다. 대안으로 서로 다른 두 프레임만 supersampling에 쓰고 "Motion Flow" 제약(가림 해제 정확성)과 "Color Flow" 제약(색 신선도, 정지 위치에서 흔들림 없음)을 둔다. 유사도 검사는 SAD 같은 이웃 유사도 지표를 쓰고, AMD GCN은 packed 8비트 SAD 명령을 하드웨어로 지원한다고 적는다. history 재샘플링은 bilinear가 안정적이지만 과하게 번지고(상대 속도가 0.5 texel/프레임이면 최대로 번짐), 보정 방식 중 일부는 메모리 접근 수와 대역폭을 줄인다고 쓴다.
 - 비용 정보: 원문(추출한 노트)에 ms 수치 없음.
-- 우리 파이프라인과의 관계: 지터를 켠 채 history를 읽어 "이 화소가 정지한 것과 같다"를 판정하는 방식(Color Flow 제약)이므로 핵심 질문에 직접 해당하는 해법은 아니다(판정에 history 읽기가 필요). 정지 위치에서 지터가 남지 않게 두 프레임만 쓰는 구조는 우리 T2x(t와 t−2 같은 위상 비교)와 닮았다. packed 8비트 SAD 하드웨어 명령은 AMD 전용이라 RTX 3060 Ti에는 해당 없음.
+- 우리 파이프라인과의 관계: 새 프레임과 이전 프레임의 유사도를 SAD로 비교하는 방식(Color Flow 제약)이라 판정에 history 읽기가 필요하므로 핵심 질문의 해법은 아니다. 두 프레임만 쓰고 정지 위치에서 노이즈가 남지 않게 하는 구조는 우리 T2x의 같은 위상 색 비교와 닮았다. packed 8비트 SAD 하드웨어 명령은 AMD 전용이라 RTX 3060 Ti에는 해당 없음.
 - 이미 시험했는지: 일부 겹침(같은 위상 색 비교 ERSP)
 - 이전 조사: 없음
 
@@ -250,9 +250,9 @@
 - 서지: Brian Karis (Epic Games) / High Quality Temporal Supersampling / SIGGRAPH 2014 Advances in Real-Time Rendering in Games / https://advances.realtimerendering.com/s2014/epic/TemporalAA.pptx
 - 종류: 발표
 - 확인 범위: 슬라이드 전체와 발표자 노트(PPTX 텍스트 추출, 그림 누락)
-- 핵심: 이 발표의 대역폭·융합 관련 내용은 세 가지다. (1) TAA를 모든 후처리보다 앞에 두고, tone map 후 누적하고 다시 역 tone map해서 후처리에 안티에일리어싱된 입력을 준다. (2) tone mapping 대신 휘도 가중치로 표본을 섞고 가중치를 저장하지 않고 다시 유도해 GPR을 아낀다. (3) 번역 입자 같은 "Responsive AA" 재질은 stencil을 켜서 TAA 패스가 stencil을 검사해 최소 feedback만 쓰게 한다. 모든 화소가 같은 jitter를 공유하므로 필터 가중치는 CPU에서 계산해 uniform으로 넘긴다.
+- 핵심: 이 발표의 대역폭·융합 관련 내용은 세 가지다. (1) 후처리 앞에서 입력을 tone map한 뒤 누적하고 출력을 역 tone map해, 후처리에 안티에일리어싱된 입력을 준다. (2) tone mapping 대신 휘도로 가중치를 매기고, 가중치를 저장하지 않고 다시 유도해 GPR을 아낀다. (3) 불꽃 같은 작은 투명 입자의 "Responsive AA" 재질은 stencil을 켜서 TAA 패스가 stencil을 검사하고 history 반영을 최소로 하게 한다. 모든 화소가 같은 jitter를 공유하므로 필터 가중치는 CPU에서 계산해 uniform으로 넘긴다.
 - 비용 정보: 원문에 ms 수치 없음("높은 성능", NVIDIA K1 태블릿에서도 충분히 빠르다는 정성 서술).
-- 우리 파이프라인과의 관계: stencil로 화소별 TAA 경로를 나누는 선례(우리 선택 경로의 stencil과 같은 계열). jitter를 켠 채 건너뛴 화소가 흔들리는 문제에 대해서는 이 발표가 "TAA는 방화벽이라 TAA 뒤에 오는 비색상 값은 jitter한다"고 경고하는 것과 같은 맥락이다. history 읽기 비용 자체는 다루지 않는다.
+- 우리 파이프라인과의 관계: stencil로 화소별 TAA 경로를 나누는 선례(우리 선택 경로의 stencil과 같은 계열). 발표 노트는 TAA 뒤에서 쓰는 색 이외의 값(depth 등)은 jitter 때문에 흔들린다고 경고하는데, jitter를 켠 채 건너뛴 화소가 흔들리는 우리 문제와 같은 종류의 제약이다. history 읽기 비용 자체는 다루지 않는다.
 - 이미 시험했는지: 일부 겹침(stencil 선택 경로)
 - 이전 조사: 있음(Karis 2014, 서지. 이번에 본문을 읽음)
 
@@ -265,3 +265,72 @@
 - 우리 파이프라인과의 관계: (1) 이웃 읽기를 4개로 줄이는 설계의 선례로, 우리 neighborhood 판정에서 3×3 대신 4~5탭으로 줄이는 근거가 된다. (2) render target 둘 이상을 쓸 때 쓰기 비용이 RT 수만큼 더해진다는 서술은 FR의 render target 2개 쓰기 비용의 성격을 설명한다(FR은 neighborhood +18.8~19.6 µs, 이 중 쓰기 몫은 분리 측정되지 않음). (3) history 형식을 R11G11B10F처럼 작게 하라는 권고(TSR FAQ와 같은 방향).
 - 이미 시험했는지: 아니오(이웃 4탭 clamp, history 형식 축소는 시험 안 함)
 - 이전 조사: 없음
+
+---
+
+## 이 주제의 후보 아이디어
+
+문헌에서 jitter를 켠 채 history를 읽지 않고 "resolve가 필요 없다"를 판정하는 방법은 찾지 못했다(아래 "확인 못 한 출처" 앞의 정리 참조). 아래는 패스 융합과 읽기·쓰기 비용 쪽에서 우리 측정과 이어지는 후보다. µs는 모두 우리 측정(화면 전체 texel 읽기 약 2.5 µs 등)에서 뺀 추정이다.
+
+1. **경계 판정 읽기를 단채널로 묶어 Gather 1번으로**
+   - 바뀌는 비용 요소: ERSP의 경계 선택 비용(현재와 이전 raw edge 3곳씩, 읽기 6번 ≈ 15 µs 추정). 이동과 정지 모두.
+   - 방향과 근거: gather4는 채널 하나의 texel 4개만 돌려주므로(T2-18) 2채널(RG8) 텍스처는 위치당 gather가 2번 필요하고, 기존 Gather 시험(G, +6.5~7.5 µs)이 느렸던 이유가 이것일 수 있다. NVIDIA는 단일 채널 Gather가 연속 Sample보다 지연을 거의 4배 줄인다고 하고(T2-01), AMD도 Gather4가 주소 계산과 텍스처 유닛 트래픽을 줄인다고 한다(T2-04). CMAA2는 edge를 4비트/화소로 묶어 둔다(T2-06). edge를 R8 하나에 비트로 묶으면 위치당 Gather가 1번이 되어 읽기 6번이 2번이 될 수 있다. 이득이 있다면 상한은 읽기 4번 × 2.5 µs ≈ 10 µs 안팎이고, weight 패스의 edge 해독 비용이 더해진다. 해독이 weight 패스 비용을 늘리면 상쇄된다.
+   - ④ 품질 위험: 없음(같은 판정, 출력 동일해야 함). 단 SMAA edge 텍스처 형식이 바뀌어 weight 패스 수정이 필요하다.
+   - 시험 방법: G가 읽은 텍스처의 채널 수를 먼저 확인한다. 2채널이면 edge 패스 출력만 R8 비트 패킹으로 바꾸고 ERSP 선택부만 Gather로 바꿔 O-ERSP와 비교한다. 6절의 G("같은 texel Gather")와 대상 텍스처가 다르면 6절과 겹치지 않는다. 6절의 N과도 다르다(UAV 마스크 아님).
+   - 근거 출처: T2-18, T2-01, T2-04, T2-06.
+
+2. **정지 프레임에서 history를 Load(점 읽기)로**
+   - 바뀌는 비용 요소: resolve 또는 FR neighborhood의 history 읽기. 정지 구간만(카메라 행렬이 같으면 CPU가 이미 안다).
+   - 방향과 근거: 정지 프레임은 재투영 좌표가 화소 중심이므로 bilinear 보간이 필요 없다. NVIDIA는 native 해상도로 읽는 텍스처에서 점 필터가 TEX 유닛 빠른 경로를 타 최대 2배라고 한다(T2-01). 같은 texel이므로 출력은 그대로여야 한다(고정 소수점 가중치 반올림 차이는 확인 필요). 이득 크기는 읽기 1번 비용(약 2.5 µs) 이하로 추정하며, 정지 구간 FR(15.4 µs)과 ERSP(38.8 µs)에 적용할 수 있다.
+   - ④ 품질 위험: 거의 없음(같은 texel). 반올림 차이가 있으면 최대 1/255.
+   - 시험 방법: 정지 프레임 전용 셰이더 변형에서 history `Sample`을 `Load`로 바꾸고 FR 정지 시간을 비교한다. 7절의 "정지 프레임만 다른 처리" 조합 중 가장 값싼 것이다.
+   - 근거 출처: T2-01, T2-16.
+
+3. **판정용 단채널 보조 buffer(R8)를 따로 두고 history 읽기를 조건부로**
+   - 바뀌는 비용 요소: 선택 화소가 아닌 화소의 history 읽기. 이동·정지 모두.
+   - 방향과 근거: 재투영 위치의 깊이 하나만 읽어 history 재사용 여부를 판정하는 Nehab 방식(T2-17), 판정용 R8 mask를 앞 패스에서 만들고 비싼 history 색 읽기는 그 뒤 조건부로 하는 FSR2 accumulate(T2-19, T2-13)와 같은 구조다. 우리 경우 이전 프레임의 "정지, 평탄" 판정을 neighborhood 패스가 R8 render target으로 함께 쓰고 다음 프레임이 먼저 읽는다. 그러나 우리 측정으로는 history 색 한 번 읽기가 약 2.5 µs이고 R8 쓰기(MRT 추가, T2-26)와 R8 읽기가 새로 들어가므로, 순이득은 많아야 몇 µs로 추정되고 ERSP와 FR의 격차(이동 16~19, 정지 23 µs)를 메우지 못할 가능성이 크다. 또 건너뛴 화소는 jitter된 현재 색을 그대로 내므로 평탄하지 않은 화소는 흔들린다(인계 문서의 핵심 문제는 그대로 남는다).
+   - ④ 품질 위험: 판정이 한 프레임 늦다. 새로 생긴 세부가 한 프레임 동안 history 없이 나온다.
+   - 시험 방법: 실제 구현 전에 정지 구간에서 "판정 buffer 읽기만" 추가한 최소 변형으로 비용 상한부터 잰다.
+   - 근거 출처: T2-17, T2-19, T2-13, T2-26.
+
+4. **edge 패스 마스크 쓰기를 UAV 대신 render target으로, 전 채널 쓰기로**
+   - 바뀌는 비용 요소: 6절의 N(edge 패스 UAV 마스크 +23~29 µs)이 늘린 edge 패스 시간.
+   - 방향과 근거: UAV로 부분 쓰기를 하면 압축 오버헤드가 커진다는 AMD 설명(T2-03, T2-14)과 UAV 쓰기가 Early-Z를 끌 수 있다는 NVIDIA 설명(T2-01)이 있다. 반대로 Unity HDRP는 전체 화면 pixel shader에서 UAV로 history를 쓴다(T2-21). 마스크를 render target 하나로 쓰되 `discard` 없이 모든 화소를 쓰면 쓰기 경로가 달라진다. 단 N의 절감분이 9~11 µs였으므로, 쓰기 증가를 14 µs 아래로 낮춰야 이득이 난다. 근거가 다른 GPU 설명이어서 확신은 낮다.
+   - ④ 품질 위험: 없음(마스크만 바뀜).
+   - 시험 방법: N 브랜치에서 UAV를 render target으로 바꾼 변형 하나를 edge 패스 시간만 비교한다. 이미 N이 탈락했으므로 사용자 판단으로 시험한다.
+   - 근거 출처: T2-03, T2-14, T2-01, T2-21.
+
+5. **history 형식과 캐시 점유**
+   - 바뀌는 비용 요소: history 읽기. 이동·정지 모두.
+   - 방향과 근거: UE TSR은 history를 R11G11B10으로 두어 대역폭을 아끼고(T2-08), Sousa는 fat format의 bilinear가 GCN에서 half rate이니 R11G11B10F를 권한다(T2-26). Giesen은 sRGB texel이 캐시에서 더 넓은 형식으로 풀려 점유가 늘 수 있다고 한다(T2-16). 우리 history가 sRGB RGBA8이면 이미 4바이트라 줄일 여지가 작고, sRGB 뷰를 UNORM 뷰로 바꾸면 보간 공간이 달라져 출력이 바뀐다. 효과 추정은 불가능하다.
+   - ④ 품질 위험: sRGB 보간을 바꾸면 출력이 ④와 다를 수 있다(1/255 보장 안 됨).
+   - 시험 방법: 먼저 history 텍스처가 어떤 형식과 뷰를 쓰는지 확인한다. 바뀔 여지가 있을 때만 읽기 비용 시험을 한다.
+   - 근거 출처: T2-08, T2-26, T2-16.
+
+6절과 같은 것으로 쓰지 않은 항목: 빈 compute 패스 51 µs를 피하려는 방향(NVIDIA는 subchannel 전환과 UAV barrier가 WFI를 일으킨다고 하므로 T2-10, 전체 화면 후처리를 pixel shader로 유지하는 것이 맞다. 인계 6절의 선택 경로 정지 처리와 같은 결론), thread group swizzle(T2-11, 우리는 pixel shader라 해당 없음).
+
+## 왜 그런지에 대한 문헌 정리 (우리 측정 4개)
+
+- **빈 compute 패스 약 51 µs:** NVIDIA는 graphics↔compute 전환(subchannel switch)과 UAV barrier를 wait-for-idle 원인으로 든다(T2-10, DX12/Vulkan 기준). DX11 드라이버가 같은 규칙을 쓴다는 문장은 없다. AMD도 barrier가 GPU를 비우게 하니 줄이라고 한다(T2-04, T2-14).
+- **edge 패스 UAV 쓰기 +23~29 µs:** UAV 쓰기가 Early-Z를 끌 수 있다(NVIDIA, T2-01), UAV로 지정된 표면은 압축이 불가능하거나 부분 쓰기 때 압축 오버헤드가 커진다(AMD, T2-03, T2-14). NVIDIA 하드웨어에서 같은 압축 메커니즘이라는 근거는 없다. ROP는 GA10x에서 GPC 안으로 들어왔고(T2-20) UAV가 ROP를 우회한다는 문장은 열어 본 자료에 없다.
+- **Gather가 별도 fetch보다 느림(+6.5~7.5 µs):** gather4는 한 번에 채널 하나만 읽으므로 다채널 texel에는 여러 번 필요하고, bilinear의 0 가중치 생략 최적화를 쓸 수 없다(T2-18). NVIDIA의 "지연 4배 감소"는 단일 채널 가정이다(T2-01). 이 설명은 명세에서 추론한 것이고 측정으로 확인된 것은 아니다.
+- **화면 전체 texel 읽기 약 2.5 µs:** 같은 크기의 문헌 수치는 없다. 캐시와 대역폭 쪽 일반 설명은 T2-16(2011), T2-11(L2 적중률 80% 기준)에 있다.
+
+## 확인 못 한 출처
+
+본문 전체를 열지 못했거나 읽은 내용이 목적과 맞지 않아 위 목록에 넣지 않은 것.
+
+- Jimenez 외, Call of Duty Infinite Warfare 동적 TAA 슬라이드(Activision PDF): 두 번 연결이 초기화되어(ECONNRESET) 내려받지 못함. advances s2017 색인에도 슬라이드 링크가 없었음.
+- Jimenez, Filmic SMAA(SIGGRAPH 2016, PPTX 약 230 MB)와 Xu, Temporal Antialiasing in Uncharted 4(SIGGRAPH 2016, PPTX 약 200 MB): 내려받은 파일이 중간에 끊겨 열리지 않음.
+- Sousa·Geffroy, idTech 666(PDF)와 de Carpentier·Ishiyama, Decima(PDF)와 Intel TSCMAA 코드 샘플 PDF, Intel checkerboard 백서: 내려받았으나 슬라이드 그림 위주여서 텍스트를 추출하지 못함.
+- Salvi, 시간적 supersampling GDC 2016 슬라이드(NVIDIA PDF): 발표자 노트만 추출되어 variance clipping 설명만 확인했고, 제목 표기를 슬라이드에서 확인하지 못해 목록에 넣지 않음. 대역폭과 비용 내용은 없었음.
+- Yang·Liu·Salvi, TAA STAR(CGF 2020): Eurographics 서버 시간 초과, 저자 사이트는 인증서 오류로 열지 못함.
+- Marrs 외, Adaptive Temporal Antialiasing(HPG 2018): 프리프린트 텍스트를 추출해 봤으나 패스 융합과 대역폭 내용이 없어 넣지 않음. (TAA 비용은 ray tracing이 지배한다고 쓰여 있음.)
+- Pedersen, Temporal Reprojection Anti-Aliasing in INSIDE(GDC 2016): GDC Vault 유료 접근.
+- Wihlidal, Optimizing the Graphics Pipeline with Compute(GDC 2016): 저자 사이트의 슬라이드 URL이 404, GDC Vault 유료.
+- Čech, TAA 보고서(TU Wien 2023): 파일이 10 MB를 넘어 WebFetch가 거부, 내려받은 PDF에서 텍스트를 추출하지 못함. 검색 요약에는 이중 3차 보간 탭 수(B-spline 4, Catmull-Rom 9)가 있었으나 본문 확인 못 함.
+- Csébfalvi, Fast Catmull-Rom Spline Interpolation for High-Quality Texture Sampling(CGF 2018): 검색 요약만 봄. 본문과 PDF 서버가 열리지 않음.
+- Gubran 외, Surface Compression Using Dynamic Color Palettes(arXiv 1903.06658): 초록만 확인. 모바일 UI/2D 표면 압축 대상이라 목적과 맞지 않아 제외.
+- Arm, Bjørge, Bandwidth-Efficient Rendering(SIGGRAPH 2015): PDF 텍스트가 짧아 일부만 확인, 모바일 tile GPU 중심이라 제외.
+- Wicked Engine 블로그, Unreal Engine `TemporalAA.usf`, Unity URP TAA, Frostbite FrameGraph 발표, Intel GPU 최적화 가이드, NVIDIA Nsight 문서: 검색에서 해당 글을 찾지 못했거나 열지 못함(Unreal 소스는 GitHub 접근 제한).
+- gamedev.net의 "compute 후처리가 pixel shader보다 느리다, 색 출력이 압축된다"는 포럼 글(Microsoft 엔지니어 답변): 페이지가 403이라 열지 못함. 검색 요약으로만 보아 근거로 쓰지 않음.
