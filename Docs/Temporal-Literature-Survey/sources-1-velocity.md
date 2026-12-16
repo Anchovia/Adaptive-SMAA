@@ -153,7 +153,7 @@
 - 이전 조사: 없음
 
 ### T1-16 Reed, "Visualizing Depth Precision", NVIDIA Developer Blog (2021 재게시)
-- 서지: Nathan Reed / Visualizing Depth Precision / NVIDIA Developer Blog (2021-10-21 재게시, 원본 reedbeta.com 2015) / https://developer.nvidia.com/blog/visualizing-depth-precision/
+- 서지: Nathan Reed / Visualizing Depth Precision / NVIDIA Developer Blog (페이지 표기 2021-10-21; 원본은 reedbeta.com/blog/depth-precision-visualized/로 알려져 있으나 원본 날짜는 확인 못 함) / https://developer.nvidia.com/blog/visualizing-depth-precision/
 - 종류: 블로그
 - 확인 범위: 본문 전체
 - 핵심: reversed-Z와 float32 depth를 함께 쓰면 near 0.1, far 10K에서 1만 개 선형 간격 depth 중 구분 불가나 순서 뒤바뀜이 0%였다. 반면 표준 투영 + 사전 합성 행렬 + float32는 45% 구분 불가, 18% 뒤바뀜이다. 정점 변환 산술의 반올림 오차가 depth 버퍼 정밀도보다 더 큰 한계가 될 수 있고, 투영 행렬을 view 행렬과 분리하면 뒤바뀜이 구분 불가로 바뀐다. 즉 행렬을 미리 곱해 float으로 쓰면 정밀도가 크게 달라진다.
@@ -170,4 +170,34 @@
 - 비용 정보: velocity 패스 수치는 원문에 없음(결과 슬라이드는 전체 프레임 시간만)
 - 우리 파이프라인과의 관계: velocity 비용. "동적 물체만 그리는 부분 velocity 패스"의 또 다른 사례이며 R16G16_FLOAT 포맷 사용. 이동 구간.
 - 이미 시험했는지: 물체 velocity 별도(197a4b5)와 같은 개념
+- 이전 조사: 없음
+
+### T1-18 Guertin, McGuire, Nowrouzezahrai, "A Fast and Stable Feature-Aware Motion Blur Filter", HPG 2014
+- 서지: Jean-Philippe Guertin, Morgan McGuire, Derek Nowrouzezahrai / A Fast and Stable Feature-Aware Motion Blur Filter / High Performance Graphics 2014 (등록 정보는 NVIDIA 연구 페이지와 DOI 10.2312/HPG.20141093 목록으로 확인, PDF 자체에는 학회 표기를 확인 못 함) / https://research.nvidia.com/sites/default/files/pubs/2013-11_A-Fast-and/Guertin2013MotionBlur-small.pdf
+- 종류: 논문
+- 확인 범위: 서론, 관련 연구, 구현·결과 절의 velocity 부분 (PDF 텍스트 추출)
+- 핵심: motion blur 후처리 논문이지만 velocity 버퍼 처리에 관한 두 가지 사실이 있다. 첫째, TileMax/NeighborMax로 velocity를 타일 단위로 dilate하는 이전 방법(McGuire 외 2012)을 이어받고, 둘째 정수 버퍼에 velocity를 저장할 때 x, y를 따로 ±r로 clamp하면 큰 속도가 네 값(±r,±r) 중 하나로만 저장되는 한계를 지적하고 정수 버퍼의 정밀도를 더 잘 쓰는 정규화식을 제안한다. 모든 중간 텍스처는 UINT8 형식, nearest 샘플링이다.
+- 비용 정보: 1280×720, GTX 480에서 필터 전체 약 3.2 ms ± 5%(velocity 생성 시간 아님, 필터 시간).
+- 우리 파이프라인과의 관계: velocity 정밀도. 8비트 정수 버퍼에 velocity를 담는 경우의 인코딩 한계 사례다. 우리 velocity 버퍼 형식은 인계 문서에 명시가 없으므로, 포맷 비교(8비트 대 16비트)를 할 때 참고가 된다. 이동 구간.
+- 이미 시험했는지: 아니오
+- 이전 조사: 없음
+
+### T1-19 Sousa, "Graphics Gems from CryENGINE 3", SIGGRAPH 2013 Advances in Real-Time Rendering (슬라이드)
+- 서지: Tiago Sousa (Crytek) / Graphics Gems from CryENGINE 3 / SIGGRAPH 2013, Advances in Real-Time Rendering in Games / https://www.slideshare.net/slideshow/graphics-gems-from-cryengine-3-siggraph-2013/25052583
+- 종류: 발표
+- 확인 범위: 일부(페이지 앞 100,000자, velocity 생성, 정밀도, motion blur, 시간적 AA 절). 뒤 7,678자 못 읽음.
+- 핵심: 물체 velocity는 필요한 경우에만 G-buffer에 함께 쓴다(별도 지오메트리 패스 없이). rigid 물체는 거리 문턱, deformable 물체는 이동 문턱으로 포함 여부를 정하고, 움직이는 지오메트리는 맨 나중에 그린다. velocity 버퍼는 R8G8이고 gamma 2.0 공간으로 인코딩해 정밀도가 "여전히 불충분하지만 실제로는 크게 눈에 띄지 않는다"고 적는다. 이 물체 velocity를 camera velocity와 합성하는 구성이지만 camera velocity를 depth에서 어떻게 얻는지는 슬라이드에 나오지 않는다. 후반부에서 SMAA 1TX는 geometry velocity에 의존하지 않고 누적 버퍼를 재투영한 뒤 현재 프레임 이웃 색 범위로 clamp하는 방식이며 "texture 연산 4개와 약간의 ALU"만 든다고 설명한다.
+- 비용 정보: motion blur reconstruction 6탭 2패스 0.236 ms ×2 = 0.472 ms (1080p, AMD 7970). velocity 생성 시간은 원문에 없음.
+- 우리 파이프라인과의 관계: velocity 비용. (1) 물체 velocity를 G-buffer에 함께 써서 별도 패스를 피하는 구조, (2) velocity 없이 색 clamp만 쓰는 SMAA 1TX(현재 프레임 정보만으로 history 판정). 이동/정지 구간. 1TX는 jitter를 쓰지 않는 방식이라 우리 T2x와 다름.
+- 이미 시험했는지: 아니오
+- 이전 조사: 없음
+
+### T1-20 Sousa, "Anti-Aliasing Methods in CryENGINE 3", SIGGRAPH 2011 course (슬라이드)
+- 서지: Tiago Sousa (Crytek) / Anti-Aliasing Methods in CryENGINE 3 / T1-11의 강의(Filtering Approaches for Real-Time Anti-Aliasing) 안의 발표 / https://www.slideshare.net/TiagoAlexSousa/antialiasing-methods-in-cryengine-3
+- 종류: 발표
+- 확인 범위: 슬라이드 본문 전체(페이지 텍스트)
+- 핵심: 시간적 AA의 velocity는 이전과 현재 화면 위치 차이로 구하며 화소별 또는 정점별로 계산한다. 샘플 코드는 월드 좌표를 이전 view-projection으로 재투영하고, 물체 velocity 버퍼가 있으면 그것을 선호한다. 변형 가능한 지오메트리는 약간 비싸고, 식생(vegetation)은 velocity가 너무 비싸다고 적는다. velocity 길이를 alpha 채널에 저장해 이전과 현재의 길이 차로 blend 가중치를 정하고, 거리 깊이를 8비트로 alpha에 담는 방법도 있으나 8비트는 가까운 범위만 덮는다고 한다. 카메라/플레이어가 움직이지 않을 때 blending을 끄는 선택도 언급하지만 카메라 이동 중에도 AA를 원했다고 한다.
+- 비용 정보: 2x Quincunx SSAA: 콘솔 약 1 ms, PC 1080p에서 0.2 ms. 2x SSAA + edge AA 1.7 ms, 4x SSAA + edge AA 2.2 ms(GPU 모델은 원문에 없음). velocity 단독 비용은 원문에 없음.
+- 우리 파이프라인과의 관계: velocity 비용. "정지 시 blending 끄기"는 우리의 정지 프레임 camera velocity 생략과 다른 처리다(AA를 끄는 것). velocity 길이를 alpha에 싣는 방식은 T1-09와 같다. 이동/정지 구간.
+- 이미 시험했는지: 아니오
 - 이전 조사: 없음
