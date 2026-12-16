@@ -1,0 +1,73 @@
+# 주제 3. 선택적·적응적 temporal
+
+범위: 경계/움직임/신뢰도에 따라 일부 화소만 temporal 처리하는 방법, jitter를 켠 채 history를 읽지 않고 건너뛸 화소를 판정하는 방법.
+
+### T3-01 Kim, "Temporally Stable Conservative Morphological Anti-Aliasing (TSCMAA)", Intel Code Sample v1, 2017년 4월
+- 서지: Sungye Kim (기여: Alluru, David, Goyder, Karla, Khabiri, Lanka, Strugar, Xiao) / Temporally Stable Conservative Morphological Anti-Aliasing (TSCMAA) / Intel Developer Zone Code Sample v1, 2017-04 / https://www.intel.com/content/dam/develop/external/us/en/documents/tscmaa-codesample-v1.pdf
+- 종류: 문서
+- 확인 범위: 문서 전체(11쪽). 샘플 소스 코드(첨부 패키지)는 열지 못함. GameTechDev GitHub에는 TSCMAA 저장소가 없다(CMAA2 저장소에도 temporal 파일이 없음).
+- 핵심: CMAA 패스와 TAA 패스를 이어 붙이고, 둘 다 edge 검출로 뽑은 후보 화소에만 indirect dispatch로 돌린다. TAA 후보는 CMAA 경계 후보의 50%만 쓰고(장면에서 맞춘 기본값, 조절 가능), 이 후보 화소만 history와 가중치 0.8로 섞는다. 나머지 화소는 CMAA 결과를 그대로 쓴다(가중치 0과 같다고 문서가 설명). history는 이전 TSCMAA 출력이고, 깊이 기반 reprojection과 5-tap Catmull-Rom 근사 샘플링, YCoCg 분산 클리핑을 쓴다. 문서에 jitter라는 말이 없다. 경계 후보를 어떤 기준으로 절반으로 줄이는지도 문서에 적혀 있지 않다.
+- 비용 정보: Intel HD Graphics 630 1150 MHz, 눈당 1280×1280. 기본값에서 MSAA4x 품질 대비 약 40% 비용 감소, MSAA2x와 비슷한 성능이라고 적었다. 경계 화소 수 ±30%에 시간 10~15% 변화(Table 1), 해상도 2.56배·경계 수 동일에서 시간 1.59배, 경계 수도 1.91배일 때 2.12배(Table 2, 3). 절대 ms는 원문에 없음.
+- 우리 파이프라인과의 관계: ERSP가 본뜬 구조의 원전이다. temporal 대상을 경계 화소로 한정하고 history 혼합도 그 화소에서만 한다. 문서에 jitter가 없으므로 "jitter를 켠 채 비경계 화소를 건너뛰어도 되는가"에 대한 답은 주지 않는다. 비경계 화소가 흔들리는 문제 자체가 이 설계에서 생기지 않는다(샘플 쪽 jitter 설정은 이 문서만으로 확인 불가).
+- 이미 시험했는지: 예(ERDB/ERSP, 인계 문서 3, 4절 `experiment/final-smaa-demo-edge-t2xr` 계열)
+- 이전 조사: 있음(Intel TSCMAA code sample)
+
+### T3-02 Intel, "Conservative Morphological Anti-Aliasing 2.0" 문서와 CMAA2.hlsl 소스(Strugar 외 Intel GameTech)
+- 서지: Intel (저자란 비어 있음; CMAA2는 Filip Strugar, Intel) / Conservative Morphological Anti-Aliasing 2.0 / Intel Developer Zone article, 2018-09-04 갱신 / https://www.intel.com/content/www/us/en/developer/articles/technical/conservative-morphological-anti-aliasing-20.html ; 소스 https://github.com/GameTechDev/CMAA2 (CMAA2.hlsl)
+- 종류: 문서 + 소스
+- 확인 범위: 문서 전체, 소스는 CMAA2.hlsl 한 파일(raw 읽음, 요약 단위로 확인; 라인 단위 정독은 아님)
+- 핵심: 경계 검출은 sRGB(luma) 이웃 차이 문턱 + 국소 대비로 약한 경계 제거, 결과를 화소당 4비트 경계 플래그로 저장한다(소스 기본 문턱 0.07, 국소 대비 0.10). 모양을 시작할 수 있는 화소만 후보 목록에 원자적으로 추가하고, ComputeDispatchArgsCS가 그 개수로 indirect dispatch 인자를 만든다. 문서는 pixel shader 스텐실 마스크는 마스크된 화소에도 스레드가 떠서 낭비가 있다고 비교한다. 소스에 history, jitter, temporal 로직은 없고 TSCMAA는 별도 변형이라고만 언급된다.
+- 비용 정보: Bistro 4,800프레임 평균, 추가 ms. GTX 1080 1080p: FXAA 0.11, CMAA2 0.15, SMAA 0.30. Vega 64 1080p: 0.09 / 0.10 / 0.23. 4K, NUC8i7HVK 등 다른 열도 문서에 있음(Table 2).
+- 우리 파이프라인과의 관계: 경계 후보 리스트 + indirect dispatch는 우리가 시험한 "패킹 목록 방식"의 원형이다. 경계 화소 선택이 현재 프레임의 raw edge에서 나오므로 history를 읽지 않는 현재 프레임 판정의 예다. 다만 이 구조는 화소 목록을 만드는 패스(원자 append)와 dispatch 인자 패스가 필요하고, 빈 compute 패스가 약 51 µs인 우리 측정과 비교하면 패스 수 비용이 크다.
+- 이미 시험했는지: 예(패킹 목록 대신 화면 전체 마스크 compute와 비교한 AGENTS.md 4절, 인계 문서 6절 마지막 줄)
+- 이전 조사: 있음(Strugar·Lake CMAA2)
+
+### T3-03 Marrs, Spjut, Gruen, Sathe, McGuire, "Adaptive Temporal Antialiasing", HPG 2018
+- 서지: Adam Marrs, Josef Spjut, Holger Gruen, Rahul Sathe, Morgan McGuire / Adaptive Temporal Antialiasing / HPG '18, Vancouver, 2018-08 / https://doi.org/10.1145/3231578.3231579 (저자 사본 https://research.nvidia.com/sites/default/files/pubs/2018-08_Adaptive-Temporal-Antialiasing/adaptive-temporal-antialiasing-preprint.pdf)
+- 종류: 논문
+- 확인 범위: 본문 전체(4쪽, 저자 사본을 텍스트로 추출해 읽음)
+- 핵심: 대부분의 화소에 일반 TAA를 그대로 돌리고, TAA가 실패할 화소를 보수적으로 가르는 분할 마스크(FXAA / TAA / ATAA 세 값)를 TAA 후처리 패스 안에서 만든다. 판정 순서는 (1) motion vector로 disocclusion 검사(결과가 다른 기준을 덮어쓰고 early exit 가능), (2) 이전 프레임들에서 ray tracing을 받았는지 저장한 "pixel classification history"(받았다면 몇 프레임 더 같은 분류 유지, 마스크가 깜빡이는 것을 막음, motion vector가 크게 바뀌면 초기화, 여기서도 early exit), (3) 현재·이전 프레임 작은 이웃의 휘도 변화, (4) 현재 프레임 깊이의 3×3 Sobel 크기 비교(깊이와 시간 휘도 변화에 같은 가중). 마스크는 half 정수 두 개를 32비트 하나에 묶어 저장한다. 필요한 화소에는 8×/4×/2× n-rooks 패턴으로 광선을 쏘며 이 레이는 temporal jitter를 쓰지 않는다. 광선 결과를 TAA history에 되먹여 다음 프레임에 그 화소가 다시 선택될 가능성을 낮춘다. 수치는 다음과 같다. disocclusion 화소에는 FXAA를 쓰는데, history가 필요 없고 해당 화소에만 돌려 평균 5% 미만(카메라 이동 시), 전체 새 프레임일 때 최대 0.75 ms.
+- 비용 정보: Titan V, 1920×1080, UE4 장면(Figure 1): ATAA 8× 18.4 ms, 4× 9.3 ms, 2× 4.6 ms(표준 TAA, 마스크, 적응 ray tracing, 그림자 ray 1개/광원 포함). Figure 3 시점에서 107,881 화소(5.2%)가 ray tracing 대상. 마스크 생성 비용을 따로 낸 수치는 원문에 없음.
+- 우리 파이프라인과의 관계: (b) 이전 프레임 판정 저장의 직접 사례. 마스크 자체가 이전 프레임 판정을 history로 들고 오며 판정 첫 단계(motion vector 검사, early exit)는 history 샘플 없이 현재 프레임 데이터로 한다. 다만 판정 3번(시간 휘도 변화)은 이전 프레임 색을 읽는다. 이 논문의 대상은 TAA를 돌린 뒤 일부에만 추가 작업을 하는 구조라서, "TAA resolve를 건너뛴다"는 우리 목표와 방향이 반대다. 판정 기준과 pixel classification history 저장 방식만 참고 대상.
+- 이미 시험했는지: 아니오(이전 프레임 분류 저장은 인계 문서 4, 6절에 없음)
+- 이전 조사: 있음(Marrs 외 Adaptive Temporal Antialiasing, 일부만 읽음). 이번에 본문 전체를 읽음.
+
+### T3-04 NVIDIA, "What is NVIDIA Adaptive Shading? Demystifying The Turing Feature That Boosts FPS Up To 15%" (Yang 외 I3D 2019 논문의 NVIDIA 해설)
+- 서지: NVIDIA GeForce News (저자 표기 없음) / What is NVIDIA Adaptive Shading? / 연도 페이지에 없음(Turing 시기, Wolfenstein: Youngblood 기준) / https://www.nvidia.com/en-us/geforce/news/nvidia-adaptive-shading-a-deep-dive . 해설이 가리키는 원논문은 Lei Yang, Dmitry Zhdan, Emmett Kilgariff, Eric B. Lum, Yubo Zhang, Matthew Johnson, Henrik Rydgård, "Visually Lossless Content and Motion Adaptive Shading in Games", Proc. ACM Comput. Graph. Interact. Tech. (I3D 2019).
+- 종류: 블로그(원논문 본문은 열지 못함, "확인 못 한 출처" 참조)
+- 확인 범위: 블로그 전체
+- 핵심: 화면을 16×16 타일로 나누고 타일마다 VRS 셰이딩 속도를 정한다. 현재 프레임을 래스터화하기 전에 타일 위치를 이전 프레임으로 reprojection하고, 그 영역의 내용에서 속도별 품질 손실을 추정해 문턱 아래인 가장 낮은 속도를 고른다(content adaptive). 카메라가 움직이거나 회전하면 모션 블러와 디스플레이 잔상 때문에 오차가 가려지는 점을 써서 속도를 더 낮춘다(motion adaptive). 기하 경계는 VRS를 켜도 항상 풀 해상도로 샘플링되고 줄어드는 것은 텍스처·조명 디테일뿐이라고 적었다. TAA와 호환된다고만 쓰고 TAA history와 낮은 속도의 상호작용은 설명이 없다.
+- 비용 정보: 4K, GeForce RTX 2080 Ti, 정지 장면, Wolfenstein: Youngblood: Garage 98.4 기준 대비 Quality +6%, Balanced +9%, Performance +13%; Interior 98.7 대비 +8% / +12% / +17%(단위는 원문 표 기준, fps로 보임). 판정 패스 자체의 비용은 원문에 없음.
+- 우리 파이프라인과의 관계: (c) 타일 단위 판정이면서 이전 프레임 데이터(reprojection)에서 판정하는 사례. 우리와 달리 이쪽은 셰이딩을 줄이는 쪽이고 temporal resolve를 건너뛰는 용도가 아니다. 타일 단위에서 "움직이는 구간일수록 오차가 가려진다"는 논리는 우리 정지 구간(jitter만 움직이는 화면)에는 거꾸로 적용된다.
+- 이미 시험했는지: 아니오
+- 이전 조사: 없음(원논문은 있음, 초록만)
+
+### T3-05 du Bois, Kraft, Alston, "Integrating XeSS with Velocity and Luminance Adaptive Rasterization (VALAR)", Intel
+- 서지: Marissa du Bois, Aria Kraft, Ani Alston / Integrating XeSS with Velocity and Luminance Adaptive Rasterization / Intel Developer article, 2024-11-21 갱신 / https://www.intel.com/content/www/us/en/developer/articles/technical/xess-velocity-and-luminance-adaptive-rasterization.html
+- 종류: 문서
+- 확인 범위: 문서 전체
+- 핵심: Yang 2019의 content/motion adaptive shading을 바탕으로 한 Intel 구현. 이전 프레임 입력 이미지의 휘도(와 선택적으로 velocity)에서 compute 셰이더가 타일(Intel 8×8, 다른 업체 16×16)별 VRS Tier 2 shading rate 이미지를 쓴다. 타일 안 X, Y 휘도 차이 평균에서 축별 오차를 구해 JND 문턱과 비교하고 축마다 1x/2x/4x를 정한다. XeSS는 지터된 입력을 받는데 문서는 jitter와 타일 판정의 상호작용을 따로 설명하지 않는다.
+- 비용 정보: Intel Arc A370M, 4K, XeSS-VALAR-Demo: pixel shader 호출 감소 약 1~2%(민감도 0.25), 15~20%(0.50), 30~34%(0.75). ms 수치는 없음. Weber-Fechner 모드는 근사 모드보다 VALAR 셰이더가 최대 30% 느림. 판정 compute 패스 비용은 native 버퍼 크기에 비례(원문).
+- 우리 파이프라인과의 관계: (c) 타일 판정이 이전 프레임 입력으로 만들어진다는 점이 핵심. 문서가 밝힌 실패 모드는 쿼터 레이트(4×4 등)에서 coarse 화소가 temporal 정보를 덜 담아 XeSS와 함께 깜빡이거나 깨질 수 있다는 것, 셰이딩 속도 자체가 깜빡이면 temporal 불안정이 생긴다는 것이다. 판정이 프레임마다 바뀌는 방식은 jitter 아래에서 위험하다는 증거로 쓸 수 있다.
+- 이미 시험했는지: 아니오
+- 이전 조사: 없음
+
+### T3-06 Drobot, "Hybrid Reconstruction Antialiasing" (HRAA), SIGGRAPH 2014 Advances in Real-Time Rendering 발표 노트
+- 서지: Michal Drobot (Ubisoft Montreal, Far Cry 4) / Hybrid Reconstruction Antialiasing / SIGGRAPH 2014 Advances in Real-Time Rendering in Games / https://www.advances.realtimerendering.com/s2014/drobot/HRAA_notes_final.pdf . 같은 내용의 책 장은 GPU Pro 6 (CRC Press, 2016) "Hybrid Reconstruction Antialiasing"(본문은 열지 못함). 저자·소속은 검색 결과와 노트 앞뒤 맥락으로 확인했고, 노트 PDF 안에는 제목 쪽 텍스트가 추출되지 않았다.
+- 종류: 발표
+- 확인 범위: 노트 PDF(86쪽)의 슬라이드 노트 텍스트 전체. 슬라이드 그림은 이미지라서 읽지 못했다.
+- 핵심: 한 샘플 coverage에서 뽑은 공간 재구성(CRAA)과 시간적 supersampling을 합친다. temporal 부분은 Killzone Shadow Fall 방식의 확장으로 "실제 supersampling에는 서로 다른 두 프레임만 쓴다"(노트 50쪽). Motion flow 제약(disocclusion 정합)과 color flow 제약(색 신선도)을 걸고, color flow 제약은 정지 상태에서 jitter가 없는 결과를 보장한다고 적었다. 정지 위치에서 지수 history 방식은 누적 가중치 때문에 수렴하지 못한다고 지적한다. 유사성 검사는 SAD 등 이웃 비교로 하고 AMD GCN의 msad4를 쓸 수 있다고 적었다. 지수 history는 안정화에 편하지만 유한 길이 패턴에서 수렴하지 않아 고대비 디테일이 서서히 나타났다 사라지는 fizzing이 생긴다고 설명한다. 71쪽 노트에는 3×3 이웃에서 쓰는 빈도 기반 수용 기준(history가 평균에 가까우면 새 정보가 없고, 너무 멀면 변동으로 취급)이 있다. 이 노트에는 어느 화소가 temporal을 건너뛰는지에 대한 규칙, 경계에서만 temporal을 켜는 규칙, 비용 수치는 없다.
+- 비용 정보: 원문(노트)에 없음
+- 우리 파이프라인과의 관계: 2-phase로 두 프레임만 섞는 구조가 SMAA T2x와 같은 계열이고, 정지 구간에서 jitter 없이 안정되는 조건을 명시했다는 점이 resolve 비교 기준(같은 위상 비교, 우리 ERSP의 t와 t−2 검사)과 관련 있다. 화소 건너뛰기에 대한 직접 근거는 아니다.
+- 이미 시험했는지: 부분적으로(같은 위상 색 비교, `experiment/edge-t2xr-phase-check` 3066d58)
+- 이전 조사: 없음
+
+### T3-07 Mcferron, Lake, "Checkerboard Rendering for Real-Time Upscaling on Intel Integrated Graphics", Intel white paper, 2018-08-09
+- 서지: Trapper Mcferron, Adam Lake / Checkerboard Rendering for Real-Time Upscaling on Intel Integrated Graphics / Intel white paper, 2018-08-09 / https://intel.com/content/dam/develop/external/us/en/documents/checkerboard-rendering-for-real-time-upscaling-on-intel-integrated-graphics.pdf (샘플 https://github.com/GameTechDev/DynamicCheckerboardRendering)
+- 종류: 문서
+- 확인 범위: 본문 전체(28쪽, 텍스트 추출). 그림 안의 수치 막대는 읽지 못함.
+- 핵심: 1/4 해상도 2x MSAA 렌더 타깃에 프레임마다 viewport를 지터해 두 프레임의 샘플이 체커보드로 합쳐지게 하고, 재구성 셰이더가 화소별로 판정한다. 의사코드: (1) 이번 프레임에 렌더된 화소면 그대로 읽고 끝, (2) 움직임이 없으면 이전 프레임 값을 읽고 끝, (3) motion vector로 이전 위치를 찾았는데 지터가 상쇄되어 정보가 없으면 현재 프레임의 상하좌우 평균으로 대체, (4) 선택적으로 이전 깊이와 현재 깊이 평균을 비교해 가려졌는지 판정하고(CSO) 가려졌으면 현재 프레임 이웃 평균, (5) 아니면 이전 프레임 값을 motion vector 오프셋으로 읽는다. 판정 입력이 motion vector, 현재/이전 깊이이며 이전 색 자체를 읽기 전에 거의 다 끝난다는 점이 특징이다. 가려짐 검사를 생략하는 방식(ASO)은 더 빠르고 화면이 움직이는 중이라 눈에 띄지 않는다고 설명한다. 미세한 카메라 이동에서는 색 대비가 큰 경계에 가장자리 crawl이 보이고, 이는 CMAA/FXAA/TAA가 줄여 준다고 적었다.
+- 비용 정보: Intel Iris Pro 580(Skull Canyon, i7-6770HQ), 1080p, Atrium Sponza 비행 경로: 움직임이 1/4 해상도 texel보다 작은 구간에서 프레임 시간 약 5 ms 감소, 카메라 비행 평균 ASO +15%, CSO +12%, 셰이딩이 병목인 구간 최대 30% 감소(여기서 CSO 검사 비용이 이득을 깎음). 재구성 패스 단독 µs 수치는 원문에 없음.
+- 우리 파이프라인과의 관계: temporal 처리 시간 줄이기가 아니라 셰이딩 비용 줄이기다. 관련 있는 부분은 판정 순서다. "움직임이 없으면 이전 값을 읽고 끝"이라는 단계와 "현재 프레임 깊이 이웃으로 가려짐 판정" 단계가 현재 프레임 데이터(motion vector, depth)로 이루어진다. 우리 ④의 velocity 패스 생략(정지 프레임)과 같은 발상.
+- 이미 시험했는지: 일부(정지 프레임 velocity 생략은 FR/ERDB/ERSP에 있음). 현재 프레임 깊이만으로 가려짐을 거르는 방식은 아니오.
+- 이전 조사: 없음
