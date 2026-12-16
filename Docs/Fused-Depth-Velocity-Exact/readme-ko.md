@@ -34,6 +34,7 @@ RTX 3060 Ti, 드라이버 621.24에서 쟀다. velocity 패스와 FRD 사이에 
 | texcoord probe 1920×1061, 1280×720, 2560×1440, 1917×1063, 3840×2160, 1000×777 | 6개 크기 모두 u, v 불일치 0 |
 | filter probe 64×64 무작위 262,144, 1920×1061 무작위 262,144, 가장자리(좌표 −1.5~+1.5화소 밖 포함) 65,536 | 두 채널 모두 불일치 0 |
 | 진단 O-FRDX, Bistro 이동 120프레임 | 화소 velocity 불일치 0 / 244,454,400, 필터 불일치 0 / 4,894,056(blend 화소), alpha 코드 불일치 0 |
+| 진단 O-FRDX, Minecraft 이동 120프레임 | 화소 velocity 불일치 0 / 244,454,400, 필터 불일치 0 / 32,368,266(blend 화소), alpha 코드 불일치 0 |
 | O-FRDE vs O-T2X-R, Bistro와 Minecraft 240프레임 | 두 장면 모두 240/240 PNG 같음 |
 | A-FRDE vs A-T2X-R, Bistro와 Minecraft 240프레임 | 두 장면 모두 240/240 PNG 같음 |
 
@@ -45,4 +46,17 @@ RTX 3060 Ti, 드라이버 621.24에서 쟀다. velocity 패스와 FRD 사이에 
 
 - 규칙은 이 GPU와 드라이버에서 잰 것이다. 다른 GPU에서는 ④의 velocity 자체가 그 GPU의 반올림을 따른다. 그때 변형 5는 변형 1과 같은 계산이 되고, ④와의 차이는 그 GPU의 반올림 차이만큼 생길 수 있다.
 - 필터 규칙은 64×64와 1920×1061 텍스처에서만 확인했다. 좌표 21비트 절삭이 더 큰 텍스처에서도 같은지는 보지 않았다.
-- 시간은 재지 않았다. 변형 5는 velocity 패스를 없애는 대신 neighborhood 패스에 정수 연산을 더하고, blend 화소(Bistro 이동 구간 약 2%)에서 depth velocity를 최대 8번 계산한다. temporal 시간(velocity + resolve)은 측정한 뒤 판단한다.
+- 시간은 이 브랜치에서 재지 않았다. 아래 "시간" 절을 본다.
+
+## 시간 (탈락)
+
+최종 T2x-R Fast 위에서 단계별 타이머로 쟀다(`validation/fused-depth-velocity-exact-timing` 02fdc43, 문서 `Docs/Fused-Depth-Velocity-Exact-Timing/readme-ko.md`, 4,800프레임×6회). 이동 구간 temporal 시간은 다음과 같다.
+
+| 장면 | ④ O-T2X-R | O-FR | O-FRDE |
+|---|---:|---:|---:|
+| Bistro | 62.6 µs | 43.5 µs | 62.7 µs |
+| Minecraft | 64.8 µs | 44.5 µs | 167.5 µs |
+
+- velocity 패스(약 25 µs)를 없앤 대신 neighborhood 패스가 FR보다 Bistro 43 µs, Minecraft 148 µs 길어졌다.
+- blend 화소가 Minecraft 이동 구간에서 13.24%(Bistro 2.00%)이고, 이 화소마다 depth velocity를 최대 8번 다시 계산한다.
+- Minecraft에서 ④보다 길어 탈락이다. 출력은 맞출 수 있지만 시간 이득이 없다.
