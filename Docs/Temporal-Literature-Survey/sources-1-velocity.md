@@ -48,6 +48,36 @@
 - 확인 범위: Epic 문서는 첫 100,000자(요청한 속도·비용 절 포함), cvar 위키와 AMD 글은 본문 전체. UE 엔진 소스(`PostProcessTemporalAA.usf`, `VelocityCommon.ush` 등)는 공개 저장소가 인증이 필요해 열지 못함(아래 "확인 못 한 출처").
 - 핵심: TSR은 불투명 지오메트리를 motion vector로 재투영하므로 velocity가 틀리면 ghosting이 난다. DilateVelocity 패스가 따로 있고, reprojection field는 depth에서 얻은 값으로 반 화소 dilation과 화소별 2x2 Jacobian을 만든다. AMD 글은 UE 5.0 이하에서 Static 이동성 객체의 motion vector를 최적화로 건너뛴다고 쓰고, UE 5.1 이후 velocity 출력 위치를 `r.VelocityOutputPass`로 고른다고 쓴다. 이 cvar는 0(depth 패스에서), 1(base pass에서 GBuffer 타깃 추가), 2(base pass 뒤)를 고르며 기본값은 0(5.4.4 cvar 위키 기준). AMD 글은 base pass에서 쓰는 쪽이 FSR 2에 낫다고 하는데 위키의 기본값 0과 어긋나, 엔진 버전에 따른 차이로 보인다(소스로 확인 못 함).
 - 비용 정보: velocity 패스 시간은 원문에 없음. TSR 전체는 Valley of the Ancient 뷰포트 GPU에서 화면 비율 100에서 약 0.79 ms, 50에서 약 0.43 ms(GPU 모델·해상도 원문 미표기), Fortnite 챕터4 PS5/Xbox Series X에서 effective 비용 약 1.5 ms. 포럼 글 하나는 velocity 끄기가 렌더 스레드 0.5 ms 이상이라고 적음(개인 측정).
-- 우리 파이프라인과의 관계: velocity 비용. UE에서도 움직이는 물체의 velocity만 따로 그리고, 나머지 화소의 velocity를 depth와 이전 카메라 행렬에서 복원한다는 포럼 증언이 있으나(T1-06) 엔진 소스로 확인하지 못했다. 정지 프레임에서의 velocity 처리는 원문에 없음.
+- 우리 파이프라인과의 관계: velocity 비용. Epic 문서와 AMD 글 모두 "움직인 물체만 velocity를 쓰고 나머지는 depth에서 복원한다"고는 적지 않는다. 그 내용은 Epic 직원이 아닌 포럼 사용자 한 명의 답글("움직인 movable 객체만 velocity 패스에 쓴다", 2021)과, AMD 글의 "UE 5.0 이하는 Static 객체 motion vector를 건너뜀"으로만 뒷받침되며, 정적 화소를 depth로 재투영하는 코드는 엔진 소스로 확인하지 못했다. 정지 프레임에서의 velocity 처리는 원문에 없음.
 - 이미 시험했는지: 물체 velocity 별도(197a4b5)와 개념이 같음
+- 이전 조사: 없음
+
+### T1-06 Unity URP / HDRP 문서: Motion vectors (camera 전체 화면 패스 + 물체별 패스)
+- 서지: Unity Technologies / "Motion vectors in URP" (Unity 6.7 manual) https://docs.unity.com/en-us/engine/current/manual/cameras/urp/motion-vectors/motion-vectors ; URP 16.0 매뉴얼 https://docs.unity3d.com/Packages/com.unity.render-pipelines.universal@16.0/manual/features/motion-vectors.html ; "Motion vectors in HDRP" https://docs.unity3d.com/Packages/hdrp/manual/Motion-Vectors.html
+- 종류: 문서
+- 확인 범위: 위 세 페이지 본문 전체
+- 핵심: URP는 camera motion vector를 "전체 화면 패스 하나"로 만든다. depth 버퍼와 현재/이전 프레임 카메라 행렬로 각 화소의 3D 위치와 카메라 이동을 구하고, RG 전체 화면 텍스처에 쓴다. 이 패스 비용은 장면 복잡도와 무관하게 프레임당 고정이라고 적는다. 물체 motion은 그 위에 "움직이는/애니메이션 되는 렌더러만" 따로 그리는 패스로 더한다. 모델 행렬이 프레임 사이 달라지거나 skeletal animation이 있을 때만 물체 패스를 돌리고, 정지한 물체는 camera 패스 결과로 충분하다고 설명한다. Force No Motion은 매 프레임 물체 패스를 돌려 camera 벡터를 0으로 덮는다. HDRP는 같은 구조를 두 단계로 적는다: 물체 vector를 먼저 쓰고, 쓰이지 않은 화소를 camera vector로 채운다. 이 카메라 패스가 TAA 안에 합쳐지는지는 문서에 없다.
+- 비용 정보: 수치(ms) 원문에 없음. "camera 패스는 프레임당 고정 비용, 물체 패스는 움직이는 물체 수·복잡도에 비례"라는 정성 서술만 있음.
+- 우리 파이프라인과의 관계: velocity 비용. 우리 ④의 구조(camera velocity 전체 패스 + 물체 velocity 별도)와 같은 설계가 두 엔진의 기본값임을 보여 준다. camera 패스를 없애는 방법은 문서에 없고, 고정 비용으로 받아들인다. "물체 패스는 움직인 물체만"이라는 점은 우리 O-ERSP-OV의 강체 물체 velocity와 같은 방향이다. 이동/정지 구간 모두(정지 프레임에서 camera 패스를 건너뛴다는 기술은 문서에 없음).
+- 이미 시험했는지: 물체 velocity 별도(197a4b5)와 같은 개념. 정지 프레임 camera velocity 생략은 FR, ERDB, ERSP, Swap에서 이미 사용
+- 이전 조사: 없음
+
+### T1-07 Intel XeSS-SR Developer Guide 2.0: 모션 벡터 요구사항과 dilation
+- 서지: Intel / Intel XeSS Super Resolution (XeSS-SR) Developer Guide 2.0 / Intel Developer Articles / https://www.intel.com/content/www/us/en/developer/articles/technical/xess-sr-developer-guide.html
+- 종류: 문서
+- 확인 범위: 본문 전체(모션 벡터, 깊이, jitter, 디버깅 절)
+- 핵심: XeSS-SR는 motion vector를 화면 이동량(화소 단위, jitter 제외, R16G16_FLOAT)으로 받는다. 기본은 입력 해상도의 dilate 안 된 벡터이고, 이 경우 XeSS가 depth를 이용해 내부에서 업샘플링과 dilation을 한다. 목표 해상도 벡터를 쓰려면 앱이 직접 dilate해야 하며, 예로 3x3 이웃에서 가장 앞쪽 표면의 motion을 고르는 것을 든다. fp16 velocity 버퍼를 권장한다. 흥미로운 문장은 camera velocity를 TAA 셰이더 안에서 계산하는 엔진은 물체 velocity와 합치기 위한 추가 패스가 필요하며, 이 경우 목표 해상도 벡터가 맞을 수 있다는 것이다(합치기를 목표 해상도에서 돌릴 수 있어서).
+- 비용 정보: 원문에 없음
+- 우리 파이프라인과의 관계: velocity 비용과 정밀도. 한 상용 SDK가 "카메라 velocity를 TAA 셰이더에서 구하면 물체 velocity 합치기용 추가 패스가 든다"고 명시하고 있다. 우리 O-ERSP-OV는 물체 velocity를 따로 그린 뒤 camera velocity와 합치는 구조인데, 화면 전체 합치기 패스를 두는 것은 비용이 되므로 이 문장은 우리 구조와 같은 문제를 가리킨다. fp16 권장은 우리 velocity 포맷에 참고. 이동 구간.
+- 이미 시험했는지: 아니오 (552da4a의 depth 기반 계산은 합치는 패스를 두지 않은 쪽이라 이 문장과 반대 방향)
+- 이전 조사: 없음
+
+### T1-08 Wronski, "Temporal supersampling and antialiasing" (블로그, 2014)
+- 서지: Bart Wronski / Temporal supersampling and antialiasing / 블로그 bartwronski.com, 2014-03-15 / https://bartwronski.com/2014/03/15/temporal-supersampling-and-antialiasing/
+- 종류: 블로그
+- 확인 범위: 본문 전체
+- 핵심: Assassin's Creed IV 등에서 쓴 TAA 구현 경험담이다. motion vector는 물체 motion blur용과 같은 것을 쓰는데, TAA는 "모든 물체에 대해 화소 단위로 정확"해야 해서 cloth, ocean, 절차적 식물 움직임, skinning 순간이동이 문제가 됐고 고치는 데 1~2주가 걸렸다고 한다. MRT 추가 render target이 필요할 수 있으니 정적 물체와 camera만의 벡터는 쓰기를 건너뛰도록 배치하라고 제안한다. 8비트 velocity는 문턱을 맞추기 어려워 16비트와 비교하라고 한다. 약 2화소/프레임 넘게 움직이는 화소는 blending을 끈다. depth로 reprojection하는 내용은 없다.
+- 비용 정보: 기술 자체는 성능상 거의 공짜라고 적음(수치 없음).
+- 우리 파이프라인과의 관계: velocity 정밀도(8비트 대 16비트)와 움직임 크기 기준 blending 제한. 정지/이동 구간 판정과는 무관.
+- 이미 시험했는지: 아니오
 - 이전 조사: 없음
