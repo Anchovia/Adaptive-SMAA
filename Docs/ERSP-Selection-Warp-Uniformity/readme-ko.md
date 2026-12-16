@@ -4,7 +4,7 @@
 
 ## 왜 세었나
 
-ERSP는 선택한 화소만 resolve한다. 픽셀 셰이더는 warp(32 lane) 단위로 분기하므로, warp 안에 선택 화소가 하나라도 있으면 그 warp 전체가 resolve 분기를 실행한다. 그래서 resolve 비용은 선택 화소 수가 아니라 선택 화소를 하나라도 가진 warp 수를 따른다. 단계별 시간에서 선택 비용이 건너뛴 resolve 비용과 비슷했던 이유를 이 분포로 확인했다.
+ERSP는 선택한 화소만 resolve한다. 픽셀 셰이더는 warp(32 lane) 단위로 분기하므로, warp 안에 선택 화소가 하나라도 있으면 그 warp 전체가 resolve 분기를 실행한다. 그래서 resolve 비용은 선택 화소 수가 아니라 선택 화소를 하나라도 가진 warp 수를 따른다. 단계별 시간(07dc2ce)에서 경계 선택이 들어간 neighborhood 패스가 화면 전체 resolve만큼 걸렸던 이유를 이 분포로 확인했다.
 
 ## 방법
 
@@ -33,6 +33,6 @@ ERSP는 선택한 화소만 resolve한다. 픽셀 셰이더는 warp(32 lane) 단
 
 ## 해석
 
-resolve 비용이 분기를 실행하는 warp 수에 비례한다고 보면, 화면 전체 resolve 대비 ERSP가 줄일 수 있는 resolve 몫은 Bistro 약 45~48%, Minecraft 이동 중 약 20%가 상한이다. 여기서 선택 검사 비용을 빼야 한다. 단계별 시간에서 경계 선택 비용이 건너뛴 resolve 비용과 비슷했던 결과(`experiment/edge-t2xr` 계열 문서)와 방향이 맞는다. 선택 화소 비율(14%, 56%)만 보고 resolve 절감을 추정하면 크게 과대평가한다.
+resolve 비용이 분기를 실행하는 warp 수에 비례한다고 보면, 화면 전체 resolve 대비 ERSP가 줄일 수 있는 resolve 몫은 Bistro 약 45~48%, Minecraft 이동 중 약 20%가 상한이다. 여기서 선택 검사 비용을 빼야 한다. 이동 중 경계 선택이 들어간 neighborhood 패스가 T2x-R의 화면 전체 resolve만큼 걸렸던 단계별 시간 결과(07dc2ce)와 방향이 맞는다. 선택 화소 비율(14%, 56%)만 보고 resolve 절감을 추정하면 크게 과대평가한다.
 
 이 수치는 warp 배치를 타일로 가정한 추정이다. 실제 분기 비용은 warp 배치, 분기 안팎의 메모리 접근, 같은 위상 검사 뒤의 실제 resolve 화소에 따라 다르다. 마스크는 원본 SMAA의 O-ERSP이고, 논문 구성(A-ERSP-OV)의 Adaptive와 object velocity는 들어 있지 않다.
