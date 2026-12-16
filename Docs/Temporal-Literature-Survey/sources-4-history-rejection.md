@@ -8,8 +8,8 @@
 - 서지: Brian Karis (Epic Games) / High Quality Temporal Supersampling / SIGGRAPH 2014 Advances in Real-Time Rendering in Games / https://de45xmedrsdbp.cloudfront.net/Resources/files/TemporalAA_small-59732822.pdf (advances.realtimerendering.com/s2014 에 pptx로 올라와 있음, 이번에는 위 PDF 사용)
 - 종류: 발표
 - 확인 범위: 슬라이드 전체(PDF 55쪽, pdftotext로 본문 추출)
-- 핵심: 현재 프레임 3×3 이웃의 min/max(두 가지 이웃 범위를 평균해 둥글게 만든 모양)를 YCoCg 상자로 잡고, history를 clamp하지 않고 상자에 선분으로 clip한다(clamp는 색이 상자 모서리에 몰림). 속도 가중이나 깊이 비교는 "샘플마다 깊이가 다르고 음영이 바뀌어서" 신뢰하기 어렵다고 보고 neighborhood clamp를 주된 거부 수단으로 쓴다. 반투명 물체는 "Responsive AA" 재질 플래그로 stencil을 쓰고 TAA 패스가 stencil을 읽어 feedback을 최소로 한다. 깜빡임 방지로는 history가 clamp 경계 근처일 때 blend factor를 낮춘다(별도 저장 없음, 이전 시도는 alpha에 clamp 이력을 저장했으나 반응성 문제로 폐기).
-- 비용 정보: 원문에 없음(ms 수치 없음). 구조상 clamp는 현재 프레임 이웃 8~9개 읽기(3×3)이고 history 읽기 1회가 따로 든다. 이웃 읽기는 이미 하는 읽기라서 추가 비용이 작다고만 서술. Responsive AA는 stencil 테스트 1회.
+- 핵심: 현재 프레임 3×3 이웃의 min/max(두 가지 이웃 범위를 평균해 둥글게 만든 모양)를 YCoCg 상자로 잡고, history를 clamp하지 않고 상자에 선분으로 clip한다(clamp는 색이 상자 모서리에 몰림). 속도 가중이나 깊이 비교는 "샘플마다 깊이가 다르고 음영이 바뀌어서" 신뢰하기 어렵다고 보고 neighborhood clamp를 주된 거부 수단으로 쓴다. 반투명 물체는 "Responsive AA" 재질 플래그로 stencil을 쓰고 TAA 패스가 stencil을 읽어 feedback을 최소로 한다. 깜빡임 방지로는 history가 clamp 경계 근처일 때 blend factor를 낮춘다(별도 저장 없음, 이전 시도는 alpha 채널에 분산 이력(clamp가 일어난 기억)을 저장하고 blend 계수를 줄였다가 회복시켰으나 반응성 문제 등이 있어 지금 방식으로 바꿨다고 서술).
+- 비용 정보: 원문에 없음(ms 수치 없음, 슬라이드에는 '노이즈 필터는 추가 비용 없음'이라는 문장만 있고 clamp 비용 서술은 없음). 아래는 슬라이드 구조에서 읽은 것: clamp는 현재 프레임 3×3 이웃 읽기와 history 읽기 1회, Responsive AA는 stencil 테스트 1회.
 - 우리 파이프라인과의 관계: resolve 비용 중 이웃 min/max 계산이 history 읽기와 함께 한 패스에 들어 있다. "history를 clamp 범위 근처에서 blend 낮춤"과 "alpha에 clamp 이력 저장"은 history 읽기 한 번으로 거부 신호를 얻는 선례다(이동/정지 모두). 단 SMAA T2x는 clamp 없이 같은 위상 비교로 가므로 직접 대체는 아니다.
 - 이미 시험했는지: 아니오(우리 ERSP 계열은 clamp를 쓰지 않음).
 - 이전 조사: 없음(brief의 이전 조사 목록에 없음)
@@ -19,7 +19,7 @@
 - 종류: 발표
 - 확인 범위: 슬라이드 전체(56쪽, 발표자 노트 본문 추출)
 - 핵심: 지난 프레임 resolve 색은 현재 프레임 샘플의 볼록 껍질 안에 있어야 일관적이라고 보고, 밖이면 segment를 껍질(실제로는 AABB)에 clip한다. AABB가 너무 느슨해 잔상이 생기는 경우를 줄이려고 현재 이웃 색의 평균 μ와 표준편차 σ로 상자를 만든다(variance clipping, γ=1 권장, 큰 γ는 안정성↑ 잔상↑). 원래 min/max 상자와 교차시켜 더 커지지 않게 한다. 1차·2차 moment를 blur 패스로 미리 필터링하면 큰 창(7×7)에서도 싸게 할 수 있다고 제안한다. variance가 줄면 history가 매번 현재색으로 리셋되어 정지 중에도 깜빡임이 생긴다고 경고한다(얇은 선이 jitter 때문에 샘플에서 빠질 때).
-- 비용 정보: 원문에 없음(ms 수치 없음). 추가 비용은 3×3 이웃 읽기에서 첫 두 moment를 구하는 ALU뿐이고 history 읽기 1회는 기존과 같다고 서술.
+- 비용 정보: 원문에 없음(ms 수치 없음). 구조상 추가 비용은 이웃 3×3에서 첫 두 moment를 구하는 연산이고 history 읽기는 기존과 같다(이는 슬라이드 구조에서 읽은 것이며 원문이 수치로 밝힌 것은 아님). 큰 창은 moment를 미리 blur해 싸게 할 수 있다고 제안.
 - 우리 파이프라인과의 관계: 거부 신호를 "이미 읽는 이웃에서 통계로 만든다"는 점이 핵심. 이웃 moment를 현재 프레임 패스에서 만들어 두면 resolve에서 history 읽기만 추가하면 된다. 정지 중 얇은 선 깜빡임 설명은 우리 1화소 선 조각남(④ 공통)과 같은 현상.
 - 이미 시험했는지: 아니오.
 - 이전 조사: 없음
@@ -38,9 +38,9 @@
 - 서지: Michal Drobot (Ubisoft Montreal) / Hybrid Reconstruction Anti-Aliasing / SIGGRAPH 2014 Advances in Real-Time Rendering in Games / https://advances.realtimerendering.com/s2014/drobot/HRAA_notes_final.pdf
 - 종류: 발표
 - 확인 범위: 슬라이드 전체(86쪽, 발표자 노트 본문 추출)
-- 핵심: Killzone 방식의 확장으로, 실제 슈퍼샘플링에는 서로 다른 두 프레임만 쓴다. "Motion Flow 제약"이 가림 해제의 정확성을, "Color Flow 제약"이 색 신선도와 정지 시 jitter 없음을 보장한다고 설명한다(지수 history는 누적 가중 때문에 유한 길이 패턴에서 수렴하지 못해 고대비 세부가 번갈아 나타났다 사라지는 fizzing이 생긴다는 점이 이유). 유사도 판정에는 SAD 같은 이웃 유사도를 쓰고, GCN의 msad4 하드웨어 명령을 활용할 수 있다고 적는다. 또 history 샘플이 이웃 평균에 가까우면 새 정보가 없고, 멀면 새 정보이거나 변동일 수 있다는 "주파수 기반 수용 기준"으로 국소 min/max를 지수 가중의 부드러운 경계로 쓴다.
+- 핵심: Killzone 방식의 확장으로, 실제 슈퍼샘플링에는 서로 다른 두 프레임만 쓴다. "Motion Flow 제약"이 가림 해제의 정확성을, "Color Flow 제약"이 색 신선도와 정지 시 jitter 없음을 보장한다고 설명한다(지수 history는 한 샘플을 제거할 수 없어 유한 길이 jitter 패턴에서 수렴하지 못하고 고대비 세부가 번갈아 나타났다 사라지는 fizzing이 생긴다는 점이 이유). 유사도 판정에는 SAD 같은 이웃 유사도를 쓰고, GCN의 msad4 하드웨어 명령을 활용할 수 있다고 적는다. 또 history 샘플이 이웃 평균에 가까우면 새 정보가 없고, 멀면 새 정보이거나 변동일 수 있다는 "주파수 기반 수용 기준"으로 국소 min/max를 지수 가중의 부드러운 경계로 쓴다.
 - 비용 정보: 원문에 없음(이 부분에 ms 수치 없음).
-- 우리 파이프라인과의 관계: 이웃 SAD 같은 이웃 단위 비교로 N과 N-2를 비교하는 것은 Killzone 방식의 연장이다. 정지 중 지수 history의 fizzing 지적은 우리 AC/AVR 누적 history가 정지 중 세부를 오가게 하는 문제와 같은 현상을 설명한다(정지 구간).
+- 우리 파이프라인과의 관계: 이웃 SAD 같은 이웃 단위 비교로 N과 N-2를 비교하는 것은 Killzone 방식의 연장이다. 정지 중 지수 history의 fizzing 지적은 우리 누적 history 계열(AC/AVR/AVL)의 정지 구간 문제와 관련 있을 수 있으나, 우리 실험 기록에서 같은 원인으로 확인한 것은 아니다.
 - 이미 시험했는지: 부분적으로(같은 위상 검사 ERSP는 예, 이웃 SAD는 아니오).
 - 이전 조사: 없음
 
@@ -138,7 +138,7 @@
 - 서지: Christoph Schied, Christoph Peters, Carsten Dachsbacher / Gradient Estimation for Real-Time Adaptive Temporal Filtering / Proc. ACM Comput. Graph. Interact. Tech. 1(2), Article 24, 2018 (HPG 2018) / DOI 10.1145/3233301 / https://cg.ivd.kit.edu/publications/2018/adaptive_temporal_filtering/adaptive_temporal_filtering.pdf
 - 종류: 논문
 - 확인 범위: 서론, 3절(temporal gradient 정의, gradient 샘플 구성), 5.3절 성능, 5.4 한계. 4절 응용(그림자, RAE)은 훑기만.
-- 핵심: history를 쓸지 판단하는 신호(temporal gradient)를 얻으려면 "같은 표면 위치"의 이전과 현재 음영을 비교해야 하는데, 현재 프레임 샘플은 매 프레임 위치와 난수가 달라 직접 비교가 안 된다. 그래서 3×3 화소마다 이전 프레임의 표면 샘플 1개를 현재로 순투영(forward projection)하고 같은 난수로 현재 프레임에서 다시 음영해(예산 일부를 gradient에 전용) 양쪽을 비교하며, 이 희소한 gradient를 ā-trous 필터로 조밀화해 누적 계수 α를 정한다. 현재 깊이로 가려진 순투영 샘플은 버린다. Salvi 계열의 clamp와 달리 "같은 위치 비교" 방식이라 조명/그림자 변화도 잡는다.
+- 핵심: history를 쓸지 판단하는 신호(temporal gradient)를 얻으려면 "같은 표면 위치"의 이전과 현재 음영을 비교해야 하는데, 현재 프레임 샘플은 매 프레임 위치와 난수가 달라 직접 비교가 안 된다. 그래서 3×3 화소마다 이전 프레임의 표면 샘플 1개를 현재로 순투영(forward projection)하고 같은 난수로 현재 프레임에서 다시 음영해(예산 일부를 gradient에 전용) 양쪽을 비교하며, 이 희소한 gradient를 à-trous 필터로 조밀화해 누적 계수 α를 정한다. 현재 깊이로 가려진 순투영 샘플은 버린다. Salvi 계열의 clamp와 달리 "같은 위치 비교" 방식이라 조명/그림자 변화도 잡는다.
 - 비용 정보: NVIDIA Titan Xp, 1920×1080, 60 Hz Dungeon 장면에서 temporal filter 전체가 항상 2 ms 미만이고, gradient 샘플링과 재구성 전체 파이프라인이 1 ms 미만. 서문에서 "1080p에서 2 ms". 구현은 비주얼리티 버퍼와 GPU atomic을 요구한다.
 - 우리 파이프라인과의 관계: 이 논문이 보이는 구조는 "거부 판정을 화소 전체가 아닌 3×3 층당 1표본의 희소 샘플로 하고 이웃 화소로 번지게 한다"는 것이다. 우리 같은 위상 비교(N vs N-2)는 이미 같은 위치 비교이고, 이를 3×3 층당 1화소에서만 하고 나머지는 필터로 채우는 것은 가능한 방향이나, 필터 패스가 추가되면 우리 구조에서 비싸다(빈 패스 약 51 µs). 그러므로 이 논문의 직접 적용 가능성은 낮고 "희소 판정"이라는 발상만 참고.
 - 이미 시험했는지: 아니오.
@@ -203,3 +203,55 @@
 - 우리 파이프라인과의 관계: (1) 마스크를 별도 패스가 아니라 기존 TAA 패스의 부산물로 만들고 (2) "이전 프레임의 판정을 이력으로 저장해 다음 프레임 판정에 쓰는" 구조는 핵심 질문의 선택지(이전 프레임 판정 저장)에 해당한다. (3) 가림 해제 검사를 가장 앞에 두고 조기 종료하는 순서는 읽기 수를 줄이는 구현 선례. (4) 이전 판정 저장은 저장 텍스처와 읽기 1회가 추가되고 이동/정지 모두에서 쓰인다. 우리 경우에는 neighborhood 패스가 결과를 R8 같은 작은 타깃에 쓰는 것이 UAV 쓰기(+23~29 µs)보다 비싼지 확인이 필요하다.
 - 이미 시험했는지: 부분적(경계 마스크 N 시험은 edge 패스에 UAV로 써서 탈락, 이전 프레임 판정 저장 자체는 아니오).
 - 이전 조사: 있음(brief 목록, 일부만 읽었음, 이번에 2~5절 본문을 읽음)
+
+## 이 주제의 후보 아이디어
+
+공통 전제: 우리 측정에서 화면 전체 texel 읽기 하나가 약 2.5 µs이고 읽는 포맷(R8이든 RGBA8이든)이 달라도 읽기 횟수가 비용을 정한다고 보고 µs를 추정했다. 아래 µs는 모두 추정이고 우리 구현의 현재 읽기 횟수(같은 위상 비교와 ERSP-OV가 실제로 몇 번 읽는지)를 코드에서 확인하기 전에는 확정할 수 없다.
+
+문헌 전체에서 확인한 사실 하나: **jitter를 켠 채 supersampling resolve를 화소 일부에서 건너뛰는 사례는 이번 출처에서 찾지 못했다.** Filmic SMAA(T4-08)는 T2x resolve를 모든 화소에서 하고, 건너뛰는 것은 그 뒤의 지수 history 필터(temporal edges queue)다. Malan(T4-18)과 INSIDE(T4-10)도 화소마다 history를 읽어 판정한다. history 읽기 없이 거부 신호를 얻는 방법은 아래 1~4처럼 "신호를 이미 하는 읽기에 실어 두는" 형태만 있었다.
+
+1. **같은 위상 비교의 읽기 수를 luma 1채널 저장으로 줄이기** (바뀌는 요소: 추가 neighborhood 작업, 정지 구간 중심)
+   - 방향/근거: Filmic SMAA는 프레임마다 luma를 따로 저장하고 Gather로 2×2 블록을 읽어 비교 읽기를 18개에서 2개로 줄였다(T4-08). 근거 출처 T4-03, T4-04(N vs N-2). 정지 구간에서 ERSP가 ERDB보다 +2.9~5.2 µs인 몫(같은 위상 검사)이 읽기 1~2개에 해당한다면 그중 일부를 줄일 수 있다. 추정: 읽기 1개 감소 시 약 2.5 µs, 그러나 luma를 쓸 render target 하나가 추가되면 쓰기 비용이 상쇄할 수 있다(우리 FR은 이미 RT 2개).
+   - ④ 품질 위험: 규칙이 색 비교에서 luma 비교로 바뀌면 색차만 다른 잔상을 놓친다. 1.5/255 임계가 luma에서 같은 의미인지 확인 필요.
+   - 시험 방법: 코드에서 같은 위상 비교의 현재 읽기 횟수 확인 → luma R8 MRT 추가 변형을 만들어 정지 구간 ERSP−ERDB 차이만 비교, 출력은 ERSP와 바이트 비교.
+   - 6절과 같은가: 6절 Gather(G)는 raw edge 읽기 변형이라 대상이 다르다.
+
+2. **거부 신호를 이미 읽는 history fetch의 alpha에 싣기** (바뀌는 요소: 물체 velocity 읽기, 이동 구간)
+   - 방향/근거: SMAA 원본이 velocity를 AA 결과 색의 alpha에 써서 이전 색 읽기 하나로 속도 차이를 얻는다(T4-17). FSR2는 depth clip을 준비된 입력 색의 alpha에 써서 누적 패스가 한 번의 읽기로 얻는다(T4-13). Malan은 누적 가중을 history alpha에 저장(T4-18). 우리 ERSP-OV의 물체 velocity가 별도 읽기로 +3.2~3.5 µs(물체 이동 시)를 쓰고 있다면, 이를 camera velocity와 같은 타깃의 다른 채널이나 기존 velocity alpha 인코딩에 합쳐 읽기 하나를 줄일 가능성. 추정 최대 −2.5 µs(읽기 1개). 물체가 없으면 +0.2 µs 이내라 이득이 없다.
+   - 위험: SMAA 8비트 alpha는 이미 velocity 크기(sqrt(5·length))용이라 비트가 부족할 수 있다. 인계 문서 4절에 velocity alpha 계산을 없애면 −6.6~−7.9 µs라는 항목이 있으므로, alpha를 다른 신호로 바꾸는 설계는 그 항목과 충돌한다(ERSP 계열은 velocity alpha를 비중에 쓴다).
+   - 시험 방법: ERSP-OV 구현에서 물체 velocity 읽기를 확인하고 packing 변형을 따로 브랜치로 시험.
+
+3. **이전 프레임의 판정 결과를 작은 타깃(R8)에 저장해 이전 raw edge 읽기를 대체** (바뀌는 요소: 경계 선택 비용, 정지 구간 중심)
+   - 방향/근거: Marrs의 분류 이력(이전 프레임 판정을 32비트에 저장하고 다음 프레임 판정에 사용, T4-20), Filmic SMAA의 temporal edges 큐(T4-08), Karis의 history가 clamp 근처일 때 blend 감소(history 쪽 상태 이용, T4-01). 인계 문서 5절의 ERSP 경계 선택은 현재와 이전 raw edge를 3곳씩 읽는다고 한다. 판정 결과 1비트를 neighborhood 패스의 추가 render target(MRT)으로 쓰고 다음 프레임에 1회 읽으면 이전 raw edge 3곳 읽기가 1곳으로 줄어, 추정 약 −5 µs(읽기 2개 감소) − 추가 RT 쓰기 비용(불명)이다.
+   - 6절 N(edge 패스에 UAV로 마스크 쓰기, +23~29 µs 탈락)과의 차이: 쓰는 패스(neighborhood)와 방법(MRT, UAV 아님)이 다르다. 그러나 FR이 이미 RT 2개를 쓰는 패스에 3번째를 더할 때의 비용은 측정된 적이 없다.
+   - 위험: 이동 중에는 이전 화소 위치와 맞지 않아 판정이 틀린다 → 정지 구간 전용. 이전 프레임 판정이 jitter 위상 때문에 번갈아 바뀔 수 있다(같은 위상끼리만 사용하도록 2프레임 전 판정을 쓰면 저장 타깃이 2개 필요).
+   - 시험 방법: 정지 구간 ERSP 38.8 µs 중 경계 선택 몫을 stage 타이머로 분해한 뒤 읽기 수 기준으로 변형 시험.
+
+4. **가림 해제 검사를 깊이를 이미 읽는 velocity 패스에서 하고 결과를 velocity 타깃의 남는 채널에 기록** (바뀌는 요소: velocity, 품질 위주)
+   - 방향/근거: Nehab(T4-15), Filmic SMAA의 깊이 검사(T4-08), FSR2 depth clip(T4-13, 앞 프레임 깊이 재구성 버퍼가 필요). 이동 구간 가림 해제 잔상(c)을 막지만 읽기를 늘리는 쪽(이전 깊이 1회, 추정 +2.5 µs)이라 **시간 감소 아이디어가 아니다.** ④보다 품질이 좋아지는 방향이므로 목표(④ 품질에서 시간 감소)와 맞지 않는다. 참고로만 둔다.
+
+5. **속도에 맞춘 jitter 크기 조절** (바뀌는 요소: resolve 필요 화소 수, 이동 구간)
+   - 방향/근거: CoD(T4-05)는 vertex shader에서 화소 velocity에 따라 jitter 크기를 0.5+0.5cos(π·v/거리)로 줄여 약 0.5 px 속도에서 jitter를 없앴다. 화소 velocity가 vertex 단위로 결정되면 jitter가 0인 화소는 history 읽기 없이 resolve를 건너뛸 수 있다는 판정이 가능하다. 이것이 핵심 질문(현재 프레임 정보로 resolve 불필요 판정)에 가장 가깝지만, 해당하는 화소는 그 속도 구간에 든 일부이고 출력이 ④와 달라진다.
+   - 위험: 선택 경로(SEL)가 이동 중 jitter를 없애서 마우스를 조금씩 움직이면 번쩍이는 문제(인계 문서 3절)와 같은 계열 위험. A-SEL은 Minecraft 이동에서 ④보다 느렸다(+14.8 µs). 6절 22번과 SEL의 연장선이므로 우선순위 낮음.
+
+6. **희소 판정 후 quad 단위 전파** (바뀌는 요소: 정지 구간 판정 읽기)
+   - 방향/근거: A-SVGF(T4-14)는 3×3 화소 층마다 1표본으로 gradient를 구하고 번지게 한다. pixel shader에서는 2×2 quad 안에서 한 화소가 비교하고 나머지가 quad 통신(ddx/ddy)으로 받는 형태가 가능하다. 근거가 A-SVGF의 발상뿐이고 우리 같은 위상 비교는 이미 화소 단위라 추정 효과는 불확실하다(읽기 수를 1/4로 줄이는 대신 얇은 선 판정이 흐려져 우리가 겪는 1화소 선 문제가 악화될 가능성).
+   - 시험 방법: 시험 전 1번의 읽기 수 확인 결과에 따라 결정.
+
+6절과 같아서 쓰지 않은 것: 검사 순서만 바꾸는 방법(Marrs의 조기 종료 순서, 6절 "검사 순서(O)"), 이웃 색 범위 검사(Malan, Karis clamp와 같은 계열, 6절 ERD/ERD5), 누적 history를 이용한 거부(INSIDE/Karis 지수 history, 6절 AC/AVR/AVL).
+품질 방어 규칙으로만 참고: history를 100% 버리지 않고 일부 남기는 상한(UE4, XeSS 0.8), history 근처 clamp 시 blend 감소(Karis), 시간 대비 임계 이하는 필터 생략(Filmic SMAA)은 시간 감소가 아니라 깜빡임 대책이다.
+
+## 확인 못 한 출처
+
+열어 보려 했으나 본문을 못 읽은 것:
+- Pedersen, "Temporal Reprojection Anti-Aliasing in INSIDE", GDC 2016 슬라이드 PDF: gdcvault.com 페이지는 열렸으나(설명문만) PDF 링크는 HTTP 403(twvideo01.ubm-us.net 및 S3 미러). 같은 구현의 공개 소스는 읽었다(T4-10).
+- Sousa, "Anti-Aliasing Methods in CryENGINE 3" 슬라이드: 코스 노트의 요약만 읽었다(T4-19). SlideShare 사본은 열지 않았다.
+
+열지 않은 것(검색 결과에서 존재만 확인):
+- Wihlidal, "4K Checkerboard in Battlefield 1 and Mass Effect Andromeda", GDC 2017 (Frostbite): 검색 결과에 SlideShare/PDF 위치가 있었으나 열지 않았다.
+- Schied 외, SVGF, HPG 2017: 열지 않았다. A-SVGF(T4-14)에서 인용 관계만 확인.
+- Unreal Engine의 TemporalAA 셰이더 소스(TemporalAA.usf)와 UE 문서: UE 소스는 라이선스가 필요한 저장소라 열지 않았다. Karis의 슬라이드(T4-01)로 대신했다.
+- Lottes, TSSAA 블로그 글(2011): 원본 링크가 사라졌다고 CoD 발표(T4-05)가 적고 있어 열지 않았다.
+- NVIDIA DLSS 프로그래밍 가이드의 reactive mask 절: 시도하지 않았다.
+- Yang 외, "Amortized Supersampling" (SIGGRAPH Asia 2009), Salvi 2017 "Deep learning: the future of real-time rendering": STAR(T4-07)에서 인용된 것만 확인했고 열지 않았다.
+- Cech 2023 TU Wien TAA 보고서: 검색 결과에서만 확인, 열지 않았다.
