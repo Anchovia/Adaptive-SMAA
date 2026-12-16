@@ -195,3 +195,33 @@
 - 우리 파이프라인과의 관계: "출력 + 다음 history를 한 패스에서 여러 target에 동시에 쓰기"의 선례(FR의 render target 2개와 같은 구조). 판정에 필요한 값(depth clip, reactive mask)은 이전 패스가 만든 저해상도/단채널 buffer에서 읽고, 값비싼 history 색 읽기는 그 판정 뒤에 조건부로 한다는 순서가 핵심 질문(history를 읽지 않고 판정)에 대한 실제 구현 예다. 단 FSR2는 jitter를 항상 쓰는 upscaler이고 건너뛴 화소도 이미 정렬된 입력이 있어서, "jitter를 켠 채 건너뛰면 흔들림" 문제는 별개다.
 - 이미 시험했는지: 아니오(depth clip류 선판정 buffer는 없음)
 - 이전 조사: 없음(FSR2 문서와 달리 소스를 읽음)
+
+### T2-20 NVIDIA, "NVIDIA Ampere GA102 GPU Architecture" 백서 v2.0
+- 서지: NVIDIA / NVIDIA Ampere GA102 GPU Architecture (Second-Generation RTX), V2.0 / https://www.nvidia.com/content/PDF/nvidia-ampere-ga-102-gpu-architecture-whitepaper-v2.pdf
+- 종류: 문서(벤더 백서)
+- 확인 범위: 일부(PDF 텍스트 추출. 아키텍처 개요, L2, ROP, SM의 L1/shared 절 확인. 그림은 못 봄)
+- 핵심: GA10x부터 ROP가 memory controller와 L2에서 떨어져 GPC 안으로 들어오고 GPC당 16 ROP(파티션 2개)다. 그래픽 작업용 SM의 L1 data/texture cache는 Turing의 32 KB에서 64 KB로 늘었고(shared memory 48 KB, 그래픽 파이프라인 예약 16 KB), L2는 32비트 memory controller당 512 KB다(GA102 전체 6,144 KB).
+- 비용 정보: 원문에 패스별 µs 없음. RTX 3060 Ti는 GA104이고 이 문서는 GA102 기준이라 L2 총량 등은 그대로 쓸 수 없다(GA104 값은 이 문서에 없음).
+- 우리 파이프라인과의 관계: 1080p RGBA8 한 장은 약 8.3 MB라 L2에 다 들어가지 않으므로 history 읽기는 DRAM에 닿는 구조라는 추정 근거(L2 용량은 GA104 사양으로 따로 확인 필요). ROP가 L2와 분리된 구조라 pixel shader RT 쓰기와 UAV 쓰기가 서로 다른 경로를 쓴다는 설명의 배경이지만, UAV가 ROP를 우회한다는 직접 문장은 백서에 없다.
+- 이미 시험했는지: 아니오
+- 이전 조사: 없음
+
+### T2-21 Unity Technologies, HDRP `TemporalAntiAliasing.shader`
+- 서지: Unity Technologies / Packages/com.unity.render-pipelines.high-definition/Runtime/PostProcessing/Shaders/TemporalAntiAliasing.shader (Unity-Technologies/Graphics master) / https://raw.githubusercontent.com/Unity-Technologies/Graphics/master/Packages/com.unity.render-pipelines.high-definition/Runtime/PostProcessing/Shaders/TemporalAntiAliasing.shader
+- 종류: 소스
+- 확인 범위: 소스 파일(셰이더 파일 하나, WebFetch 요약. 포함된 .hlsl 구현은 열지 못함)
+- 핵심: 이 TAA는 pixel shader 하나가 resolve 색을 SV_Target0에 쓰고 다음 history는 UAV(`_OutputHistoryTexture`)로 따로 쓴다(MRT가 아님). 속도 history도 UAV로 쓴다. 품질 등급에 따라 history를 bilinear(LOW, POST_DOF)로 읽거나 5탭 bicubic(MEDIUM, HIGH, TAAU)으로 읽고, 이웃 색은 Fetch4(gather)로 모은다. TAA 제외 화소는 stencil test로 건너뛰고 별도 passthrough 패스가 jitter를 제거한 색을 낸다. TAA는 다른 패스와 합쳐지지 않으며 history 복사도 별도 패스다.
+- 비용 정보: 원문에 없음.
+- 우리 파이프라인과의 관계: 상용 엔진이 "pixel shader + RT 하나 + history는 UAV" 구조를 쓰고, 저사양 등급에서 history 읽기를 bilinear 1탭으로 낮추며, 제외 화소를 stencil로 걸러낸다는 점이 확인된다. 우리 edge 패스 UAV 쓰기가 +23~29 µs였던 것과 달리 전체 화면 resolve 패스에서는 UAV 쓰기를 문제 삼지 않는 설계이므로, UAV 비용이 "패스 구조(discard 포함, 화소 일부만 쓰기)"에서 나온 것인지 구분할 근거가 된다. 해당 비용은 이 소스에 없다.
+- 이미 시험했는지: 일부 겹침(stencil 선택 경로, UAV 쓰기 N)
+- 이전 조사: 없음
+
+### T2-22 AMD, FidelityFX Super Resolution 2 문서(2.3.4)의 성능 표
+- 서지: AMD GPUOpen / AMD FidelityFX Super Resolution 2.3.4 (technique docs, 버전 이력 2025-08-20) / https://gpuopen.com/manuals/fsr_sdk/techniques/super-resolution-temporal/
+- 종류: 문서(벤더 공식)
+- 확인 범위: 일부(성능 표, 리소스 형식, 메모리 표. 패스별 상세는 문서에 없음)
+- 핵심: 업스케일 전체(여러 compute 패스 합) 비용을 GPU와 모드별로 표로 준다. 내부적으로 동작 벡터에 16비트를 쓴다고 쓰고, 입력 mask는 R8_UNORM이다. 패스별 비용, 탭 수, 대역폭 수치는 없다.
+- 비용 정보: DX12, 합계 ms. 1080p Quality(1.5x): RX 7900 XTX 0.2, RX 6800 XT 0.3, RX 590 1.3. 1080p Performance(2x): 0.2 / 0.3 / 1.1. 1440p Quality: 0.3 / 0.5 / 2.3. 4K Quality: 0.7 / 1.2 / 5.4. 작업 메모리(RX 9070XT, 1080p): Quality 113 MB.
+- 우리 파이프라인과의 관계: 여러 패스로 갈라진 temporal 업스케일러 전체가 1080p에서 RX 6800 XT 기준 0.3 ms 정도라는 규모 참고. 우리 ④의 temporal 63.5 µs는 같은 자릿수 아래이지만 upscaler는 입력 해상도 변환을 포함하므로 직접 비교는 안 된다.
+- 이미 시험했는지: 아니오
+- 이전 조사: 없음
