@@ -101,3 +101,23 @@
 - 우리 파이프라인과의 관계: 움직이는 구간에서 지터를 끄거나 줄이는 방식의 근거 문헌이다. 움직이는 화면에서 지터 없이도 샘플 착지가 괜찮다는 분석은 우리 선택 경로("이동 중 jitter가 없어 1X 모양")의 배경이 된다. 정지 구간(속도 0)에서는 지터가 필요하므로 이 방식으로 jitter를 끄고 resolve를 건너뛸 수는 없다. 1-sample spatio-temporal bicubic은 history 읽기를 줄이는 쪽(topic 1/2의 resolve 비용 감소)과 관련.
 - 이미 시험했는지: 일부(선택 경로의 이동 중 jitter 없음, 인계 문서 3절 A-SEL)
 - 이전 조사: 없음
+
+### T3-11 Hollander, Boubekeur, Eisemann, "Adaptive Supersampling for Deferred Anti-Aliasing", JCGT 2013
+- 서지: Matthias Hollander, Tamy Boubekeur, Elmar Eisemann / Adaptive Supersampling for Deferred Anti-Aliasing / Journal of Computer Graphics Techniques 2(1), 2013 / http://jcgt.org/published/0002/01/01/
+- 종류: 논문
+- 확인 범위: 본문 전체(논문 PDF 텍스트 추출)
+- 핵심: 확대 G-buffer에서 화소마다 필요한 샘플 수 k를 현재 프레임 데이터만으로 정한다. 샘플 창 안 깊이 분산(k_d), 법선 원뿔 크기(k_n), 먼저 1샘플로 셰이딩한 결과 S의 4-이웃 휘도 범위(shading metric)를 쓰고 k = max(k_d, k_n)에 shading 항을 더 반영한다. 기하 항은 shading 항이 놓치는 서브 Nyquist 기하 디테일을 잡아 준다. 같은 k의 화소를 모아서 셰이딩하려고 stencil에 k를 쓰는 방안을 제시하지만, stencil과 depth 비교를 이용한 그룹화는 모든 테스트에서 약 20% 느렸고(shader stencil export가 표준이 아님), 스레드 divergence와 비일관 텍스처 접근 때문에 샘플 수를 절반으로 줄여도 시간이 절반이 되지 않는다고 밝혔다. temporal coherence는 후속 연구 과제로 남겼다.
+- 비용 정보: GeForce GTX 480, 1024×768, Sponza(OpenGL): 2×2 기준 프레임 26.0 ms에서 22.9 ms, 샘플 비율 57.8%, PSNR 91.14 dB; 3×3 34.9에서 30.69 ms(샘플 53.4%); 4×4 57.48에서 51.68 ms(53.14%). 같은 표의 "stalled" 열도 있음.
+- 우리 파이프라인과의 관계: (a) 현재 프레임 데이터만으로 건너뛸 화소를 판정하는 사례(깊이 분산, 법선 원뿔, 휘도 범위). SMAA의 edge 패스가 이미 현재 프레임 휘도 대비로 비슷한 판정을 한다는 점에서 새 정보는 아니다. 비용 면에서 교훈이 되는 부분은 화소를 걸러내도 GPU divergence 때문에 절감이 판정 비율만큼 나지 않는다는 점과, stencil/depth 마스크로 화소를 모으는 방식이 20% 느렸다는 보고다. 이 논문은 temporal을 다루지 않으며 지터 아래 깜빡임에 대한 분석이 없다.
+- 이미 시험했는지: 아니오(현재 프레임 깊이·법선 기반 판정은 인계 문서에 없음. 경계 선택 자체는 ER/ERDB에서 함)
+- 이전 조사: 없음
+
+### T3-12 Marrs, Spjut, Gruen, Sathe, McGuire, "Improving Temporal Antialiasing with Adaptive Ray Tracing", Ray Tracing Gems 22장 (2019)
+- 서지: Adam Marrs, Josef Spjut, Holger Gruen, Rahul Sathe, Morgan McGuire / Improving Temporal Antialiasing with Adaptive Ray Tracing / Ray Tracing Gems (Haines, Akenine-Möller 편), Apress 2019, Chapter 22 / https://doi.org/10.1007/978-1-4842-4427-2_22 (저자 사본 https://research.nvidia.com/sites/default/files/pubs/2019-03_Improving-Temporal-Antialiasing//Marrs2019_Chapter_TemporalAntialiasingWAdaptiveRays.pdf)
+- 종류: 논문(책 장, HPG 2018 ATAA의 확장판)
+- 확인 범위: 장 전체(텍스트 추출). 표 22-1, 22-2의 숫자는 그림이라 추출되지 않아 읽지 못함.
+- 핵심: T3-03을 확장해 판정 기준을 자세히 쓴다. 자동 분할은 (1) motion vector로 화면 밖 disocclusion과 물체 disocclusion을 판정(결과가 다른 기준을 덮어씀, early exit), (2) 3×3 컨볼루션으로 법선, 깊이, mesh ID, 휘도의 도함수를 구하는데 각각 단독으로는 부족하다고 평가한다(법선은 층진 물체와 undersampled 재질을 놓침, 깊이는 비스듬한 평면에서 false positive, mesh ID는 물체 내부를 놓침, 휘도는 휘도가 비슷한 경계를 놓침). (3) 현재 휘도와 history 위치 휘도의 비교. 중요한 부분은 "분할 history가 마스크를 시간적으로 안정시키는 데 중요하다. TAA에 매 프레임 서브픽셀 jitter가 걸리기 때문"이라는 설명이다(UE4 구현 절). 즉 현재 프레임 데이터로만 만든 화소 마스크는 jitter 때문에 프레임마다 흔들리고, 한 번 선택된 화소는 몇 프레임 더 같은 분류를 유지하게 해서 막는다. 대안으로 마스크를 ray tracing 전에 필터링하는 방법을 든다(광선이 더 늘어남). 한계 절은 마스크가 jitter 1샘플 기하만 보므로 서브픽셀 기하가 마스크에서 나타났다 사라지는 공간적 번갈음이 생긴다고 적었다.
+- 비용 정보: GeForce RTX 2080/2070, 1080p, Modern House: 103,838 화소(5%)를 ray tracing 대상으로 선택, FXAA 패스 최대 0.75 ms(전체 새 프레임일 때), 카메라 이동 시 5% 미만 화소가 FXAA 대상. SSAA 대비 2~4배 빠르고, ray workload compaction(선택 화소 위치를 1차원 버퍼에 모아 dispatch)으로 13~29% 추가 개선, 다만 마스크가 프레임마다 달라 compaction이 항상 이득은 아니라고 밝혔다. 표의 ms 값은 읽지 못함.
+- 우리 파이프라인과의 관계: (a)와 (b)를 한 곳에서 다룬 가장 직접적인 문헌. 현재 프레임 기반 판정(깊이, 법선, ID, 휘도)이 jitter 아래에서 프레임마다 바뀐다는 실패 모드와, 저장된 이전 프레임 분류로 막는 해법(마스크 32비트 하나에 두 정수)이 명시되어 있다. 저장 방식 비용은 마스크 텍스처 읽기·쓰기 한 번씩이라 우리 경계 raw edge 읽기 3곳과 같은 크기의 읽기이다(추정). 우리 ERSP는 현재와 이전 raw edge를 읽는 판정이라 이 방식과 유사한 위치에 있다.
+- 이미 시험했는지: 부분적으로(ERDB의 차이 band가 정지 중 깜빡임을 막는 것, 인계 문서 4절). 이전 프레임 판정 저장을 지터 안정화에 쓰는 시험은 아니오.
+- 이전 조사: 있음(Marrs 외 Adaptive Temporal Antialiasing, 일부만 읽음)의 확장판. 이번에 본문 전체를 읽음.
