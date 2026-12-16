@@ -111,3 +111,23 @@
 - 우리 파이프라인과의 관계: velocity 비용과 구조의 오래된 선례. velocity 정의가 "화소 세계 좌표를 이전 행렬로 재투영한 차"라는 점만 확인된다. 이동/정지 구간 구분은 없음.
 - 이미 시험했는지: 아니오
 - 이전 조사: 없음
+
+### T1-12 Kim, "Temporally Stable Conservative Morphological Anti-Aliasing (TSCMAA)", Intel Developer Zone Code Sample (2017)
+- 서지: Sungye Kim(Intel) / Temporally Stable Conservative Morphological Anti-Aliasing (TSCMAA): An anti-aliasing technique to provide better temporal stability and performance workaround for virtual reality applications / Intel Developer Zone Code Sample v1, 2017-04 / https://www.intel.com/content/dam/develop/external/us/en/documents/tscmaa-codesample-v1.pdf
+- 종류: 문서
+- 확인 범위: 문서 전체(11쪽, PDF 텍스트 추출). 저장소의 셰이더 소스는 열지 못함.
+- 핵심: history 화소를 찾는 방법이 "현재 프레임의 view와 projection으로 depth 기반 텍스처 좌표를 재투영"하는 것이다. 즉 별도의 velocity 버퍼나 패스가 문서에 없고, 이전 위치를 TAA 셰이더 안에서 depth와 행렬로 직접 구한다. 재투영한 위치는 5탭 Catmull-Rom 근사 bicubic으로 history를 읽는다. 움직이는 물체의 잔상은 물체 velocity가 아니라 YCoCg 공간 variance clipping으로 막는다. TAA는 CMAA가 고른 edge 후보 화소에만 돌고 blend 가중치는 0.8이며 나머지 화소는 CMAA 결과를 그대로 쓴다(가중치 0과 같다고 문서가 적음).
+- 비용 정보: 1280×1280/눈, Intel HD Graphics 630(1150 MHz)에서 MSAA4x 품질에 약 40% 적은 비용, MSAA2x와 같은 성능. 패스별 µs 수치와 velocity 계산 비용은 원문에 없음. 해상도 1280×1280에서 2K×2K로 가면 TSCMAA 시간이 1.59배.
+- 우리 파이프라인과의 관계: velocity 비용. 인계 문서의 질문 "TSCMAA를 본뜬 선택 방식"에서, 원본이 velocity 패스 없이 depth 재투영만 쓴다는 확인이다. 다만 이 문서의 TAA는 jitter 설정이나 정지 시 판정을 다루지 않고 물체 velocity가 없으므로, 우리 ④처럼 물체 velocity까지 필요한 구성에서는 그대로 쓸 수 없다. 이동/정지 구간 구분 없음.
+- 이미 시험했는지: 아니오 (depth 재투영을 neighborhood에서 하는 변형은 552da4a와 같은 방향)
+- 이전 조사: 있음(Intel TSCMAA code sample, 본문 미확인이었음). 이번에 본문을 읽었다.
+
+### T1-13 Mcferron, Lake, "Checkerboard Rendering for Real-Time Upscaling on Intel Integrated Graphics", Intel (2018)
+- 서지: Trapper McFerron, Adam Lake / Checkerboard Rendering for Real-Time Upscaling on Intel Integrated Graphics / Intel 백서, 2018-08-09 / https://www.intel.com/content/dam/develop/external/us/en/documents/checkerboard-rendering-for-real-time-upscaling-on-intel-integrated-graphics.pdf
+- 종류: 문서
+- 확인 범위: "Shading in Motion" 절과 성능 결과 절(PDF 텍스트 추출), 나머지는 훑음. 저자 이름은 PDF 표지 텍스트에서 "Trapper Mcferron and Adam Lake"로 확인(철자는 원문 표기).
+- 핵심: 샘플 코드에서 motion vector를 depth 버퍼에서 직접 구한다고 쓰고, 이 방식은 정적 물체에만 맞다고 명시한다. 실제 게임은 동적 물체의 motion vector를 제공해야 하는데, 이전 프레임 N−1 화소에 필요한 motion vector는 현재 프레임 N에서 렌더되지 않았다는 문제가 있어 두 가지 해법을 제안한다. (1) 주변 N 프레임 vector로 외삽, (2) N−1의 jitter 뷰포트로 motion vector 패스를 한 번 더 돌린다. 엔진에 object ID가 있으면 동적 물체만 이 패스에 제출하고, 일치하는 ID에서는 그 velocity를, 나머지는 depth에서 구하도록 한다.
+- 비용 정보: 1080p, Intel Iris Pro Graphics 580에서 CBR이 움직임이 1/4 해상도 texel 이하인 장면에서 프레임 시간을 약 5 ms 줄이고, 움직임이 큰 장면에서 ASO 15%, CSO 12% 성능 향상(전체 프레임 시간 기준, velocity 비용 단독 수치는 원문에 없음).
+- 우리 파이프라인과의 관계: velocity 비용. "정적 화소는 depth에서, 동적 물체만 object ID로 구분해 별도 velocity"라는 구조의 명시적 선례다. 우리 O-ERSP-OV(강체 물체 velocity)와 같은 분업이다. 정지/이동 구간의 비용 비교는 원문에 없음.
+- 이미 시험했는지: 부분적으로 겹침(`experiment/edge-t2xr-object-velocity` 197a4b5)
+- 이전 조사: 없음
