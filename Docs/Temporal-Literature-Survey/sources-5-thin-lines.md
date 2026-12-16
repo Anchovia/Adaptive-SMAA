@@ -113,3 +113,33 @@
 - 우리 파이프라인과의 관계: 검출은 현재 프레임 3x3 휘도만 읽으므로(history 읽기 없음) edge/weight 패스급 비용이지만, 검출 결과가 효과를 내려면 다음 프레임에 lock을 재투영해 읽어야 해서 우리가 잰 "count read 6.5 µs, 사슬 누적 6.1 µs"와 같은 종류의 history 읽기가 생긴다. 다만 lock 값은 1채널이라 history 색을 읽는 것보다 싸게 할 수 있는지가 쟁점이다(추정). 우리 T4~TF 사슬은 lock 대신 count를 쌓은 방식이라 구조가 비슷하다.
 - 이미 시험했는지: 부분적으로 예(얇은 선 누적 사슬 T4, T8, L8, S8, RD, TF, `-thin-chain` 5a7dde5, `-thin-cost` 7623290: 모두 ④보다 이동 구간이 느림). FSR2식 ridge 검출 규칙과 지터 길이 기반 수명은 아니오.
 - 이전 조사: 없음
+
+### T5-12 Epic Games, "Thin Geometry Detection in TSR" (Unreal Engine 5.9 문서)
+- 서지: Epic Games / Thin Geometry Detection with Temporal Super Resolution / Unreal Engine documentation (UE 5.9 표기, 도입 버전은 문서에 없음) / https://dev.epicgames.com/documentation/en-us/unreal-engine/thin-geometry-detection-with-temporal-super-resolution
+- 종류: 문서
+- 확인 범위: 문서 전체(웹 요약기로 읽음). 셰이더 소스(TSR .usf)는 열지 않음.
+- 핵심: TSR의 neighbor clamp가 Nanite 잎, 머리카락, 가는 edge 같은 sub-pixel 형상의 history를 거부해서 깜빡임이 생긴다고 진단한다. 부분 coverage 화소가 지터에 따라 전경/배경을 오가므로 history가 매 프레임 버려진다는 설명이다. 해결은 (1) depth와 GBuffer shading model ID에서 depth 변화가 있는 sub-pixel 군집을, 그리고 depth edge와 고대비 휘도 선을 별도 문턱으로 검출하고, (2) 화소별 coverage를 시간 이동평균으로 추정해 참 coverage 비율로 수렴시키고 통계 검정으로 장면이 바뀌면 리셋하며, (3) 부분 coverage 화소일수록 neighbor clamp 경계를 더 풀어주는 것이다. 고대비 선은 확률적 OR로 누적하고 무작위 감쇠(영역 안에서 더 느림)로 유지한다. 화소별이 아니라 군집 단위로 억제하려고 gated spatial diffusion을 쓴다. 한계로 법선 맵 세부와 균일한 밀집 평행선은 신호가 없어 못 잡는다고 인정한다.
+- 비용 정보: "공짜가 아니다"라고만 하고 µs, ms 수치는 원문에 없음. 추가 compute 패스 3개(GBuffer coverage 측정, 검출과 edge 분석, weight relaxation)가 생긴다. 번역(translucency) 속도 패스가 async compute 겹침을 막는 비용이 가장 크다고 함.
+- 우리 파이프라인과의 관계: 얇은 선 처리가 "공간 단계(깊이·휘도 대비 검출)에서 coverage/선 마스크 → 시간 이동평균 → clamp 완화"의 세 단계로 이루어진다는 구조의 실제 사례. 검출 입력이 현재 프레임 depth와 휘도뿐이라 history 읽기가 필요 없는 검출 단계가 있다. 그러나 coverage 이동평균과 선 누적 자체가 화면 크기 텍스처의 history 읽기·쓰기이므로 우리의 count read, 사슬 누적과 같은 종류의 비용이다. 별도 compute 패스 3개는 빈 compute 패스 약 51 µs 기준이면 우리 예산(④ temporal 55~66 µs)을 넘는다.
+- 이미 시험했는지: 부분적으로 예(얇은 선 누적 사슬 T4~TF, `-thin-chain` 5a7dde5). 깊이 기반 검출은 아니오.
+- 이전 조사: 없음
+
+### T5-13 Xu, "Temporal Antialiasing in Uncharted 4", SIGGRAPH 2016 Advances in Real-Time Rendering
+- 서지: Ke Xu (Naughty Dog) / Temporal Antialiasing In Uncharted 4 / SIGGRAPH 2016 Advances in Real-Time Rendering in Games course / http://advances.realtimerendering.com/s2016/s16_Ke.pptx
+- 종류: 발표
+- 확인 범위: 슬라이드와 발표자 노트 텍스트 전체(pptx XML 추출, 그림 못 봄)
+- 핵심: 얇은 선 자체를 다루는 장치는 없다. 3x3 min/max clamp를 쓰고(Dust 514 방식), clamp가 무력화되는 고주파 영역(밀집 풀, 어두운 곳의 밝은 요철)의 ghosting을 stencil 마스크로 처리한다. 노트 한 곳(motion vector 절)은 빠르게 지나가는 아주 얇은 물체는 TAA가 완전히 사라지게 만든다고 적고, 그런 효과(빗방울, 총알 궤적, 불똥)는 TAA 뒤에 그려 피한다고 한다. blend 계수는 UE4 방식을 따라 "국소 대비가 낮으면 늘리고, 화소 이동이 subpixel이 되면 줄이고, history가 clamp 근처면 줄인다."
+- 비용 정보: PS4 1080p에서 주 TAA 셰이더 0.8 ms 미만, sharpen 0.15 ms, stencil 확장 셰이더 0.4 ms. motion vector 계산은 별도.
+- 우리 파이프라인과의 관계: 얇은 형상은 TAA에 태우지 않고 우회하는 설계 선례이다. 우리는 SMAA 공간 패스 출력이 TAA 앞에 있어서 우회가 어렵다. blend 계수를 이동 중 subpixel 이동일 때 줄이는 규칙은 velocity 가중과 관련이 있다.
+- 이미 시험했는지: 아니오
+- 이전 조사: 없음
+
+### T5-14 Playdead, "temporal" TAA 구현(INSIDE 발표 코드), GitHub
+- 서지: Playdead / TemporalReprojection.shader (repo playdeadgames/temporal) / GitHub, INSIDE의 TAA(Pedersen, GDC 2016 "Temporal Reprojection Anti-Aliasing in INSIDE")를 바탕으로 공개한 Unity 구현 / https://raw.githubusercontent.com/playdeadgames/temporal/master/Assets/Shaders/TemporalReprojection.shader. GDC 발표 슬라이드는 열지 못했다(GDC Vault는 접근 제한, 아래 "확인 못 한 출처").
+- 종류: 소스
+- 확인 범위: 위 셰이더 파일 1개(웹 요약기로 읽음). 파일 주석에 INSIDE 발표를 직접 언급하는 곳은 없다고 보고되어 발표와의 대응은 확인하지 못했다.
+- 핵심: history를 3x3(9탭) 또는 마름모 5탭, 대각 4탭 neighborhood의 min/max AABB로 clip하고, 대각 4탭 변형은 탐색 반경을 `0.5 + 0.1666 × k_subpixel_motion`으로 두어 화소 이동이 작을수록 이웃을 넓힌다. blend는 휘도 차이로 가중(unbiased weight)해 feedback을 min~max 사이에서 고른다. 얇은 형상을 명시적으로 다루는 코드는 없고, 요약기 보고에 따르면 min/max clamp가 얇은 형상을 억제할 수 있다는 점은 코드에서 처리되지 않는다.
+- 비용 정보: 원문에 없음. 화소당 읽기: 원색 4 또는 9탭 + history 1탭 + velocity 1탭(+ 깊이 3x3 dilation).
+- 우리 파이프라인과의 관계: sub-pixel 이동일수록 neighborhood를 넓혀 분산을 키우는 규칙이 있다. 이는 이웃 읽기를 늘리는 방향이라 우리 비용 목표와 반대다.
+- 이미 시험했는지: 아니오
+- 이전 조사: 없음
