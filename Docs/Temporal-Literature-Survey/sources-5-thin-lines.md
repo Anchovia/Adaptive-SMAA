@@ -73,3 +73,23 @@
 - 우리 파이프라인과의 관계: temporal spatial contrast tracking은 현재 프레임 neighborhood에서 이미 계산하는 min/max 휘도로 구한 대비 가중을 history와 비교하는 것이라, 별도 history 읽기 없이 알파 채널에 가중을 얹어 저장하는 형태로 구현 가능하다고 읽힌다(슬라이드는 저장 방식을 명시하지 않아 추정). 얇은 선 지속에는 직접 닿지 않는다. 이 방식은 선택 화소 resolve 판정의 history 읽기를 줄이는 데는 닿지 않는다.
 - 이미 시험했는지: 아니오(우리 "같은 위상 색 비교(t, t−2)"는 이 슬라이드가 Drobot2014를 따라 쓰는 N−2 비교와 같은 계열)
 - 이전 조사: 없음
+
+### T5-08 Drobot, "Hybrid Reconstruction Antialiasing" (HRAA), SIGGRAPH 2014 Advances in Real-Time Rendering (슬라이드 노트판)
+- 서지: Michal Drobot (Infinity Ward / Activision) / Hybrid Reconstruction Antialiasing / SIGGRAPH 2014 Advances in Real-Time Rendering in Games course, 노트 포함 PDF(HRAA_notes_final.pdf) / https://www.advances.realtimerendering.com/s2014/drobot/HRAA_notes_final.pdf. 제목과 발표자는 PDF 추출 텍스트에 없고, 같은 과정 Filmic SMAA 슬라이드의 참고문헌 항목 "[Drobot2014] Hybrid Reconstruction Antialiasing"으로 확인함. 저자 소속은 확인하지 못해 적지 않음.
+- 종류: 발표
+- 확인 범위: 슬라이드 노트 텍스트 전체(PDF 추출). 슬라이드 그림과 수식 도식은 못 봄.
+- 핵심: 형태학적 방법(SMAA, FXAA)은 래스터화된 화소 변화에만 반응하므로 움직이는 긴 edge가 "wobble"하고, 중간 위치는 AA에 반영되지 않는다고 설명한다. 그에 비해 coverage 기반(CRAA: 1샘플 shading + 하드웨어 coverage 마스크) 복원은 샘플 0을 화소 중앙에 두면 sub-pixel 세부 복원에 유리하다고 노트에 적었고, 이웃 화소가 같은 삼각형을 래스터화했다면 그 색을 가져와 CLUT로 sub-pixel 세부를 올바르게 섞는다. 시간 쪽은 SMAA T2x를 확장해 두 프레임만 supersampling에 쓰고 motion flow(velocity)와 color flow(N−2와 SAD 비교) 제약으로 정지 중 지터 없음을 보장한다. 지수 history는 단일 샘플을 뺄 수 없어 유한 길이 패턴이 수렴하지 못하고 고대비 세부가 "fizzing"(페이드 인/아웃)한다고 지적하고, 이를 피하려고 지수 history를 resolve 뒤에 둔다.
+- 비용 정보: 원문에 없음(노트에 µs/ms 수치 없음).
+- 우리 파이프라인과의 관계: 우리 "같은 위상 색 비교(N−2)"의 직접 원전이다. 얇은 선 관련으로는 coverage 마스크를 래스터 단계에서 받아 resolve에 쓰는 CRAA 구조가 "선 위치 정보를 이후 단계에 저장해 넘긴다"는 선례이나 AMD GCN 하드웨어 전용 접근(FMask)이 필요해 DX11 파이프라인에는 맞지 않는다.
+- 이미 시험했는지: N−2 같은 위상 색 비교 부분은 예(ERSP 규칙 5, `experiment/edge-t2xr-phase-check` 3066d58). coverage 쪽은 아니오.
+- 이전 조사: 없음
+
+### T5-09 Chajdas, McGuire, Luebke, "Subpixel Reconstruction Antialiasing for Deferred Shading", I3D 2011
+- 서지: Matthäus G. Chajdas, Morgan McGuire, David Luebke / Subpixel Reconstruction Antialiasing for Deferred Shading / ACM SIGGRAPH Symposium on Interactive 3D Graphics and Games (I3D) 2011 / https://research.nvidia.com/sites/default/files/pubs/2011-02_Subpixel-Reconstruction-Antialiasing/I3D11.pdf
+- 종류: 논문
+- 확인 범위: 본문 전체(PDF 텍스트 추출, 그림은 못 봄)
+- 핵심: 1x shading 격자는 유지하고 depth·normal 기하 샘플만 4~16개/화소로 늘려, 화소 안 기하 샘플 위치별로 joint bilateral 필터로 shading을 복원한다. 1x 입력에서 얇은 형상은 연속 edge가 없어 MLAA가 그 edge를 지워 버리지만, 기하 샘플이 그 정보를 듬성듬성 잡고 있어 SRAA는 edge를 복원한다고 한다(그림 10, 자전거 살과 고리). 한계도 적었다: 1x shading Nyquist 아래의 아주 얇은 형상(상자의 얇은 홈)에서는 품질이 가장 낮고, 균일 영역에서는 흐려진다.
+- 비용 정보: GTX 480. 1280×720에서 SRAA 1.8 ms(4x 기하 샘플, depth+normal), 1920×1080에서 4.15 ms(표 1, depth+normal), depth만 쓰면 1920×1080에서 2.11 ms. 4x 복원은 화소당 G-buffer 58번 읽음. 추가 G-buffer 생성이 1280×720에서 1.4 ms.
+- 우리 파이프라인과의 관계: "얇은 형상의 존재는 depth/normal 같은 기하 정보가 이미 갖고 있다"는 점을 이용하는 공간 방식의 대표 사례. 우리 쪽에는 깊이 버퍼가 이미 있어(DX11 + camera/depth reprojection) 깊이로 선 위치를 검출해 weight 패스에서 쓰는 구조의 근거가 된다. 그러나 SRAA는 서브샘플 G-buffer 추가 렌더가 필수라 우리 화면 한 번 읽기 2.5 µs 기준으로는 수백 µs 규모다.
+- 이미 시험했는지: 아니오
+- 이전 조사: 없음
