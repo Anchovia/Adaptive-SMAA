@@ -73,3 +73,33 @@
 - 우리 파이프라인과의 관계: 우리 같은 위상 비교는 "같은 표면 위치 원시 샘플 비교" 항목에 해당하고, 정지 중 오가는 화소를 band로 막은 것은 "정지 중 jitter 때문에 거부가 오인" 항목에 해당한다. 이 STAR는 비용 분류를 하지 않아 µs 근거로는 못 쓴다. 거부 신호 후보 목록(기하 / 색 / 같은 위치 비교 / 이웃 상자)으로는 쓸 수 있다. 가림 해제(c)와 잔상(b) 구분의 근거 자료.
 - 이미 시험했는지: 부분적(같은 위상 비교 ERSP 예, 깊이 비교는 DepthEarly 계열은 정지 직후용이었고 일반 가림 해제 검사는 아니오).
 - 이전 조사: 있음(본문은 이번에 읽음)
+
+### T4-08 Jimenez, "Filmic SMAA: Sharp Morphological and Temporal Antialiasing", SIGGRAPH 2016 Advances in Real-Time Rendering
+- 서지: Jorge Jimenez (Activision) / Filmic SMAA: Sharp Morphological and Temporal Antialiasing / SIGGRAPH 2016 Advances in Real-Time Rendering in Games / https://advances.realtimerendering.com/s2016/Filmic%20SMAA%20v7.pptx
+- 종류: 발표
+- 확인 범위: 슬라이드 본문과 발표자 노트 전체(pptx 텍스트 추출, 그림은 못 봄)
+- 핵심: T2x는 jitter 때문에 현재와 직전 프레임을 직접 비교하면 정지 영상에서도 자주 거부되므로 **N과 N-2를 비교**한다(Drobot 2014). 여기에 N-1과 N-3 비교를 더하면 잔상 화소를 더 자주 잡는다. 원래 3×3 SAD는 비싸서, 프레임마다 luma를 따로 저장하고 Gather로 2×2 블록을 읽어 읽기 수를 18개에서 2개로 줄이며, 정합은 "현재 2×2의 각 샘플에 대해 이전 2×2에서 가장 가까운 값의 차이를 합산"한다(회전과 원근 변환에는 SAD가 부적합하다는 이유). 가림 해제는 velocity 가중(velocity가 너무 다르면 blend하지 않음)과 색 가중(N vs N-2, velocity가 없는 알파 혼합 물체에도 작동)을 함께 쓴다. neighborhood clamp는 변동이 큰 이웃 창에서 잔상을 다 못 막아서, **이웃 중 카메라에 가까운 깊이를 현재와 이전 프레임에서 비교**하는 깊이 검사(1/2 해상도 nearest depth)를 더하고, 알파 혼합은 UE4의 Responsive AA로 처리한다. temporal 필터는 시간 대비가 임계 이하인 화소를 건너뛰고, 필터가 필요한 화소를 "temporal edges"라는 deferred queue에 넣어 처리한다. 깜빡임은 공간 대비의 시간 변화를 추적해 수렴 시간을 늘려서 막는다(Karis의 distance to clamp는 SMAA 출력의 가장자리 그라디언트에서 "들러붙는" 문제가 있어 대체).
+- 비용 정보: PlayStation 4, 1080p에서 전체 기법 0.75~1.05 ms(발표자 노트 원문), 최종판이 초기 구현의 2배 빠름. 대비 인식 Quincunx 0.02 ms (PS4 1080p). compute 최적화가 SMAA에서 0.3 ms 절감(PS4 1080p). velocity 버퍼 16비트 7.91 MB → 1/2 해상도 8비트 약 1 MB. 이 발표는 SMAA T2x 결과를 직접 다루므로 아래 관계가 가장 가깝다. 개별 검사(N vs N-2, 깊이)의 ms는 원문에 없음.
+- 우리 파이프라인과의 관계: (1) N vs N-2는 우리 같은 위상 비교의 직접 출처이고, 이쪽은 luma 저장+Gather로 읽기 수를 줄이는 방식이다. 우리가 이미 texel 읽기를 하는 resolve/neighborhood에서 luma를 R8 같은 작은 포맷으로 따로 저장하면 같은 위상 비교의 읽기 대역폭이 줄 수 있다(정지·이동 모두). (2) "temporal edges deferred queue"는 우리 경계 선택(ERSP)과 같은 계열이며 "시간 대비 임계 이하 화소는 건너뛰기"는 정지 구간에서 history 읽기 없이 건너뛸 후보 판정(현재 프레임 두 위상 비교)에 쓸 수 있는 발상이다. (3) 깊이 검사는 우리가 이미 읽는 depth를 재사용하는 가림 해제 검사(이동 구간, 잔상 c).
+- 이미 시험했는지: 부분적(N vs N-2는 ERSP 규칙 5, 깊이 검사/N-1 vs N-3/luma Gather 저장/deferred queue는 아니오. 인계 문서 6절의 Gather G는 neighborhood의 raw edge texel 읽기이고 luma 저장 방식이 아님).
+- 이전 조사: 없음
+
+### T4-09 Xu, "Temporal Antialiasing in Uncharted 4", SIGGRAPH 2016 Advances in Real-Time Rendering
+- 서지: Ke Xu (Naughty Dog) / Temporal Antialiasing in Uncharted 4 / SIGGRAPH 2016 Advances in Real-Time Rendering in Games / https://advances.realtimerendering.com/s2016/s16_Ke.pptx
+- 종류: 발표
+- 확인 범위: 슬라이드 전체(pptx 텍스트 추출, 91장, 그림은 못 봄; 발표자 노트는 없음)
+- 핵심: 3×3 RGB min/max clamp(Dust 514 방식)가 풀, 어두운 곳의 밝은 조명 같은 고주파·고대비 영역에서 상자가 커져 잔상을 못 막는다는 것을 확인하고, 잔상을 일으키는 물체에만 수작업으로 stencil 2비트를 붙여 처리한다. TAA 셰이더가 현재와 이전 프레임의 stencil을 비교해 다르면 blend 계수를 1로 하여 history를 버리고, 그때는 현재색을 3×3 가우시안으로 흐린 값을 쓴다(새로 드러난 화소가 유난히 날카롭고 aliased 되기 때문). 가장자리는 AA를 위해 서로 다른 물체를 섞어야 하므로 3×3 이웃 stencil 중 하나라도 다르면 이 검사를 건너뛴다. 색 history는 선형 샘플, stencil history는 point 샘플이라 경계에서 1화소 두께 잔상이 남아 stencil 윤곽을 1화소 팽창시킨 버퍼를 따로 만들어 이전 프레임용으로 보관한다. blend 계수는 UE4 방식에 history가 clamp 근처일 때 감소 규칙을 더한다. 화면 밖 history는 감지해 계수를 1로 둔다.
+- 비용 정보: PlayStation 4, 1080p. 메인 TAA 셰이더 0.8 ms 이하, sharpen 0.15 ms, stencil 팽창 셰이더 0.4 ms(별도 패스). motion vector 계산은 별도라고만 적음.
+- 우리 파이프라인과의 관계: 비용 구조가 우리에게 중요하다. 검사에 필요한 것은 (현재 stencil 1회 + 3×3 이웃 stencil + history 쪽 stencil 1회)인데, 이웃 stencil 읽기와 "팽창 패스 0.4 ms"는 메인 셰이더의 절반이다. 우리 환경은 ④ resolve 전체가 31~41 µs이므로 별도 팽창 패스는 맞지 않다. stencil 마스크로 가림 해제 거부를 하는 방식은 (b) 카메라+물체 이동 잔상용이며, 우리 강체 object velocity(ERSP-OV)가 같은 목적을 velocity로 달성했다.
+- 이미 시험했는지: 부분적(object velocity로 같은 잔상은 처리, stencil 마스크 방식 자체는 아니오).
+- 이전 조사: 없음
+
+### T4-10 Pedersen / Playdead, INSIDE temporal reprojection 공개 소스 (MIT)
+- 서지: Lasse Jon Fuglsang Pedersen (Playdead) / Temporal Reprojection Anti-Aliasing (INSIDE 소스 공개) / https://github.com/playdeadgames/temporal (Assets/Shaders/TemporalReprojection.shader, README.md). GDC 2016 발표 "Temporal Reprojection Anti-Aliasing in INSIDE"의 슬라이드 PDF는 열지 못했다(아래 "확인 못 한 출처").
+- 종류: 소스
+- 확인 범위: 소스 파일 TemporalReprojection.shader 전체, README
+- 핵심: 한 패스에서 현재 색 1회, history 1회(velocity로 이동한 위치)와 3×3 이웃 9회(MINMAX_3X3), 또는 v2의 4탭 가변 이웃(속도가 작을수록 이웃 반경 0.5~0.667 texel 안에서 가변)을 읽고 YCoCg AABB로 clamp/clip한다. 색차(chroma) 범위는 휘도 범위의 1/4로 줄여 현재 중심 화소의 색에 가깝게 한다. feedback 가중은 history와 현재의 휘도 차로 만들며 `1 - |lum0-lum1| / max(lum0, lum1, 0.2)`의 제곱을 `_FeedbackMin.._FeedbackMax` 사이에 보간한다(Lottes의 비편향 휘도 차). 이 가중은 **이미 읽은 현재 색과 clamp된 history 색만 쓰므로 읽기가 추가되지 않는다.** 움직임이 빠를수록(velocity 2 px 이하는 temporal 결과, 15 px 이상은 motion blur 결과) 모션 블러 색으로 전환해 잔상 자체를 가린다. 출력은 렌더 타깃 2개(history용 `buffer`와 화면용 `screen`)에 동시에 쓴다. velocity는 3×3에서 가장 가까운 깊이의 것을 쓰는 dilation 옵션이 있다.
+- 비용 정보: 원문(소스)에 없음. 읽기 횟수는 코드에서 센 값(색 1+history 1+이웃 9 또는 4+velocity 1+깊이/velocity dilation 시 9+1).
+- 우리 파이프라인과의 관계: (1) history clamp 대신 "휘도 차이 가중"은 history 읽기만으로 거부 신호를 얻는 가장 싼 형태. 우리 FR의 render target 2개 쓰기 구조와 같다. (2) 속도가 클 때 화면 출력만 motion blur 쪽으로 돌려 잔상을 가리는 방식은 이동 구간에서 history 거부 대신 쓸 수 있으나 화질이 달라져 ④와 비슷한 품질이라는 목표에 맞는지 검토가 필요하다. (3) 4탭 이웃은 읽기 수를 줄이는 변형(단 이웃이 줄면 상자가 좁아져 깜빡임 증가).
+- 이미 시험했는지: 부분적(render target 2개 합치기는 FR). 휘도 가중과 velocity 연동 motion blur 전환은 아니오.
+- 이전 조사: 없음
