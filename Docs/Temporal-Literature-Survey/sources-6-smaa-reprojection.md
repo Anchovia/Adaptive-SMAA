@@ -111,3 +111,63 @@
 - 우리 파이프라인과의 관계: velocity가 "이전 프레임 기준"으로 저장된 경우 현재 위치에서 이전 위치를 찾으려면 반복이 필요하다는 점이 camera velocity 패스(약 25 µs)와 다르다. 우리 camera velocity는 현재 프레임 depth에서 직접 역투영하는 방식이라 반복이 필요 없다. 이 논문은 velocity 패스를 줄이는 근거는 아니고, 재투영 일반론과 비용 규모의 참고다.
 - 이미 시험했는지: 아니오
 - 이전 조사: 없음
+
+### T6-12 Karis, "High Quality Temporal Supersampling", SIGGRAPH 2014 Advances in Real-Time Rendering course
+- 서지: Brian Karis (Epic Games) / High Quality Temporal Supersampling / SIGGRAPH 2014, Advances in Real-Time Rendering in Games course / http://advances.realtimerendering.com/s2014/epic/TemporalAA.pptx
+- 종류: 발표
+- 확인 범위: 슬라이드 55장과 발표자 노트 전체(pptx 텍스트 추출)
+- 핵심: UE4의 TAA 설계를 단계별로 설명한다. jitter는 투영 행렬에 정규격자 오프셋을 더하는 방식이고 Halton(2,3) 8샘플이 "어떤 HW MSAA 순서보다 낫다"고 한다. history는 지수 이동평균, 재투영은 모션 블러와 같은 velocity 계산을 쓰되 jitter는 제거해야 하며, 정지 상태에서는 jitter만 있고 재투영하지 않는다(노트). 이동 물체 경계의 AA가 사라지지 않게 가장 앞 velocity를 5점 X 패턴으로 2화소 팽창한다. 잔상 억제로 3×3 neighborhood clamp(min/max) → 모양을 둥글게 한 clamp → YCoCg box → clip을 순서대로 도입한다. 정지 카메라에서 얇은 특징이 한 프레임 빠질 때 clamp가 history를 지워 깜빡이는 문제는 "clamp 근처에서 blend factor를 줄이는" 방법으로 완화하지만 "완전히 풀리지 않았고 극도로 어렵다"고 서술한다. 반투명에는 stencil 기반 "Responsive AA"(최소 feedback)을 쓴다.
+- 비용 정보: 원문에 ms 수치 없음(노트: Nvidia K1 태블릿에서도 충분히 빠르다는 정성 서술)
+- 우리 파이프라인과의 관계: "jitter가 켜진 채 history를 clamp/rectify할 때 정지 상태에서도 깜빡임이 생긴다"는 점은 핵심 질문의 배경(jitter를 켠 채 일부 화소만 건너뛰면 흔들리는 문제)과 같은 현상을 설명하는 가장 오래된 1차 자료다. clamp/clip 자체는 history 읽기를 요구하므로 resolve 비용 절감 방향은 아니다. stencil로 반투명을 따로 취급하는 방식은 화소 선택을 stencil로 한 우리 선택 경로와 같은 계열이다.
+- 이미 시험했는지: 아니오(neighborhood clamp/clip은 ④와 다른 resolve이며 인계 문서에서 시험하지 않음)
+- 이전 조사: 없음
+
+### T6-13 Salvi, "An Excursion in Temporal Supersampling", NVIDIA GDC 2016
+- 서지: Marco Salvi (NVIDIA) / An Excursion in Temporal Supersampling (제목은 Jimenez 2016 슬라이드의 참고문헌 표기, PDF 첫 슬라이드는 텍스트 추출 불가) / GDC 2016 / https://developer.download.nvidia.com/gameworks/events/GDC2016/msalvi_temporal_supersampling.pdf
+- 종류: 발표
+- 확인 범위: 슬라이드 전체의 텍스트(발표자 노트 위주, 슬라이드 그림은 읽지 못함)
+- 핵심: 최근 방식은 개별 sample 대신 "resolve된 색"을 재사용하고 지수 평균으로 누적하며(현재 10%, 과거 90% 정도), 핵심은 neighborhood clipping이라고 설명한다. 현재 프레임 3×3(또는 4×4 sample)의 색 분포로 AABB를 만들고, 이전 색이 밖이면 clip한다. 거친 AABB가 이웃 색보다 훨씬 클 때 생기는 잔상을 막으려고 분산 clipping(평균 μ와 표준편차 σ, 상자 크기 γσ, γ=1 권장)을 제안한다. 얇은 특징이 jitter 때문에 현재 분포에서 빠지면 분산이 줄어 clip이 history를 매번 리셋하고, 이것이 정지 장면의 깜빡임이 된다고 쓴다.
+- 비용 정보: 원문에 없음
+- 우리 파이프라인과의 관계: T6-12와 같이 jitter 켠 채 history rectification이 정지 화소를 흔드는 원인 설명. ④ resolve는 clip이 없고 velocity 차이 가중이므로 이 깜빡임 문제는 ④에서는 나타나지 않는다. resolve 건너뛰기 판정으로 "현재 프레임 neighborhood 분산"을 쓸 수 있음을 시사한다(현재 프레임의 3×3 읽기만 필요). 그러나 ERSP의 경계 선택도 현재와 이전 raw edge 3곳씩을 읽는 비용이 지적된 바 있어(인계 5절), 3×3 분산을 읽는 비용도 같은 문제를 가질 가능성이 높다(가설).
+- 이미 시험했는지: 아니오
+- 이전 조사: 없음
+
+### T6-14 Wronski, "Temporal supersampling and antialiasing", bartwronski.com (2014-03-15)
+- 서지: Bart Wronski / Temporal supersampling and antialiasing / 블로그, 2014-03-15 / https://bartwronski.com/2014/03/15/temporal-supersampling-and-antialiasing/
+- 종류: 블로그
+- 확인 범위: 본문 전체(WebFetch 요약으로 읽음; 원문 전체를 직접 읽지는 않았고 요약기의 응답에 의존한 부분이 있음)
+- 핵심: 2-phase jitter를 매 프레임 (−0.5/w, −0.5/h)와 (+0.5/w, +0.5/h) 사이에서 번갈아 쓴다(MVP 행렬에 단순 이동 행렬을 곱함, 원근 보정 아님). 이전 프레임은 모션 블러에 쓰는 motion vector로 찾아오고, 거부는 SMAA처럼 velocity 크기 비교로 한다. 추가로 물체 속도가 약 2화소/프레임보다 빠르면 history를 아예 섞지 않는 문턱을 넣었다. motion vector가 모든 물체에서 "pixel-perfect"하지 않으면 잔상이 생기고, 8비트 vector는 문제였다고 쓴다. jitter로 인한 흔들림은 의도된 것이라는 서술. 추가 비용은 거의 없다고 서술(수치 없음).
+- 비용 정보: 원문에 ms 수치 없음
+- 우리 파이프라인과의 관계: 2-phase 대각 jitter는 SMAA T2x와 같다. "빠른 물체는 history 사용 안 함" 문턱은 이동량 기반 건너뛰기의 선례인데, 그 화소의 velocity는 읽어야 얻는다. 이동 구간에서 resolve를 줄이는 한 방향으로 참고.
+- 이미 시험했는지: 아니오(인계 6절의 O-ERSC 등 velocity 기반 이동 잔상 검사와 일부 유사, 탈락 계열에 가까움)
+- 이전 조사: 없음
+
+### T6-15 Charitos, "Solving the Multi-sampling Problem in Deferred Shading with Temporal Anti-Aliasing", Arm Community blog (2017-07-31)
+- 서지: Panagiotis Christopoulos Charitos / Solving the Multi-sampling Problem in Deferred Shading with Temporal Anti-Aliasing / Arm Community 블로그, 2017-07-31 / https://developer.arm.com/community/arm-community-blogs/b/mobile-graphics-and-gaming-blog/posts/temporal-anti-aliasing
+- 종류: 블로그
+- 확인 범위: 본문 전체(WebFetch 요약으로 읽음)
+- 핵심: 8샘플 jitter 표를 프레임 번호로 순환하고, resolve는 depth로 이전 위치를 재구성해 history를 읽고 neighborhood clamp(AABB 또는 분산 clipping, γ=1)와 휘도 차 기반 가중으로 섞는다. 기본 혼합 비율 1/16. velocity buffer는 쓰지 않는다. resolve 패스는 다른 후처리에 비해 대역폭이 크다고 서술하지만 대역폭 수치는 없다.
+- 비용 정보: Samsung Galaxy S7(Mali-T880 MP12), 720p에서 resolve 패스 약 2.4 ms(DS-5 Streamline 직렬 제출 조건, 유휴 시간 제외). Mali 오프라인 컴파일러로 variance clipping 셰이더 산술 29, load-store 1, texture 7 명령.
+- 우리 파이프라인과의 관계: 모바일에서 resolve 패스 시간이 후처리 중 큰 편이라는 외부 자료. 데스크톱 RTX 3060 Ti와 직접 비교할 수 없다. depth만으로 재투영하는 구조는 우리 `depth-velocity`와 같은 계열.
+- 이미 시험했는지: depth 기반 재투영은 552da4a
+- 이전 조사: 없음
+
+### T6-16 Shen, Fu, Jiang, Reis, "Introducing Snapdragon Game Super Resolution 2", Qualcomm Developer blog (2024-10-22)
+- 서지: Qian Shen, Ting Fu, Xiangwei Jiang, Rodrigo Holztrattner Reis / Introducing Snapdragon Game Super Resolution 2 / Qualcomm Developer blog, 2024-10-22 / https://www.qualcomm.com/developer/blog/2024/10/introducing-snapdragon-game-super-resolution-2 (공개 소스 https://github.com/SnapdragonGameStudios/snapdragon-gsr 는 README만 확인, sgsr/v2 셰이더는 열지 못함)
+- 종류: 블로그(공식)
+- 확인 범위: 일부(WebFetch 요약으로 읽음, 표 값 포함)
+- 핵심: 시간적 업스케일러 SGSR2를 "convert 패스"(motion buffer와 depth clip buffer 준비)와 "upscale 패스"(최적화된 Lanczos), 선택적 sharpen 패스로 구성한다. 같은 알고리즘을 compute shader와 fragment shader로 만들어 비교했고 fragment shader 구현이 compute 구현의 대략 절반 시간이다.
+- 비용 정보: Snapdragon 8 Gen 3, 최대 GPU 클록, 출력 1260×2800. 2.0배(입력 630×1400): 2패스 CS 1.801 ms, 2패스 FS 0.905 ms, 3패스 CS 2.015 ms. 1.7배: 1.910 / 1.024 / 2.199 ms. 1.5배: 1.998 / 1.107 / 2.397 ms. 최저 GPU 클록에서는 최대 4배(2 ms → 8 ms)까지 늘 수 있다고 서술.
+- 우리 파이프라인과의 관계: 같은 작업을 compute 대신 pixel shader로 하면 모바일 GPU에서 절반이라는 측정이 있어, 우리가 측정한 "빈 compute 패스 약 51 µs"가 compute 디스패치 구조의 고정비라는 해석과 방향이 같다. 다른 아키텍처이므로 µs 환산은 하지 않는다. 우리 pass 분리 시도는 pixel shader 쪽으로 가야 한다는 근거(인계 문서의 mask-split 후속 기록과 일치).
+- 이미 시험했는지: compute 마스크는 탈락(인계 6절). pixel shader 마스크 패스는 아니오.
+- 이전 조사: 없음
+
+### T6-17 Scherzer, Yang, Mattausch, Nehab, Sander, Wimmer, Eisemann, "A Survey on Temporal Coherence Methods in Real-Time Rendering", Eurographics 2011 STAR
+- 서지: Daniel Scherzer, Lei Yang, Oliver Mattausch, Diego Nehab, Pedro V. Sander, Michael Wimmer, Elmar Eisemann / A Survey on Temporal Coherence Methods in Real-Time Rendering / Eurographics 2011 State of the Art Report / https://cse.hkust.edu.hk/~psander/docs/tempco.pdf . 이 STAR의 확장판이 CGF 31(8) 2012, pp. 2378-2408 "Temporal Coherence Methods in Real-Time Rendering"이지만 그쪽은 열지 못했다(확인 못 한 출처 절 참조).
+- 종류: 논문(STAR)
+- 확인 범위: 일부(1~3절 reprojection 방법과 control flow, 5.3절 shading antialiasing 읽음. 쉐도우, GI, culling 절은 훑기만 함)
+- 핵심: reprojection cache를 순방향/역방향, 제어 흐름(1·2·3패스), 갱신 패턴으로 정리한다. amortized supersampling을 shading antialiasing에 쓸 때 작은 지수 평활 계수가 필요하고 그 결과 반복 재샘플링으로 과하게 흐려지며, 이를 2×2 고해상도 running average(4개 subpixel buffer, 한 프레임에 하나씩 갱신)로 막는다고 정리한다. 갱신 영역은 GPU가 2×2 quad로 lock-step 실행하므로 더 큰 단위로 둬야 한다고 서술한다.
+- 비용 정보: 원문에 ms 단위 수치는 그래프 위주로 보였고 본문에서 µs/ms를 직접 확인한 항목은 없음(Amortized: 88 fps 대 64 fps 등 T6-05와 같은 수치 재인용)
+- 우리 파이프라인과의 관계: T6-07과 같은 내용의 요약판. 별도의 새 정보는 적다. 이동/정지 모두 해당하는 일반 지식.
+- 이미 시험했는지: 아니오
+- 이전 조사: 없음
