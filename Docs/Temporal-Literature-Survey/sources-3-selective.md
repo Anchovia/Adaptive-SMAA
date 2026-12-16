@@ -176,8 +176,7 @@
 
 ### (c) 타일 단위 판정
 - **VALAR와 NVIDIA Adaptive Shading(T3-04, T3-05):** 16×16 타일(Intel 8×8)별로 이전 프레임 입력의 휘도/velocity에서 shading rate를 정한다. 판정은 compute 패스로 하며 비용이 화면 크기에 비례해 고정이다. 타일 판정이 하드웨어 VRS에서는 셰이딩 호출 수 감소로 이어진다(Arc A370M 4K에서 호출 15~34% 감소, 민감도 설정별). 쿼터 레이트에서는 coarse 화소가 temporal 정보를 덜 가져 XeSS와 함께 깜빡이거나 깨질 수 있다고 한다.
-- **CMAA2(T3-02):** 후보 목록과 DispatchIndirect를 쓴다. 문서는 pixel shader 스텐실 마스크 방식이 마스크된 화소에도 스레드를 띄워 낭비한다고 비교한다. Hollander 외(T3-11)는 stencil/depth로 같은 k 화소를 모으는 방식이 모든 테스트에서 약 20% 느렸다고 보고했다. 같은 맥락에서 STAR 검색 결과의 특허 서술은 화소 단위 stencil이 2×2 quad 셰이딩 때문에 이득이 적다고 한다(검색 결과 요약, 본문은 열지 않았으므로 근거로 쓰지 않음).
-- **STAR(T3-13):** UE4의 responsive AA와 Uncharted 4의 stencil 마스크는 "history를 덜 믿을 화소"를 고르는 것이고 화소 단위 stencil이다. resolve 자체를 건너뛰는 타일 판정은 확인하지 못했다.
+- **CMAA2(T3-02):** 후보 목록과 DispatchIndirect를 쓴다. 문서는 pixel shader 스텐실 마스크 방식이 마스크된 화소에도 스레드를 띄워 낭비한다고 비교한다. Hollander 외(T3-11)는 stencil/depth로 같은 k 화소를 모으는 방식이 모든 테스트에서 약 20% 느렸다고 보고했다.- **STAR(T3-13):** UE4의 responsive AA와 Uncharted 4의 stencil 마스크는 "history를 덜 믿을 화소"를 고르는 것이고 화소 단위 stencil이다. resolve 자체를 건너뛰는 타일 판정은 확인하지 못했다.
 - **판정:** 타일 단위 판정에서 비용을 줄이려면 판정이 compute 패스 없이 이미 있는 패스 안에서 나와야 한다. 우리 측정에서 compute 패스 하나만으로 51 µs이고 edge 패스 UAV 쓰기가 23~29 µs이므로, 문헌 속 구현(T3-04, T3-05, T3-02)을 그대로 쓰면 이득보다 비용이 크다. 타일 판정이 가능하다면 그 마스크는 기존 패스의 출력 텍스처에서 얻거나 아주 작은 해상도의 pixel shader 패스로 얻어야 한다(인계 문서 6절 "패킹 목록 대신 화면 전체 마스크 compute", "edge 패스에서 경계 근처 마스크 작성(N)"과 같은 방식은 제외).
 
 ## 이 주제의 후보 아이디어
@@ -220,7 +219,7 @@
 
 ## 확인 못 한 출처
 
-- **Yang, Zhdan, Kilgariff, Lum, Zhang, Johnson, Rydgard, "Visually Lossless Content and Motion Adaptive Shading in Games", Proc. ACM CGIT 2019 (I3D 2019):** 서지는 검색 결과에서 확인했고 ACM 페이지가 403이어서 본문을 열지 못했다. NVIDIA 해설(T3-04)과 Intel VALAR 문서(T3-05)로 대체했다. 판정식(타일 손실 추정)의 세부는 읽지 못했다.
+- **Yang, Zhdan, Kilgariff, Lum, Zhang, Johnson, Rydgård, "Visually Lossless Content and Motion Adaptive Shading in Games", Proc. ACM CGIT 2019 (I3D 2019):** 서지는 검색 결과에서 확인했고 ACM 페이지가 403이어서 본문을 열지 못했다. NVIDIA 해설(T3-04)과 Intel VALAR 문서(T3-05)로 대체했다. 판정식(타일 손실 추정)의 세부는 읽지 못했다.
 - **Stappen, Unterguggenberger, Kerbl, Wimmer, "Temporally Stable Content-Adaptive and Spatio-Temporal Shading Rate Assignment for Real-Time Applications", Pacific Graphics 2021 단신(65~66쪽):** 서지는 검색에서 확인. diglib.eg.org와 TU Wien 서버가 접속 시간 초과여서 본문을 못 읽었다. 타일 판정의 시간 안정성에 직접 관련되는 후보다.
 - **Vaidyanathan 외, "Coarse Pixel Shading", HPG 2014:** Intel 호스팅 PDF가 403(또는 10 MB 한도 초과), 룬드 대학 서버 접속 실패로 본문을 못 읽었다. 검색 결과로는 서지(DOI 10.2312/hpg.20141089)만 확인.
 - **Jimenez, "Filmic SMAA: Sharp Morphological and Temporal Antialiasing", SIGGRAPH 2016 Advances:** Activision 연구 페이지는 PPTX만 제공하고 크기가 약 217 MB여서 열지 못했다. STAR(T3-13)가 인용한 "공간 대비 변화로 깜빡임을 감지" 규칙의 원문을 확인하지 못했다.
