@@ -115,3 +115,23 @@
 - 우리 파이프라인과의 관계: 우리 resolve와 neighborhood는 pixel shader이고 읽기 범위가 3x3~5탭으로 좁아 조건에 안 맞을 가능성이 크다. VRAM 병목인지 확인하는 판정 기준(L2 적중률 80%, 최대 처리량 유닛)은 우리 history 읽기가 DRAM 때문인지 캐시 때문인지 가릴 때 쓸 수 있다.
 - 이미 시험했는지: 아니오
 - 이전 조사: 없음
+
+### T2-12 Jimenez, Echevarria, Sousa, Gutierrez, "SMAA: Enhanced Subpixel Morphological Antialiasing", Eurographics 2012 (CGF 31(2))
+- 서지: Jorge Jimenez, Jose I. Echevarria, Tiago Sousa, Diego Gutierrez / SMAA: Enhanced Subpixel Morphological Antialiasing / Computer Graphics Forum 31(2), Eurographics 2012 / https://graphics.unizar.es/papers/SMAA-Enhanced-Subpixel-Morphological-Antialiasing.pdf
+- 종류: 논문
+- 확인 범위: 본문 전체(PDF를 내려받아 텍스트만 추출해 읽음, 그림은 못 봄. 4.4절 temporal reprojection, 5절 결과 확인)
+- 핵심: T2x는 SMAA1x 위에 temporal supersampling을 더한 모드다. 이전 프레임을 reprojection해 읽고, 현재와 이전 velocity 차이로 비중을 낮춘다(상수 K=30). velocity 맵은 aliasing되어 있어 SMAA가 블렌딩한 화소에는 velocity가 퍼지지 않으므로, velocity 크기를 색 buffer의 알파 채널에 거칠게 저장해 SMAA가 "공짜로" 같이 처리하게 한다.
+- 비용 정보: NVIDIA GTX 470, 1080p 평균. SMAA 1x 1.02 ms, T2x 1.32 ms, S2x 2.04 ms, 4x 2.34 ms. 즉 T2x의 temporal 몫은 약 0.30 ms이고 패스별 분해는 본문에 없음(보충 자료 표 1에 있다고 함, 열지 못함).
+- 우리 파이프라인과의 관계: ④의 원형. velocity를 alpha 채널에 실어 neighborhood 패스가 다룬다는 설계가 "별도 패스 없이 velocity 전파"의 원형이다(우리 FR과 19번이 비슷한 방향). 원문의 alpha 경유 velocity 전파가 neighborhood 패스 읽기 증가 없이 되는지는 우리 구현에서 이미 velocity alpha 계산으로 +6.6~7.9 µs로 측정됨(인계 4절).
+- 이미 시험했는지: 일부 겹침(velocity alpha 제거)
+- 이전 조사: 있음(SMAA CGF 2012, 서지만. 이번에 본문을 읽음)
+
+### T2-13 Hodes, "Temporal Upscaling: Past, Present, and Future", AMD, GDC 2023
+- 서지: Stephan Hodes / Temporal Upscaling: Past, Present, and Future / GDC 2023(2023-03), AMD / https://gpuopen.com/gdc-presentations/2023/GDC-2023-Temporal-Upscaling.pdf
+- 종류: 발표
+- 확인 범위: 슬라이드 전체(PDF 텍스트만 추출, 그림과 수식 일부 누락)
+- 핵심: FSR 2.2는 SPD(luminance 피라미드), previous depth 재구성, depth clip, lock, accumulate, reactive mask 생성, RCAS 순서의 compute 패스들로 나뉜다. depth clip 패스가 color 준비(exposure 적용, RGB→YCoCg 변환, disocclusion mask를 알파에 저장, reactive mask dilate)를 같이 한다. 즉 부수 작업을 이미 도는 패스 안에 얹는 구조다. depth clip은 4번의 bilinear 읽기로 이전 depth를 비교한다. 이동 벡터는 3×3 이웃 중 가장 가까운 화소 것을 쓴다. Lanczos는 ALU가 무거우나 LUT로 바꿀 수 있고, 읽기 대역폭 병목인지 ALU 병목인지에 따라 선택하라고 한다.
+- 비용 정보: 원문(슬라이드 텍스트)에 ms 수치 없음.
+- 우리 파이프라인과의 관계: temporal 처리 비용의 큰 몫이 여러 패스로 갈라진 구조(velocity/depth 준비)를 이미 다른 패스에 합치는 방식을 쓰는 선례. 우리의 "velocity를 edge 패스에서 계산(19번)"과 같은 발상이다. 단, 얹히는 쪽이 compute 패스이고 우리는 pixel 패스라서 UAV 쓰기 비용 문제는 따로 있다.
+- 이미 시험했는지: 일부 겹침(19번)
+- 이전 조사: 없음
