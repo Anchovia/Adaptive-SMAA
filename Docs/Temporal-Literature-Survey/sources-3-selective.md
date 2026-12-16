@@ -121,3 +121,33 @@
 - 우리 파이프라인과의 관계: (a)와 (b)를 한 곳에서 다룬 가장 직접적인 문헌. 현재 프레임 기반 판정(깊이, 법선, ID, 휘도)이 jitter 아래에서 프레임마다 바뀐다는 실패 모드와, 저장된 이전 프레임 분류로 막는 해법(마스크 32비트 하나에 두 정수)이 명시되어 있다. 저장 방식 비용은 마스크 텍스처 읽기·쓰기 한 번씩이라 우리 경계 raw edge 읽기 3곳과 같은 크기의 읽기이다(추정). 우리 ERSP는 현재와 이전 raw edge를 읽는 판정이라 이 방식과 유사한 위치에 있다.
 - 이미 시험했는지: 부분적으로(ERDB의 차이 band가 정지 중 깜빡임을 막는 것, 인계 문서 4절). 이전 프레임 판정 저장을 지터 안정화에 쓰는 시험은 아니오.
 - 이전 조사: 있음(Marrs 외 Adaptive Temporal Antialiasing, 일부만 읽음)의 확장판. 이번에 본문 전체를 읽음.
+
+### T3-13 Yang, Liu, Salvi, "A Survey of Temporal Antialiasing Techniques", Computer Graphics Forum 39(2) (Eurographics 2020 STAR)
+- 서지: Lei Yang, Shiqiu Liu, Marco Salvi / A Survey of Temporal Antialiasing Techniques / CGF 39(2), 2020 (Eurographics STAR) / http://behindthepixels.io/assets/files/TemporalAA.pdf (NVIDIA Research 출판물 페이지에서 연결)
+- 종류: 논문(STAR)
+- 확인 범위: 본문 중 history 검증·rectification, 불안정성, 체커보드(5.3), VRS(8.1), 결론 절을 읽음. 전체를 정독하지는 않음.
+- 핵심: 이 주제에 직접 관련된 서술이 세 군데 있다. (1) "매 프레임 다른 jitter를 쓰므로 카메라가 정지해도 한 화소의 샘플 색이 매 프레임 바뀌고, history 거부·rectification이 이 변화를 잘못 무효화할 수 있다"고 설명한다. 저주파 Moiré 때문에 이웃의 색 범위가 프레임마다 바뀌면 history가 매 프레임 새 값으로 잘려 누적이 사실상 꺼지고, rectification을 끄면 깜빡임은 사라지지만 ghosting이 생긴다. 깜빡임과 ghosting 방지는 서로 상충한다. (2) 완화책: motion coherency 검사로 history 보존 쪽으로 clamp를 기울이기(Sousa 2011, Drobot 2014, Epic Games 발표), Karis 2014의 clamp 근처 blend 완화, Jimenez 2016(Filmic SMAA)의 프레임 간 공간 대비 변화로 깜빡임을 감지해 수렴 시간을 늘리기, Quantum Break의 움직임이 작은 물체에서 color bounding box를 완화. (3) 화소별 선택 규칙: UE4는 반투명 재질에 "responsive AA" 플래그를 stencil에 써서 TAA가 blend 계수를 높이게 하고, Uncharted 4도 stencil 마스크(dilated)로 ghosting이 생기기 쉬운 재질을 걸러낸다. VRS 절은 coarse pixel 때문에 공간·시간 아티팩트가 생기며 TAA의 시공간 필터로 재구성한다고 요약하고, 체커보드 절은 매 프레임 쿼드의 반만 셰이딩하고 다음 프레임에 뒤집는 결정적 패턴이라고 설명한다.
+- 비용 정보: 해당 부분에 µs/ms 수치 없음(서베이 후반부 TAAU 실험은 읽지 않음).
+- 우리 파이프라인과의 관계: 핵심 질문의 실패 모드를 일반 문헌으로 확인해 준다. 정지 중 지터 때문에 화소 색이 바뀌므로 "history 없이 이 화소는 필요 없다"를 현재 프레임만으로 판정하면 jitter 위상에 따라 판정이 바뀌어 깜빡임이 생긴다는 점이 (1)에서 간접적으로 나오고, Marrs 외(T3-12)가 이를 직접 확인한다. stencil 마스크는 UE4, Uncharted 4에서 "history를 덜 믿을 화소"를 고르는 용도이고 "resolve를 건너뛸 화소"를 고르는 용도는 아니다. 서베이에서 resolve를 건너뛰는 방식은 TSCMAA 하나뿐이다(이 서베이에 TSCMAA 언급 여부는 확인하지 않음).
+- 이미 시험했는지: 아니오(문헌 요약)
+- 이전 조사: 있음(Yang·Liu·Salvi TAA STAR, 본문 미확인). 이번에 일부 절의 본문을 읽음.
+
+### T3-14 Salvi, 시간 supersampling 발표(variance clipping), NVIDIA, GDC 2016
+- 서지: Marco Salvi (NVIDIA) / GDC 2016 슬라이드 파일명 `msalvi_temporal_supersampling.pdf`. 슬라이드 제목 문구는 텍스트로 추출되지 않아 확인하지 못했다(STAR 서베이는 같은 저자의 GDC 2016 발표를 인용) / https://developer.download.nvidia.com/gameworks/events/GDC2016/msalvi_temporal_supersampling.pdf
+- 종류: 발표
+- 확인 범위: 슬라이드 노트 텍스트 전체(그림은 읽지 못함)
+- 핵심: history를 현재 프레임 이웃의 색 분포(AABB, variance clipping)로 잘라 ghosting을 막는 설명이다. 본 주제와 관련된 서술은 실패 모드 부분이다. 노트에 따르면 viewport jitter 때문에 가는 선이나 조명 특징이 샘플 사이로 빠지면 현재 색 분포의 분산이 크게 줄어들고, 이때 과거 색이 모두 현재 샘플 색으로 잘려 지수 평균이 초기화된다. 이 일이 jitter로 반복되면 "화면에 움직임이 없는데도" 깜빡임이 생긴다. 해법으로는 샘플을 더 얻거나 사전 필터링 AA로 공간 aliasing을 줄이는 것을 든다.
+- 비용 정보: 원문(노트)에 없음
+- 우리 파이프라인과의 관계: 정지 구간에서 jitter 때문에 특정 화소의 현재 프레임 샘플이 번갈아 달라지면 어떤 현재 프레임 판정(이웃 범위, 차이 임계값)도 프레임마다 뒤집힐 수 있다는 근거다. 우리 ERDB가 쓴 "차이 band"와 ERSP의 같은 위상 비교(t와 t−2)가 같은 문제를 푸는 방식이다.
+- 이미 시험했는지: 부분적으로(ERDB, ERSP)
+- 이전 조사: 없음
+
+### T3-15 Wihlidal, "4K Checkerboard in Battlefield 1 and Mass Effect Andromeda", GDC 2017 (슬라이드 일부)
+- 서지: Graham Wihlidal (Frostbite Labs, EA) / 4K Checkerboard in Battlefield 1 and Mass Effect Andromeda / GDC 2017(파일명과 슬라이드 설명으로 추정, 슬라이드 텍스트에 학회 표기 없음) / https://www.slideshare.net/slideshow/4k-checkerboard-in-battlefield-1-and-mass-effect-andromeda/72810615
+- 종류: 발표
+- 확인 범위: 일부(슬라이드 약 100/154장분의 텍스트가 제공됨, SlideShare 텍스트를 도구가 요약한 결과). 일부만 확인했으므로 이 항목의 "없음"은 "읽은 범위에서 안 보임"이다.
+- 핵심: 객체 ID와 primitive ID(31비트: 객체 14비트, primitive 17비트)를 색보다 높은 해상도로 만들고 EQAA로 depth와 ID를 색 샘플 수의 2배로 저장해, 체커보드 해상도의 색을 기하 인지 방식으로 재구성하는 설명이다. 읽은 범위에는 motion vector 처리, history 수용/거부, 정지 화소 처리, jitter에 대한 설명이 없었다.
+- 비용 정보: PlayStation 4 Pro: 2160p 29.07 ms, 1800p 21.07 ms, 1800p 체커보드 15.99 ms. EQAA depth/stencil resolve 약 0.1 ms씩, HTILE 패치 복사 약 6 µs, 이 기법으로 단순 복사 대비 약 1 ms 절감. resolve에 FP16 명령을 쓰면 약 30% 개선(해당 패스 기준).
+- 우리 파이프라인과의 관계: 체커보드 렌더링은 셰이딩을 절반으로 줄이는 기술이라 temporal resolve 시간과 직접 관련이 적다. 판정이 ID와 depth 같은 현재 프레임 데이터를 쓴다는 점만 참고한다.
+- 이미 시험했는지: 아니오
+- 이전 조사: 없음
