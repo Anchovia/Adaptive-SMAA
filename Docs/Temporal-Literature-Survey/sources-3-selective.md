@@ -6,7 +6,7 @@
 - 서지: Sungye Kim (기여: Alluru, David, Goyder, Karla, Khabiri, Lanka, Strugar, Xiao) / Temporally Stable Conservative Morphological Anti-Aliasing (TSCMAA) / Intel Developer Zone Code Sample v1, 2017-04 / https://www.intel.com/content/dam/develop/external/us/en/documents/tscmaa-codesample-v1.pdf
 - 종류: 문서
 - 확인 범위: 문서 전체(11쪽). 샘플 소스 코드(첨부 패키지)는 열지 못함. GameTechDev GitHub에는 TSCMAA 저장소가 없다(CMAA2 저장소에도 temporal 파일이 없음).
-- 핵심: CMAA 패스와 TAA 패스를 이어 붙이고, 둘 다 edge 검출로 뽑은 후보 화소에만 indirect dispatch로 돌린다. TAA 후보는 CMAA 경계 후보의 50%만 쓰고(장면에서 맞춘 기본값, 조절 가능), 이 후보 화소만 history와 가중치 0.8로 섞는다. 나머지 화소는 CMAA 결과를 그대로 쓴다(가중치 0과 같다고 문서가 설명). history는 이전 TSCMAA 출력이고, 깊이 기반 reprojection과 5-tap Catmull-Rom 근사 샘플링, YCoCg 분산 클리핑을 쓴다. 문서에 jitter라는 말이 없다. 경계 후보를 어떤 기준으로 절반으로 줄이는지도 문서에 적혀 있지 않다.
+- 핵심: CMAA 패스와 TAA 패스를 이어 붙이고, 둘 다 edge 검출로 뽑은 후보 화소에만 indirect dispatch로 돌린다. TAA 후보는 CMAA 경계 후보의 50%만 쓰고(장면에서 맞춘 기본값, 조절 가능), 이 후보 화소만 history와 가중치 0.8로 섞는다. 나머지 화소는 CMAA 결과를 그대로 쓴다(가중치 0과 같다고 문서가 설명). history는 이전 TSCMAA 출력이고, 깊이 기반 reprojection과 5-tap Catmull-Rom 근사 샘플링, YCoCg 분산 클리핑을 쓴다. 문서에 서브픽셀 jitter(샘플 위치 흔들기)에 대한 서술이 없다("jitter"는 VR 머리 움직임 설명에만 나온다). 경계 후보를 어떤 기준으로 절반으로 줄이는지도 문서에 적혀 있지 않다.
 - 비용 정보: Intel HD Graphics 630 1150 MHz, 눈당 1280×1280. 기본값에서 MSAA4x 품질 대비 약 40% 비용 감소, MSAA2x와 비슷한 성능이라고 적었다. 경계 화소 수 ±30%에 시간 10~15% 변화(Table 1), 해상도 2.56배·경계 수 동일에서 시간 1.59배, 경계 수도 1.91배일 때 2.12배(Table 2, 3). 절대 ms는 원문에 없음.
 - 우리 파이프라인과의 관계: ERSP가 본뜬 구조의 원전이다. temporal 대상을 경계 화소로 한정하고 history 혼합도 그 화소에서만 한다. 문서에 jitter가 없으므로 "jitter를 켠 채 비경계 화소를 건너뛰어도 되는가"에 대한 답은 주지 않는다. 비경계 화소가 흔들리는 문제 자체가 이 설계에서 생기지 않는다(샘플 쪽 jitter 설정은 이 문서만으로 확인 불가).
 - 이미 시험했는지: 예(ERDB/ERSP, 인계 문서 3, 4절 `experiment/final-smaa-demo-edge-t2xr` 계열)
@@ -26,7 +26,7 @@
 - 서지: Adam Marrs, Josef Spjut, Holger Gruen, Rahul Sathe, Morgan McGuire / Adaptive Temporal Antialiasing / HPG '18, Vancouver, 2018-08 / https://doi.org/10.1145/3231578.3231579 (저자 사본 https://research.nvidia.com/sites/default/files/pubs/2018-08_Adaptive-Temporal-Antialiasing/adaptive-temporal-antialiasing-preprint.pdf)
 - 종류: 논문
 - 확인 범위: 본문 전체(4쪽, 저자 사본을 텍스트로 추출해 읽음)
-- 핵심: 대부분의 화소에 일반 TAA를 그대로 돌리고, TAA가 실패할 화소를 보수적으로 가르는 분할 마스크(FXAA / TAA / ATAA 세 값)를 TAA 후처리 패스 안에서 만든다. 판정 순서는 (1) motion vector로 disocclusion 검사(결과가 다른 기준을 덮어쓰고 early exit 가능), (2) 이전 프레임들에서 ray tracing을 받았는지 저장한 "pixel classification history"(받았다면 몇 프레임 더 같은 분류 유지, 마스크가 깜빡이는 것을 막음, motion vector가 크게 바뀌면 초기화, 여기서도 early exit), (3) 현재·이전 프레임 작은 이웃의 휘도 변화, (4) 현재 프레임 깊이의 3×3 Sobel 크기 비교(깊이와 시간 휘도 변화에 같은 가중). 마스크는 half 정수 두 개를 32비트 하나에 묶어 저장한다. 필요한 화소에는 8×/4×/2× n-rooks 패턴으로 광선을 쏘며 이 레이는 temporal jitter를 쓰지 않는다. 광선 결과를 TAA history에 되먹여 다음 프레임에 그 화소가 다시 선택될 가능성을 낮춘다. 수치는 다음과 같다. disocclusion 화소에는 FXAA를 쓰는데, history가 필요 없고 해당 화소에만 돌려 평균 5% 미만(카메라 이동 시), 전체 새 프레임일 때 최대 0.75 ms.
+- 핵심: 대부분의 화소에 일반 TAA를 그대로 돌리고, TAA가 실패할 화소를 보수적으로 가르는 분할 마스크(FXAA / TAA / ATAA 세 값)를 TAA 후처리 패스 안에서 만든다. 판정 순서는 (1) motion vector로 disocclusion 검사(결과가 다른 기준을 덮어쓰고 early exit 가능), (2) 이전 프레임들에서 ray tracing을 받았는지 저장한 "pixel classification history"(받았다면 몇 프레임 더 같은 분류 유지, 마스크가 깜빡이는 것을 막음, motion vector가 크게 바뀌면 초기화, 여기서도 early exit), (3) 현재·이전 프레임 작은 이웃의 휘도 변화, (4) 현재 프레임 깊이의 3×3 Sobel 크기 비교(깊이와 시간 휘도 변화에 같은 가중). 마스크는 half 정수 두 개를 32비트 하나에 묶어 저장한다. 필요한 화소에는 8×/4×/2× n-rooks 패턴으로 광선을 쏘며 이 레이는 temporal jitter를 쓰지 않는다. 광선 결과를 TAA history에 되먹여 다음 프레임에 그 화소가 다시 선택될 가능성을 낮춘다. 화면 밖에서 새로 들어온 disocclusion 화소에는 history가 필요 없는 FXAA를 그 화소에만 돌린다(카메라가 일반적으로 움직일 때 5% 미만의 화소, 전체가 새 프레임이면 최대 0.75 ms).
 - 비용 정보: Titan V, 1920×1080, UE4 장면(Figure 1): ATAA 8× 18.4 ms, 4× 9.3 ms, 2× 4.6 ms(표준 TAA, 마스크, 적응 ray tracing, 그림자 ray 1개/광원 포함). Figure 3 시점에서 107,881 화소(5.2%)가 ray tracing 대상. 마스크 생성 비용을 따로 낸 수치는 원문에 없음.
 - 우리 파이프라인과의 관계: (b) 이전 프레임 판정 저장의 직접 사례. 마스크 자체가 이전 프레임 판정을 history로 들고 오며 판정 첫 단계(motion vector 검사, early exit)는 history 샘플 없이 현재 프레임 데이터로 한다. 다만 판정 3번(시간 휘도 변화)은 이전 프레임 색을 읽는다. 이 논문의 대상은 TAA를 돌린 뒤 일부에만 추가 작업을 하는 구조라서, "TAA resolve를 건너뛴다"는 우리 목표와 방향이 반대다. 판정 기준과 pixel classification history 저장 방식만 참고 대상.
 - 이미 시험했는지: 아니오(이전 프레임 분류 저장은 인계 문서 4, 6절에 없음)
@@ -76,7 +76,7 @@
 - 서지: Jorge Jimenez, Jose I. Echevarria, Tiago Sousa, Diego Gutierrez / SMAA: Enhanced Subpixel Morphological Antialiasing / CGF 31(2), Eurographics 2012
 - 종류: 논문
 - 확인 범위: 본문 전체(저자 사본을 텍스트로 추출해 T2x, 4.4절 temporal reprojection, 결과·논의절 위주로 읽음)
-- 핵심: SMAA T2x는 프레임마다 MSAA 2x 패턴(−0.25, 0.25)/(0.25, −0.25)에 해당하는 서브픽셀 지터를 걸고, 면적 계산을 지터 방향에 맞춰 ∓0.25 오프셋한다. 두 프레임 값의 평균이 화소 중앙 색이 되도록 하기 위해서다. resolve는 이전 프레임을 reprojection한 뒤, 현재와 이전 velocity 차이로 가중치 w = 0.5·max(0, 1−K|vc−vp|)(K=30)를 정해 c = (1−w)·cc + w·cp로 섞는다. 가중치가 최대 0.5인 단순 2프레임 평균이다. velocity 크기를 color alpha에 거칠게 저장해 SMAA가 velocity도 같이 번지게 한다. 논문에는 화소를 건너뛰는 규칙이나 "경계가 아닌 화소는 지터가 영향을 주지 않는다"는 말이 없고 resolve는 화면 전체에 적용된다.
+- 핵심: SMAA T2x는 프레임마다 MSAA 2x 패턴(−0.25, 0.25)/(0.25, −0.25)에 해당하는 서브픽셀 지터를 걸고, 면적 계산을 지터 방향에 맞춰 ∓0.25 오프셋한다. 두 프레임 값의 평균이 화소 중앙 색이 되도록 하기 위해서다. resolve는 이전 프레임을 reprojection한 뒤, 현재와 이전 velocity 차이로 가중치 w = 0.5·max(0, 1−K|vc−vp|)(K=30)를 정해 c = (1−w)·cc + w·cp로 섞는다. 가중치가 최대 0.5인 단순 2프레임 평균이다. velocity 크기를 color alpha에 거칠게 저장해 SMAA가 velocity도 같이 번지게 한다. 읽은 범위(T2x, 4.4절, 논의)에서는 화소를 건너뛰는 규칙이나 "경계가 아닌 화소는 지터가 영향을 주지 않는다"는 서술을 찾지 못했고, resolve는 화면 전체에 적용되는 것으로 설명된다.
 - 비용 정보: GeForce GTX 470, 1080p, Crysis 2: SMAA T2x 평균 1.3 ms, SMAA 4x 2.6 ms(보충 자료 비교는 GTX 480). T2x resolve만의 비용은 원문에 없음.
 - 우리 파이프라인과의 관계: ④의 원형. 지터로 두 프레임 값이 달라지는 것은 경계 화소뿐이라는 가정을 이 논문이 쓰지 않는다. resolve 판정 전부가 이전 프레임 색과 현재 프레임 색을 읽어야 한다는 구조(resolve 비용의 대부분이 history 읽기)가 여기서 나온다.
 - 이미 시험했는지: 예(④ 자체, 인계 문서 2절)
@@ -106,7 +106,7 @@
 - 서지: Matthias Hollander, Tamy Boubekeur, Elmar Eisemann / Adaptive Supersampling for Deferred Anti-Aliasing / Journal of Computer Graphics Techniques 2(1), 2013 / http://jcgt.org/published/0002/01/01/
 - 종류: 논문
 - 확인 범위: 본문 전체(논문 PDF 텍스트 추출)
-- 핵심: 확대 G-buffer에서 화소마다 필요한 샘플 수 k를 현재 프레임 데이터만으로 정한다. 샘플 창 안 깊이 분산(k_d), 법선 원뿔 크기(k_n), 먼저 1샘플로 셰이딩한 결과 S의 4-이웃 휘도 범위(shading metric)를 쓰고 k = max(k_d, k_n)에 shading 항을 더 반영한다. 기하 항은 shading 항이 놓치는 서브 Nyquist 기하 디테일을 잡아 준다. 같은 k의 화소를 모아서 셰이딩하려고 stencil에 k를 쓰는 방안을 제시하지만, stencil과 depth 비교를 이용한 그룹화는 모든 테스트에서 약 20% 느렸고(shader stencil export가 표준이 아님), 스레드 divergence와 비일관 텍스처 접근 때문에 샘플 수를 절반으로 줄여도 시간이 절반이 되지 않는다고 밝혔다. temporal coherence는 후속 연구 과제로 남겼다.
+- 핵심: 확대 G-buffer에서 화소마다 필요한 샘플 수 k를 현재 프레임 데이터만으로 정한다. 샘플 창 안 깊이 분산(k_d), 법선 원뿔 크기(k_n), 먼저 1샘플로 셰이딩한 결과 S의 4-이웃 휘도 범위(shading metric)를 쓰고 k = max(k_d, k_n)로 정한 뒤 shading 항을 함께 쓴다. 기하 항은 shading 항이 놓치는 서브 Nyquist 기하 디테일을 잡아 준다. 같은 k의 화소를 모아서 셰이딩하려고 stencil에 k를 쓰는 방안을 제시하지만, stencil과 depth 비교를 이용한 그룹화는 모든 테스트에서 약 20% 느렸고(shader stencil export가 표준이 아님), 스레드 divergence와 비일관 텍스처 접근 때문에 샘플 수를 절반으로 줄여도 시간이 절반이 되지 않는다고 밝혔다. temporal coherence는 후속 연구 과제로 남겼다.
 - 비용 정보: GeForce GTX 480, 1024×768, Sponza(OpenGL): 2×2 기준 프레임 26.0 ms에서 22.9 ms, 샘플 비율 57.8%, PSNR 91.14 dB; 3×3 34.9에서 30.69 ms(샘플 53.4%); 4×4 57.48에서 51.68 ms(53.14%). 같은 표의 "stalled" 열도 있음.
 - 우리 파이프라인과의 관계: (a) 현재 프레임 데이터만으로 건너뛸 화소를 판정하는 사례(깊이 분산, 법선 원뿔, 휘도 범위). SMAA의 edge 패스가 이미 현재 프레임 휘도 대비로 비슷한 판정을 한다는 점에서 새 정보는 아니다. 비용 면에서 교훈이 되는 부분은 화소를 걸러내도 GPU divergence 때문에 절감이 판정 비율만큼 나지 않는다는 점과, stencil/depth 마스크로 화소를 모으는 방식이 20% 느렸다는 보고다. 이 논문은 temporal을 다루지 않으며 지터 아래 깜빡임에 대한 분석이 없다.
 - 이미 시험했는지: 아니오(현재 프레임 깊이·법선 기반 판정은 인계 문서에 없음. 경계 선택 자체는 ER/ERDB에서 함)
@@ -128,7 +128,7 @@
 - 확인 범위: 본문 중 history 검증·rectification, 불안정성, 체커보드(5.3), VRS(8.1), 결론 절을 읽음. 전체를 정독하지는 않음.
 - 핵심: 이 주제에 직접 관련된 서술이 세 군데 있다. (1) "매 프레임 다른 jitter를 쓰므로 카메라가 정지해도 한 화소의 샘플 색이 매 프레임 바뀌고, history 거부·rectification이 이 변화를 잘못 무효화할 수 있다"고 설명한다. 저주파 Moiré 때문에 이웃의 색 범위가 프레임마다 바뀌면 history가 매 프레임 새 값으로 잘려 누적이 사실상 꺼지고, rectification을 끄면 깜빡임은 사라지지만 ghosting이 생긴다. 깜빡임과 ghosting 방지는 서로 상충한다. (2) 완화책: motion coherency 검사로 history 보존 쪽으로 clamp를 기울이기(Sousa 2011, Drobot 2014, Epic Games 발표), Karis 2014의 clamp 근처 blend 완화, Jimenez 2016(Filmic SMAA)의 프레임 간 공간 대비 변화로 깜빡임을 감지해 수렴 시간을 늘리기, Quantum Break의 움직임이 작은 물체에서 color bounding box를 완화. (3) 화소별 선택 규칙: UE4는 반투명 재질에 "responsive AA" 플래그를 stencil에 써서 TAA가 blend 계수를 높이게 하고, Uncharted 4도 stencil 마스크(dilated)로 ghosting이 생기기 쉬운 재질을 걸러낸다. VRS 절은 coarse pixel 때문에 공간·시간 아티팩트가 생기며 TAA의 시공간 필터로 재구성한다고 요약하고, 체커보드 절은 매 프레임 쿼드의 반만 셰이딩하고 다음 프레임에 뒤집는 결정적 패턴이라고 설명한다.
 - 비용 정보: 해당 부분에 µs/ms 수치 없음(서베이 후반부 TAAU 실험은 읽지 않음).
-- 우리 파이프라인과의 관계: 핵심 질문의 실패 모드를 일반 문헌으로 확인해 준다. 정지 중 지터 때문에 화소 색이 바뀌므로 "history 없이 이 화소는 필요 없다"를 현재 프레임만으로 판정하면 jitter 위상에 따라 판정이 바뀌어 깜빡임이 생긴다는 점이 (1)에서 간접적으로 나오고, Marrs 외(T3-12)가 이를 직접 확인한다. stencil 마스크는 UE4, Uncharted 4에서 "history를 덜 믿을 화소"를 고르는 용도이고 "resolve를 건너뛸 화소"를 고르는 용도는 아니다. 서베이에서 resolve를 건너뛰는 방식은 TSCMAA 하나뿐이다(이 서베이에 TSCMAA 언급 여부는 확인하지 않음).
+- 우리 파이프라인과의 관계: 핵심 질문의 실패 모드를 일반 문헌으로 확인해 준다. 정지 중 지터 때문에 화소 색이 바뀌므로 "history 없이 이 화소는 필요 없다"를 현재 프레임만으로 판정하면 jitter 위상에 따라 판정이 바뀌어 깜빡임이 생긴다는 점이 (1)에서 간접적으로 나오고, Marrs 외(T3-12)가 이를 직접 확인한다. stencil 마스크는 UE4, Uncharted 4에서 "history를 덜 믿을 화소"를 고르는 용도이고 "resolve를 건너뛸 화소"를 고르는 용도는 아니다. 서베이는 TSCMAA를 SMAA와 함께 "TAA와 형태학적 AA를 결합한 예"로 한 문장 언급할 뿐 화소를 건너뛰는 구조를 따로 논하지 않는다.
 - 이미 시험했는지: 아니오(문헌 요약)
 - 이전 조사: 있음(Yang·Liu·Salvi TAA STAR, 본문 미확인). 이번에 일부 절의 본문을 읽음.
 
@@ -151,3 +151,84 @@
 - 우리 파이프라인과의 관계: 체커보드 렌더링은 셰이딩을 절반으로 줄이는 기술이라 temporal resolve 시간과 직접 관련이 적다. 판정이 ID와 depth 같은 현재 프레임 데이터를 쓴다는 점만 참고한다.
 - 이미 시험했는지: 아니오
 - 이전 조사: 없음
+
+## 핵심 질문에 대한 답
+
+질문: jitter를 켠 상태에서 history를 읽지 않고도 "이 화소는 resolve가 필요 없다"고 판정하는 방법이 있는가?
+
+**한 줄 결론.** 읽은 범위의 문헌에는 jitter가 켜진 채로 history를 읽지 않고 "건너뛰어도 깜빡이지 않는다"를 보증하는 방법이 없다. 화소를 건너뛰는 사례(TSCMAA)는 문서에 jitter 서술이 없고, jitter를 다루는 문헌(T3-12, T3-13, T3-14)은 현재 프레임만으로 만든 판정이 jitter 때문에 프레임마다 흔들린다는 실패 모드를 보고하며 그 해법으로 이전 프레임 판정 저장이나 history 비교를 쓴다.
+
+### (a) 현재 프레임 정보만 쓰는 판정
+- **TSCMAA(T3-01):** 현재 프레임 luma 차이 문턱으로 경계 후보를 뽑고, 그 중 50%만 TAA 후보로 쓴다. 후보가 아닌 화소는 CMAA 결과를 그대로 낸다. 선택된 화소의 history는 읽지만 선택 판정은 현재 프레임이다. 문서에 서브픽셀 jitter 서술이 없어서 비경계 화소가 jitter로 흔들리는지 알 수 없다. 50%를 고르는 기준은 문서에 없다.
+- **Marrs 외(T3-03, T3-12):** motion vector로 disocclusion을 판정하는 단계가 다른 기준을 덮어쓰고 early exit한다(이전 색을 읽지 않음). 이어서 깊이, 법선, mesh ID, 휘도의 3×3 도함수를 쓴다. 휘도 도함수는 현재와 history 위치 휘도 비교를 포함한다. 저자들은 법선, 깊이, ID, 휘도 각각이 놓치는 경우가 다르다고 평가하고 조합해 쓴다.
+- **FSR 2(T3-09):** depth clip은 현재 깊이와 재투영한 이전 깊이만 비교해 disocclusion 마스크를 만든다. 이전 색은 읽지 않는다. 이쪽은 "history가 틀렸다"를 판정하는 방향이고 "history 없이 안전하다"를 판정하는 방향이 아니다.
+- **Checkerboard(T3-07):** 재구성 셰이더가 "이번 프레임에 렌더된 화소면 그대로, 움직임이 없으면 이전 프레임 값을 그대로 읽고 끝"으로 판정한다. 입력이 motion vector와 깊이다.
+- **Hollander 외(T3-11):** 깊이 분산, 법선 원뿔, 휘도 범위로 화소별 샘플 수를 정한다. temporal이 아니다.
+- **실패 모드(jitter가 켜진 경우):** Salvi(T3-14)와 STAR(T3-13)가 같은 말을 한다. jitter가 매 프레임 다르면 정지 상태에서도 한 화소의 현재 샘플이 프레임마다 바뀌고, 현재 프레임 분포로 만든 판정(clamp 범위, 분산)이 번갈아 달라져 깜빡임이 생긴다. Marrs 외(T3-12)는 이를 마스크 자체에서 확인한다. 서브픽셀 기하가 jitter 한 샘플에만 잡히면 마스크에 나타났다 사라진다.
+- **jitter에 둔감한 화소 조건:** 비경계 화소가 두 jitter 위상에서 같은 색을 낸다고 서술하거나 그 가정으로 건너뛰는 출처는 찾지 못했다. SMAA T2x 논문(T3-08)은 resolve를 화면 전체에 적용하는 것으로 설명하고, STAR(T3-13)는 jitter 때문에 모든 화소의 샘플 색이 바뀐다고 쓴다. (추정) 색 기울기에 jitter 이동량(약 0.25 화소)을 곱한 값이 허용 오차(예: 1/255) 이하인 화소만 두 위상에서 같다고 볼 수 있다. 이 조건은 평탄한 화소에만 성립하고, 텍스처 디테일과 스페큘러가 있는 화소는 비경계여도 위상마다 달라질 수 있다. 우리 ERDB의 차이 band(정지 중 세부 화소가 오가던 비율 Bistro 2.09%에서 0.004%)가 이 문제의 실측이다.
+- **비용:** 현재 프레임 판정은 추가 history 읽기가 없다. TSCMAA는 후보 목록을 만들고 indirect dispatch를 쓴다(T3-01, T3-02). 우리 측정에서 빈 compute 패스 약 51 µs, edge 패스 UAV 쓰기 +23~29 µs라서 후보 목록이나 마스크를 만드는 비용이 따로 든다.
+
+### (b) 이전 프레임 판정을 저장해 쓰는 방식
+- **Marrs 외(T3-03, T3-12):** 마스크를 half 정수 두 개로 32비트 한 텍스처에 묶어 저장한다(방식 값, 이전 프레임 분류 history). 한 번 ray tracing으로 분류된 화소는 몇 프레임 더 같은 분류를 유지하고, motion vector가 크게 바뀌면 초기화한다. 저자 설명은 jitter가 매 프레임 걸리므로 이 history가 마스크를 안정시키는 데 중요하다는 것이다. 대안으로 마스크를 필터링할 수 있지만 광선이 더 늘어난다고 적었다. 마스크 생성은 기존 TAA 패스 안에서 하며 별도 패스가 없다.
+- **FSR 2 lock(T3-09):** 화소별 R16G16 float(남은 수명, 생성 시 휘도)를 이중 버퍼로 두고 재투영해 읽는다. 수명은 프레임마다 (초기 수명 / jitter 시퀀스 길이)씩 줄고, 휘도가 크게 달라지면 무효다. 락은 history를 더 믿게 하는 방향이다.
+- **VALAR와 NVIDIA Adaptive Shading(T3-04, T3-05):** 다음 프레임의 셰이딩 속도를 이전 프레임 입력의 휘도로 만든다. 판정이 지난 프레임 데이터라서 reprojection이나 한 프레임 지연이 따른다.
+- **비용과 실패 모드:** 저장 방식은 판정용 텍스처 한 번 읽기와 한 번 쓰기를 더한다(추정, 우리 측정으로 화면 전체 texel 읽기 약 2.5 µs). 판정이 한 프레임 늦으므로 갑자기 움직이는 물체에 반응이 늦고, ATAA는 motion vector 변화를 초기화 조건으로 둔다. VALAR는 판정이 프레임마다 흔들려도 temporal 불안정이 생긴다고 경고한다.
+
+### (c) 타일 단위 판정
+- **VALAR와 NVIDIA Adaptive Shading(T3-04, T3-05):** 16×16 타일(Intel 8×8)별로 이전 프레임 입력의 휘도/velocity에서 shading rate를 정한다. 판정은 compute 패스로 하며 비용이 화면 크기에 비례해 고정이다. 타일 판정이 하드웨어 VRS에서는 셰이딩 호출 수 감소로 이어진다(Arc A370M 4K에서 호출 15~34% 감소, 민감도 설정별). 쿼터 레이트에서는 coarse 화소가 temporal 정보를 덜 가져 XeSS와 함께 깜빡이거나 깨질 수 있다고 한다.
+- **CMAA2(T3-02):** 후보 목록과 DispatchIndirect를 쓴다. 문서는 pixel shader 스텐실 마스크 방식이 마스크된 화소에도 스레드를 띄워 낭비한다고 비교한다. Hollander 외(T3-11)는 stencil/depth로 같은 k 화소를 모으는 방식이 모든 테스트에서 약 20% 느렸다고 보고했다. 같은 맥락에서 STAR 검색 결과의 특허 서술은 화소 단위 stencil이 2×2 quad 셰이딩 때문에 이득이 적다고 한다(검색 결과 요약, 본문은 열지 않았으므로 근거로 쓰지 않음).
+- **STAR(T3-13):** UE4의 responsive AA와 Uncharted 4의 stencil 마스크는 "history를 덜 믿을 화소"를 고르는 것이고 화소 단위 stencil이다. resolve 자체를 건너뛰는 타일 판정은 확인하지 못했다.
+- **판정:** 타일 단위 판정에서 비용을 줄이려면 판정이 compute 패스 없이 이미 있는 패스 안에서 나와야 한다. 우리 측정에서 compute 패스 하나만으로 51 µs이고 edge 패스 UAV 쓰기가 23~29 µs이므로, 문헌 속 구현(T3-04, T3-05, T3-02)을 그대로 쓰면 이득보다 비용이 크다. 타일 판정이 가능하다면 그 마스크는 기존 패스의 출력 텍스처에서 얻거나 아주 작은 해상도의 pixel shader 패스로 얻어야 한다(인계 문서 6절 "패킹 목록 대신 화면 전체 마스크 compute", "edge 패스에서 경계 근처 마스크 작성(N)"과 같은 방식은 제외).
+
+## 이 주제의 후보 아이디어
+
+µs 추정은 우리 측정(화면 전체 texel 읽기 약 2.5 µs, 빈 compute 패스 약 51 µs, edge 패스 UAV 쓰기 +23~29 µs, camera velocity 패스 약 25 µs)에서 낸 것이다. 모두 추정이며 시험하지 않았다.
+
+1. **정지 구간 선택 판정을 N프레임마다 한 번만 하고 결과를 저장해 재사용(이전 프레임 판정 저장 + 수명).**
+   - 바뀌는 비용 요소/구간: 정지 구간의 경계 선택과 같은 위상 검사(ERSP 38.8 µs와 FR 15.4 µs의 차이 약 23 µs, 인계 문서 7절).
+   - 근거: ATAA의 분류 history와 FSR 2 lock의 수명 감소(T3-03, T3-12, T3-09). 판정을 매 프레임 다시 하지 않고 수명이 남은 동안 저장된 판정을 읽는다.
+   - 예상 방향(추정): 판정 비용 약 23 µs를 N=4면 약 6 µs로 나누고 판정 텍스처 읽기·쓰기를 더해도 정지 구간이 ERSP보다 약 10~13 µs 짧아질 수 있다. 판정 텍스처 읽기·쓰기가 각 약 2.5 µs라는 가정이다.
+   - ④ 품질 위험: 갱신 사이 프레임에 카메라 정지 중 물체가 움직이면 최대 N−1프레임 잔상이 돌아올 수 있다(ERSP가 풀었던 문제). 수명을 속도(OV) 판정과 연동해야 한다.
+   - 시험 방법: ERSP-OV에 판정 텍스처를 붙이고 정지 프레임에서만 수명 N=2, 4를 시험. 바이트 비교로 ERSP와 다른 화소 수, 이동 물체 영역 PSNR, 정지 구간 µs를 비교.
+   - 근거 출처: T3-03, T3-12, T3-09.
+
+2. **8×8 타일 단위 "안정" 플래그를 이전 프레임에서 만들어 neighborhood 셰이더에서 동적 분기로 history 읽기를 건너뜀(타일 판정).**
+   - 바뀌는 요소/구간: 정지 구간과 이동 구간의 neighborhood 패스 history 읽기(화소당 약 2.5 µs 단위).
+   - 근거: VALAR의 8×8 타일 판정과 타일 단위 shading rate(T3-05). 타일 안 화소가 모두 같은 분기를 타면 GPU 분기가 균일하다(Hollander 외, T3-11이 화소 단위 분기는 divergence 때문에 절감이 판정 비율만큼 나지 않는다고 보고).
+   - 예상 방향(추정): 평탄한 큰 영역에서 history 읽기가 사라져 그 영역의 resolve 비용이 거의 0이 된다. 타일 마스크는 edge 텍스처를 작게 줄이는 pixel shader 패스 1회가 필요하고 그 패스 비용은 모른다. 빈 compute 패스 약 51 µs와는 별개의 비용이며, pixel shader 패스가 compute 패스보다 얼마나 싼지는 우리가 측정하지 않았다(미해결).
+   - ④ 품질 위험: 타일 경계에서 판정이 뒤집힐 때 깜빡임(T3-05의 쿼터 레이트 실패, T3-12의 마스크 번갈음). 이력(수명)을 같이 써야 한다. 타일에 경계가 하나라도 있으면 타일 전체를 resolve해야 하므로 경계가 많은 장면(Minecraft)에서는 효과가 적을 것이다.
+   - 시험 방법: 타일 크기 8, 16에서 평탄 타일 비율을 Bistro, Minecraft에서 먼저 센다(측정 없이 정지 이미지 분석만 가능). 이득이 있는 비율이 나오면 구현.
+   - 근거 출처: T3-05, T3-04, T3-11, T3-12.
+
+3. **neighborhood 패스가 이미 읽은 현재 프레임 이웃 색의 기울기로 "jitter에 둔감한 평탄 화소"를 판정하고 그 화소는 history를 읽지 않음(현재 프레임만 쓰는 판정).**
+   - 바뀌는 요소/구간: 정지·이동 구간의 history 읽기. 추가 읽기가 없어서 판정 비용이 0에 가깝다.
+   - 근거: 비경계 화소가 두 jitter 위상에서 같은 색을 내는 조건을 문헌이 서술하지 않는다(핵심 질문의 답 (a)). 기울기 × 0.25 화소 ≤ 허용 오차라는 우리 쪽 추정 조건이다.
+   - 예상 방향(추정): 하늘, 벽 같은 평탄 영역에서 history 읽기 제외. 허용 오차를 1/255 수준으로 하면 해당 비율이 낮을 것이다.
+   - ④ 품질 위험: 6절의 "이웃 색 범위 검사(ERD, ERD5)"가 정지 중 세부 깜빡임이 남았다고 하므로 같은 실패가 반복될 수 있다. ERD가 어떤 입력으로 범위를 쟀는지는 인계 문서만으로 확인하지 못해서, 시험 전에 브랜치 문서를 확인해야 한다. 이 아이디어가 ERD와 같으면 폐기.
+   - 시험 방법: ERD 브랜치 설계와 비교한 뒤, 같지 않으면 ERDB 위에 평탄 조건만 추가하고 정지 중 깜빡임 화소 비율을 비교.
+   - 근거 출처: T3-13, T3-14, T3-08.
+
+4. **속도에 따라 jitter 크기를 연속으로 줄임(Dynamic Subpixel Jittering).**
+   - 바뀌는 요소/구간: 이동 구간. 움직임이 클수록 jitter 크기를 줄여서 비경계 화소의 위상 간 색 차이를 줄이므로 건너뛸 화소 판정의 허용 오차가 쉬워진다.
+   - 근거: Jimenez(T3-10)는 속도 약 0.5 px에서 jitter를 끄는 편이 샘플 착지가 좋다고 분석하고 정점 셰이더에서 속도에 따라 코사인으로 jitter를 줄이는 식을 보인다. 우리 선택 경로(A-SEL)는 이동 중 jitter를 끄는 이진 방식이다.
+   - 예상 방향: 시간 이득 직접 없음. 다른 건너뛰기 아이디어(2, 3)의 허용 오차를 완화하는 보조. 정점 셰이더 비용은 미미(추정).
+   - ④ 품질 위험: 카메라 정지 직후 jitter 복원이 잔상·번쩍임과 얽힌다(A-SEL에서 사용자가 확인한 "마우스를 조금씩 움직일 때 번쩍임").
+   - 시험 방법: 이진 대신 연속 스케일을 SEL에 넣었을 때 번쩍임이 줄어드는지 확인. 시간 측정은 필요 없음.
+   - 근거 출처: T3-10.
+
+5. **판정 마스크에 이력을 넣어 번갈음을 막음(선택 안정화).** 우리 ERSP가 이미 현재와 이전 raw edge를 읽어 쓰는 것과 같은 구조이므로 새로운 시간 이득은 없다. ATAA가 이력 대신 마스크 필터링도 가능하다고 한 점(T3-12)만 참고한다. 인계 문서 4절의 ERDB 차이 band와 같은 방향이라 "6절/4절과 같음"으로 분류한다.
+
+## 확인 못 한 출처
+
+- **Yang, Zhdan, Kilgariff, Lum, Zhang, Johnson, Rydgard, "Visually Lossless Content and Motion Adaptive Shading in Games", Proc. ACM CGIT 2019 (I3D 2019):** 서지는 검색 결과에서 확인했고 ACM 페이지가 403이어서 본문을 열지 못했다. NVIDIA 해설(T3-04)과 Intel VALAR 문서(T3-05)로 대체했다. 판정식(타일 손실 추정)의 세부는 읽지 못했다.
+- **Stappen, Unterguggenberger, Kerbl, Wimmer, "Temporally Stable Content-Adaptive and Spatio-Temporal Shading Rate Assignment for Real-Time Applications", Pacific Graphics 2021 단신(65~66쪽):** 서지는 검색에서 확인. diglib.eg.org와 TU Wien 서버가 접속 시간 초과여서 본문을 못 읽었다. 타일 판정의 시간 안정성에 직접 관련되는 후보다.
+- **Vaidyanathan 외, "Coarse Pixel Shading", HPG 2014:** Intel 호스팅 PDF가 403(또는 10 MB 한도 초과), 룬드 대학 서버 접속 실패로 본문을 못 읽었다. 검색 결과로는 서지(DOI 10.2312/hpg.20141089)만 확인.
+- **Jimenez, "Filmic SMAA: Sharp Morphological and Temporal Antialiasing", SIGGRAPH 2016 Advances:** Activision 연구 페이지는 PPTX만 제공하고 크기가 약 217 MB여서 열지 못했다. STAR(T3-13)가 인용한 "공간 대비 변화로 깜빡임을 감지" 규칙의 원문을 확인하지 못했다.
+- **Karis, "High Quality Temporal Supersampling", SIGGRAPH 2014 Advances (UE4 TAA, responsive AA stencil):** pptx 주소가 406을 돌려줘 못 열었다. responsive AA 설명은 STAR(T3-13)의 인용으로만 알고 있다.
+- **Wihlidal, "4K Checkerboard in Battlefield 1 and Mass Effect Andromeda" GDC 2017 전체 슬라이드:** SlideShare 텍스트 약 100/154장분만 확인(T3-15, 일부로 표시). EA Frostbite 원본 링크는 404.
+- **Drobot, GPU Pro 6 "Hybrid Reconstruction Antialiasing" 장:** 책 본문은 열지 못했고 SIGGRAPH 노트만 읽었다(T3-06).
+- **El Mansouri, "Rendering Rainbow Six Siege", GDC 2016:** GDC Vault 페이지에 초록만 있다. 내용은 Intel 백서(T3-07)의 서술로만 안다.
+- **Valient, Killzone Shadow Fall (SIGGRAPH 2014):** 인용된 경로가 404.
+- **Intel TSCMAA 샘플 소스(ColorDepthIn/TSCMAA 셰이더):** 코드 샘플 PDF에는 첨부 패키지로만 언급되고 GameTechDev GitHub에는 TSCMAA 저장소가 없다. 따라서 "TAA 후보를 50%로 줄이는 기준"과 "샘플이 jitter를 끄는지"는 소스로 확인하지 못했다. 지침에서 언급한 "TSCMAA는 jitter를 끈다"는 서술도 문서 PDF에서는 확인되지 않는다(문서는 jitter를 언급하지 않을 뿐이다).
+- **Unreal Engine TSR 문서, Unity HDRP TAA, UE 소스(TemporalAA 셰이더):** 검색에서 화소 분류·타일 판정에 관한 공개 자료를 찾지 못했다. 소스 저장소는 비공개로 열지 못했다.
+- **화소 단위 stencil 마스크 resolve 특허 서술(US10319064 등):** 검색 결과 요약만 보았고 본문을 열지 않아 근거로 쓰지 않았다.
