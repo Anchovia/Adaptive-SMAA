@@ -193,3 +193,33 @@
 - 우리 파이프라인과의 관계: 얇은 형상은 폭을 늘려 보존하면 굵어지고 샘플을 늘리면 비용이 는다는 trade-off의 선례. 후처리 SMAA에는 적용 불가.
 - 이미 시험했는지: 아니오
 - 이전 조사: 없음
+
+### T5-20 Hodes, "Temporal Upscaling: Past, Present, and Future" (FSR 2.2, GDC 2023)
+- 서지: Stephan Hodes (AMD) / Temporal Upscaling: Past, Present, and Future / GDC 2023 (2023-03) / https://gpuopen.com/gdc-presentations/2023/GDC-2023-Temporal-Upscaling.pdf
+- 종류: 발표
+- 확인 범위: thin features, Lock Pass, 언제 unlock하는가, reactive/TC 마스크 슬라이드(PDF 텍스트 추출, 도식은 못 봄). 나머지 슬라이드는 훑기만 함.
+- 핵심: T5-11의 FSR2 lock을 FSR 2.2 파이프라인 안에서 설명한다. Lock Pass는 Depth Clip과 Accumulate 사이의 독립 패스다. 3x3에서 중앙과 휘도가 비슷한 화소에 표시를 하고 2x2 정사각형을 이루는 표시 화소가 없으면 새 lock을 만든다. 검출은 렌더 해상도에서, lock은 표시 해상도에서 만든다. lock 화소는 color rectification에서 clamp되지 않는다. lock은 매 프레임 reproject되고, thin feature가 사라지면 죽고, 갱신이 없으면 시간에 따라 감쇠하는데 이것이 ghosting을 만들 수 있다고 인정한다. lock 해제 조건은 disocclusion/depth clip 마스크, 저주파 휘도 비교, reactive 마스크, 공간·시간 motion 발산이다. TC 마스크는 lock 수명을 줄이는 데 쓴다.
+- 비용 정보: 이 슬라이드 범위에 lock pass 시간 수치는 없음.
+- 우리 파이프라인과의 관계: T5-11과 같다. lock 검출은 현재 프레임 3x3 휘도만 쓰는 공간 규칙이고(history 읽기 없음), lock 상태 텍스처를 매 프레임 재투영해 읽고 쓰는 부분이 history 쪽 비용이다. "2x2 정사각형 규칙"은 1화소 폭 선만 남기고 2화소 폭 영역은 제외하므로, 우리가 말하는 1화소 선에 맞는 검출 규칙이다.
+- 이미 시험했는지: 아니오(검출 규칙). 누적 방식은 T5-11 참조.
+- 이전 조사: 없음
+
+### T5-21 Wyman, McGuire, "Hashed Alpha Testing", I3D 2017
+- 서지: Chris Wyman, Morgan McGuire (NVIDIA) / Hashed Alpha Testing / ACM SIGGRAPH Symposium on Interactive 3D Graphics and Games (I3D) 2017, San Francisco / https://casual-effects.com/research/Wyman2017Hashed/Wyman2017Hashed.pdf
+- 종류: 논문
+- 확인 범위: 초록, 2~5절 일부, 결과(표 1과 비용 문장). 알고리즘 수식은 읽지 않음.
+- 핵심: alpha 마스크가 붙은 울타리 철선, 잎이 거리가 멀어지면 5화소 폭에서 1화소 폭으로 깎이다 사라지는 현상(그림 3)이 TAA 이전의 입력 단계에서 생긴다고 진단하고, 고정 임계값 대신 객체 공간 좌표 해시로 임계값을 정해 안정된 노이즈로 형상 면적을 유지한다. 화소 규모 노이즈를 TAA가 시간 평균으로 처리하게 한다. 한계로 래스터 격자가 너무 성긴 경우(billboard 자체가 화면에 안 잡힘)는 풀지 못하며 conservative rasterization이나 multisampling이 줄여 준다고 적었다.
+- 비용 정보: GTX 1080, 1920×1080에서 hashed alpha test가 프레임당 0.1~0.3 ms를 더한다(본문 문장, 장면 의존).
+- 우리 파이프라인과의 관계: 얇은 선의 일부 원인(alpha test 소실)이 AA 이전 재질 단계에 있다는 근거. 우리 후처리 SMAA 바깥이라 직접 적용 불가이며, Minecraft 돌 이음매와 Bistro 의자 다리는 alpha test 형상이 아니라 기하/질감 선이므로 해당하지 않을 가능성이 크다(추정).
+- 이미 시험했는지: 아니오
+- 이전 조사: 없음
+
+### T5-22 Wang, Wyman, He, Sen, "Decoupled Coverage Anti-Aliasing", HPG 2015
+- 서지: Yuxiang Wang, Chris Wyman, Yong He, Pradeep Sen / Decoupled Coverage Anti-Aliasing / High Performance Graphics 2015 / https://research.nvidia.com/sites/default/files/pubs/2015-08_Decoupled-Coverage-Anti-Aliasing/hpg15_DCAA.pdf
+- 종류: 논문
+- 확인 범위: 초록과 도입, 결과 서두(PDF 텍스트 추출). 알고리즘 상세와 성능 표 열 대응은 못 확인.
+- 핵심: MSAA처럼 visibility 샘플을 많이 두되 depth, normal, coverage를 분리해 소수 표면으로 합치고(decoupled) 화소당 약 64개 visibility 상당의 coverage map을 유지해, 8x MSAA에도 남는 미세 기하(나뭇가지, 건물 디테일) 에일리어싱을 줄인다. 결과 절은 일반 경우에 시간적 아티팩트가 없다고 쓴다. "화소 안 얇은 형상의 coverage를 색과 따로 저장해 나중 단계에서 쓴다"는 해석적 AA 계열의 사례.
+- 비용 정보: GeForce GTX 980, 1920×1080에서 장면별 AA 시간이 수 ms~수백 ms(표 1). 열 대응을 추출 텍스트에서 확인하지 못해 개별 수치는 적지 않음.
+- 우리 파이프라인과의 관계: 지오메트리 패스에서 coverage를 만드는 방식이라 후처리 SMAA를 쓰는 우리 파이프라인에는 적용 불가이고 비용도 수 ms로 우리 µs 예산과 거리가 크다. 구조적 시사점(coverage를 색과 분리해 저장)만 참고.
+- 이미 시험했는지: 아니오
+- 이전 조사: 없음
