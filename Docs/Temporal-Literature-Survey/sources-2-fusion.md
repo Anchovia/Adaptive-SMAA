@@ -165,3 +165,33 @@
 - 우리 파이프라인과의 관계: history를 reprojection 좌표로 읽는 것은 정렬되지 않은 bilinear 읽기이고, 정지 구간(velocity 0)에서는 정수 좌표라 캐시 적중이 좋아진다는 추론 근거가 된다. Gather 한 번이 별도 Sample 4번보다 비싸졌다는 우리 측정(+6.5~7.5 µs)을 직접 설명하지는 않는다(gather 비용은 원문에 없음). 2011년 설명이라 현행 NVIDIA 구조와 다를 수 있다.
 - 이미 시험했는지: 아니오
 - 이전 조사: 없음
+
+### T2-17 Nehab, Sander, Lawrence, Tatarchuk, Isidoro, "Accelerating Real-Time Shading with Reverse Reprojection Caching", Graphics Hardware 2007
+- 서지: Diego Nehab, Pedro V. Sander, Jason Lawrence, Natalya Tatarchuk, John R. Isidoro / Accelerating Real-Time Shading with Reverse Reprojection Caching / SIGGRAPH/Eurographics Workshop on Graphics Hardware 2007, pp. 25-36 / DOI 10.2312/EGGH/EGGH07/025-036 / https://gfx.cs.princeton.edu/pubs/Nehab_2007_ARS/NehEtAl07.pdf
+- 종류: 논문
+- 확인 범위: 본문 전체(PDF를 내려받아 텍스트만 추출해 읽음, 그림과 표 누락). 3.4절(제어 흐름)과 3.5절(오버헤드)을 자세히 읽음.
+- 핵심: history 적중 여부를 색이 아니라 viewport 크기 off-screen buffer에 저장한 깊이를 재투영 위치에서 한 번 읽어 판정한다(깊이 비교로 적중/실패). 적중이면 저장된 값을 쓰고 실패면 처음부터 계산한다. 적중 경로와 실패 경로를 한 셰이더에서 분기하면 GPU가 블록 단위로 lock-step 실행하므로 블록 안에 실패 화소가 하나만 있어도 블록 전체가 비싼 쪽 시간을 쓴다. 대안으로 첫 패스에서 적중 화소만 처리하고 실패 화소는 깊이를 밀어 early-Z를 준비한 뒤, 두 번째 패스에서 early-Z가 실패 화소만 실행시키는 2패스 방식을 쓴다. 이 방식은 첫 패스의 early-Z가 막히는 단점이 있으나 적중 셰이더가 싸서 손해가 크지 않다고 한다.
+- 비용 정보: 매 프레임 추가 비용은 나눗셈 1번과 텍스처 읽기 2번(저장 깊이, 값). 한 장면에서 35 fps 대 60/67 fps(약 100% 향상)라는 결과가 있으나 GPU와 해상도는 추출한 텍스트에서 확인하지 못함. 출력은 최대 8개 render target 동시 쓰기를 쓸 수 있다고 언급.
+- 우리 파이프라인과의 관계: 핵심 질문과 직접 관련. "history 색을 읽지 않고, 저장된 깊이 한 개를 읽어 이 화소가 재사용 가능한지 판정"하는 방식의 원형이다. 우리 판정이 history 색 읽기를 요구해서 느린 점(ERSP)에 대해, 깊이 같은 더 싼 보조 buffer로 판정을 분리하는 방향의 근거다. 또 lock-step 블록 비용 설명은 ERSP에서 선택 화소가 화면에 흩어져 있을 때 건너뛰기 이득이 작은 이유와 같은 방향이다. 단 2007년 GPU 구조 기준이고 TAA가 아니라 shading cache다.
+- 이미 시험했는지: 아니오(깊이 기반 선판정은 없음. 인계 6절의 ER3, ERD 등과 다름)
+- 이전 조사: 없음
+
+### T2-18 Microsoft, "gather4 (sm5 - asm)", Direct3D 11 HLSL 문서
+- 서지: Microsoft Learn / gather4 (sm5 - asm) / Win32 apps 문서(2021-03-09 갱신) / https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/gather4--sm5---asm-
+- 종류: 문서(API 명세)
+- 확인 범위: 본문 전체
+- 핵심: gather4는 bilinear에 쓰일 texel 4개를 한 레지스터에 담아 주되, 소스 texture의 채널은 r/g/b/a 중 하나만 선택된다(sampler의 select_component). 일반 bilinear가 가중치 0인 texel 읽기를 생략하는 최적화는 gather4에서는 쓸 수 없고 항상 4개를 모두 읽는다고 명시한다.
+- 비용 정보: 원문에 없음.
+- 우리 파이프라인과의 관계: 4채널 색을 같은 texel 네 개에서 모두 읽으려면 gather4가 채널당 한 번씩, 최대 3~4번(RGB면 3번) 필요하다는 구조다. "Gather로 같은 texel을 읽으면 +6.5~7.5 µs 느렸다"는 우리 측정의 설명 후보로 쓸 수 있다(Sample 4번 대비 이득 없음). 이 해석은 명세에서 추론한 것이며 명세 자체가 비용을 말하지는 않는다. 또 NVIDIA 문서(T2-01)가 말한 Gather 이득은 단일 채널 가정이다.
+- 이미 시험했는지: 일부 겹침(Gather G, c333459)
+- 이전 조사: 없음
+
+### T2-19 AMD, FidelityFX FSR2 셰이더 `ffx_fsr2_reproject.h`, `ffx_fsr2_accumulate.h`
+- 서지: AMD GPUOpen / FidelityFX-FSR2 공개 소스, src/ffx-fsr2-api/shaders/ffx_fsr2_reproject.h 및 ffx_fsr2_accumulate.h / https://raw.githubusercontent.com/GPUOpen-Effects/FidelityFX-FSR2/master/src/ffx-fsr2-api/shaders/ffx_fsr2_accumulate.h
+- 종류: 소스
+- 확인 범위: 소스 파일 두 개(WebFetch 요약. 샘플러와 helper 구현 헤더는 열지 못함)
+- 핵심: accumulate 패스 하나가 입력 업샘플, history 재투영, lock 상태 갱신, 색 보정을 하고 history 색+반응도, lock 상태, luma history, 새 lock, (선택) 최종 출력을 한 번에 UAV 여러 개에 쓴다. 비싼 읽기는 조건부로 건너뛴다: 새 화소와 reset 프레임에서는 history 재투영을 생략하고, luma history는 depth clip, accumulation mask, 밝기 차가 낮을 때만 샘플하며, history가 clipping box 밖일 때만 RectifyHistory를 돈다. lock 상태는 기본 경로에서 bicubic 대신 bilinear로 읽는다. history 색은 FP32 4채널(rgb=YCoCg, w=반응도, 부호로 "지난 프레임에 움직였음" 표시)이며 half precision 샘플러 변형이 선택적으로 있다.
+- 비용 정보: 원문에 없음(탭 수와 그룹 크기는 열지 못한 파일에 정의됨).
+- 우리 파이프라인과의 관계: "출력 + 다음 history를 한 패스에서 여러 target에 동시에 쓰기"의 선례(FR의 render target 2개와 같은 구조). 판정에 필요한 값(depth clip, reactive mask)은 이전 패스가 만든 저해상도/단채널 buffer에서 읽고, 값비싼 history 색 읽기는 그 판정 뒤에 조건부로 한다는 순서가 핵심 질문(history를 읽지 않고 판정)에 대한 실제 구현 예다. 단 FSR2는 jitter를 항상 쓰는 upscaler이고 건너뛴 화소도 이미 정렬된 입력이 있어서, "jitter를 켠 채 건너뛰면 흔들림" 문제는 별개다.
+- 이미 시험했는지: 아니오(depth clip류 선판정 buffer는 없음)
+- 이전 조사: 없음(FSR2 문서와 달리 소스를 읽음)
