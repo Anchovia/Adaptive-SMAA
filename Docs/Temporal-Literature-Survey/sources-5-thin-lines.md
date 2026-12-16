@@ -150,7 +150,7 @@
 - 확인 범위: 3.6.4절 전문, 3.7.4절 troubleshooting 일부, 알려진 한계(feature tracking) 절, 실행 시간 표 일부(PDF 텍스트 추출)
 - 핵심: 얇은 기하는 입력 해상도의 rasterizer가 놓쳐서 화면에서 들락거린다. 놓친 프레임에는 색도 motion vector도 입력에 없으므로 DLSS가 이전에 그려진 그 물체를 배경의 motion vector에 잘못 대응시켜 구멍이 유지된다. 권장 우회책은 그 물체의 motion vector만 conservative rasterization(D3D11.3/12)으로 그리는 것이다. 색이 못 잡아도 velocity가 그 화소를 덮으므로 history가 물체와 함께 움직인다. 문서는 이것이 만병통치약이 아니고 DLSS가 history를 버리기로 결정할 수도 있다고 인정한다. 알려진 한계 절에는 아주 얇은 물체(전선), 작은 입자, 스크롤 텍스처, motion vector 누락 물체에서 feature tracking이 약해 DLSS가 특징을 지우거나 잔상을 낼 수 있다고 쓰여 있다.
 - 비용 정보: 이 기법의 비용은 원문에 없음. DLSS 자체 실행 시간(Performance 모드, 입력은 출력의 1/4 화소, 호출 라이브러리 단독 측정): RTX 2080 Ti, 출력 1920×1080, 프리셋 E/F에서 0.41 ms(표의 행·열 정렬이 추출에서 애매해 이 값만 적음).
-- 우리 파이프라인과의 관계: 문제 구조가 우리와 같다. 지터 때문에 선이 어떤 프레임에서 래스터화되지 않으면 그 화소의 velocity와 color가 모두 배경 값이라 history가 선과 함께 움직이지 못한다. 우리 velocity 패스는 깊이로 camera velocity를 계산하므로 velocity가 화소 단위 배경 값이다. 지오메트리 패스에서 conservative raster로 velocity를 따로 그리는 방식은 렌더러의 draw 변경이 필요해 후처리 SMAA를 끼운 데모에는 맞지 않는다(Minecraft·Bistro 모두 외부 엔진/장면). 깊이 기반 velocity에서는 효과가 없다.
+- 우리 파이프라인과의 관계: 문제 구조가 우리와 같다. 지터 때문에 선이 어떤 프레임에서 래스터화되지 않으면 그 화소의 velocity와 color가 모두 배경 값이라 history가 선과 함께 움직이지 못한다. 우리 velocity 패스는 깊이로 camera velocity를 계산하므로 velocity가 화소 단위 배경 값이다. 지오메트리 패스에서 conservative raster로 velocity를 따로 그리는 방식은 렌더러의 draw 변경이 필요하다. 우리 velocity는 깊이에서 계산하므로 놓친 선 화소에는 배경 깊이가 들어 있어 같은 효과를 내지 못한다.
 - 이미 시험했는지: 아니오
 - 이전 조사: 없음
 
@@ -163,3 +163,33 @@
 - 우리 파이프라인과의 관계: 우리 ERSP가 본뜬 원형. TAA 대상 화소는 공간 단계가 검출한 edge 후보의 부분집합이며 문턱(50%)이 품질과 성능의 손잡이다. 얇은 1화소 선은 edge 문턱에 걸리지만 선택 비율이 50%이면 일부는 TAA 밖에 남는다는 점에서, 선 화소가 TAA 후보에서 빠지는 문제와 연결된다(추정).
 - 이미 시험했는지: 예(ERDB/ERSP 계열, 브랜치 `experiment/final-smaa-demo-edge-t2xr`, `edge-t2xr-phase-check` 3066d58 등)
 - 이전 조사: 있음(서지, 이번에 설명 문서 본문을 읽음)
+
+### T5-17 Strugar, Lake 외, "Conservative Morphological Anti-Aliasing 2.0" (Intel 문서)와 CMAA2 공개 소스
+- 서지: Filip Strugar 외(Intel) / Conservative Morphological Anti-Aliasing 2.0 / Intel 기술 문서 / https://www.intel.com/content/dam/develop/external/us/en/documents/conservative-morphological-anti-aliasing.pdf ; 소스 https://raw.githubusercontent.com/GameTechDev/CMAA2/master/Projects/CMAA2/CMAA2/CMAA2.hlsl. 저자 목록은 문서 본문에서 확인하지 못했고 Strugar 외로만 적음(이전 조사 서지를 따름).
+- 종류: 문서 + 소스
+- 확인 범위: 문서 앞부분(초록, 기존 기법 비교, Z 형태 분류), 소스는 `ComputeSimpleShapeBlendValues`와 edge 개수 검색 주변. 문서 후반(구현 상세, 성능 표)은 이 주제와 무관해 읽지 않음.
+- 핵심: CMAA2는 1화소 길이의 보수적 Z/L 형태만 blend하며 "동작이 보수적이라 질감과 세부를 덜 뭉갠다"는 쪽으로 설계되었다. 소스에서 주변(이웃 8곳)의 edge가 많을수록 blend 계수를 줄이는 항(`saturate(1.30 − numberOfEdgesAllAround/10)`)이 있어, 얇은 선이나 격자처럼 edge가 밀집한 곳은 흐리지 않고 보존한다. 직선 단독 edge(edge 1개)는 blend 계수 0이다. 즉 1화소 선을 "복원"하는 것이 아니라 "건드리지 않는" 방식이다. 얇은 선 전용 처리는 없음.
+- 비용 정보: 이 부분의 수치는 확인한 범위에 없음.
+- 우리 파이프라인과의 관계: 공간 단계가 얇은 선을 지우지 않게 하는 쪽은 이미 SMAA의 local contrast adaptation과 CMAA2의 밀집 edge 감쇠로 갖춰져 있다. 문제는 1X에서도 선이 끊기는 것이므로 공간 단계에서 이 이상 선을 이어 붙이는 방법은 이 출처에 없다.
+- 이미 시험했는지: 아니오
+- 이전 조사: 있음(Strugar·Lake CMAA2 서지)
+
+### T5-18 Lipp, Jarabo, Wimmer, Bode, "High-Performance Real-Time Implicit Strand-Based Hair Rendering via Software Rasterization", PACMCGIT 2026
+- 서지: Lukas Lipp, Adrian Jarabo, Michael Wimmer, Lukas Bode / High-Performance Real-Time Implicit Strand-Based Hair Rendering via Software Rasterization / Proc. ACM Comput. Graph. Interact. Tech. 9(4), Article 58, 2026-07 / https://www.cg.tuwien.ac.at/research/publications/2026/LIPP-2026-HAIR/LIPP-2026-HAIR-paper.pdf (arXiv 2607.04230)
+- 종류: 논문
+- 확인 범위: 3.3절(필터), 4절 품질·성능, 한계 절 전후 내용(PDF 텍스트 추출, 그림 못 봄)
+- 핵심: 1 spp에서 머리카락이 끊기는 문제를 temporal이 아니라 공간 한 패스로 푼다. 두 층을 같은 프레임에 쓴다. 화소 중심을 지나는 strand만 기록하는 중심 샘플층과, 화소에 닿는 모든 strand를 atomic min으로 기록하는 conservative 층이다. 필터 한 번(7×7 커널)에서 conservative 층에는 있는데 중심 샘플층에는 빠진 화소를 이웃 중심 hit 화소의 shading으로 "승격"해 끊긴 strand를 잇고, 접선 방향 blur를 건다. 투명도는 접선 방향 띠 안에서 중심 hit 수 대비 conservative hit 수의 비로 추정한다. conservative 단독은 고립 strand가 굵은 선이 되어 쓰지 않는다. 저자들은 temporal filtering 통합을 향후 과제로 남겼다(한계 절).
+- 비용 정보: RTX 5080, 1920×1080(표 1). 재구성 필터는 보통 구성에서 약 0.6 ms를 더한다(그림 5 캡션의 분할 시간, 장면 해상도는 그림에 명시 없음). 먼 거리에서는 conservative 층의 atomic 경합으로 4.5 ms까지 급증, LOD를 켜면 0.4 ms. 필터 품질이 MSAA 4~8x에 가깝고 성능은 MSAA 2x에 가깝다고 보고.
+- 우리 파이프라인과의 관계: "얇은 선이 있는 화소 정보를 같은 프레임에서 두 층으로 저장하고 한 번의 공간 패스에서 연결한다"는 구조로, 조사 목표(공간 패스 수준 비용으로 선 보존)에 가장 가까운 설계다. 다만 원 입력이 strand 래스터화(소프트웨어 래스터 + conservative 쓰기)여서 우리처럼 완성된 색 이미지만 받는 후처리에는 conservative 층이 없다. 우리 쪽 대응물은 깊이 버퍼의 최소/최대 같은 이미 있는 정보가 될 수 있으나 이는 추정이다.
+- 이미 시험했는지: 아니오
+- 이전 조사: 없음
+
+### T5-19 Tafuri, "Strand-based Hair Rendering in Frostbite", SIGGRAPH 2019 Advances in Real-Time Rendering
+- 서지: Sebastian Tafuri (EA DICE/Frostbite) / Strand-based Hair Rendering in Frostbite / SIGGRAPH 2019 Advances in Real-Time Rendering in Games course / https://www.advances.realtimerendering.com/s2019/hair_presentation_final.pdf. 소속은 발표 텍스트에서 "Frostbite"만 확인함.
+- 종류: 발표
+- 확인 범위: 렌더링 절(스트랜드 폭, MSAA, visibility buffer, 중복 제거, 성능)과 노트. 산란, 시뮬레이션 절은 읽지 않음.
+- 핵심: strand 폭이 화소보다 얇으면 끊기거나 사라지므로 tessellation 시 화소 크기에 맞춰 폭을 늘려야 하지만, 그러면 굵은 스파게티처럼 보이고 overdraw가 커진다고 명시한다. MSAA만 켜면 얇은 모양은 유지되나 overdraw가 늘어난다. 해법은 visibility buffer + MSAA 래스터 후 screen-space shading, 화소 안에서 비슷한 샘플은 한 번만 shading하는 sample dedup(약 2배 속도)이다. TAA 언급은 없다.
+- 비용 정보: PS4, 900p, MSAA 없음, 모든 strand 렌더: 긴 머리 렌더 4.5 ms(strand 1만 개, 24만 점), 짧은 머리 1.9 ms(1.5만 개, 7.5만 점). 발표자가 WIP라고 명시.
+- 우리 파이프라인과의 관계: 얇은 형상은 폭을 늘려 보존하면 굵어지고 샘플을 늘리면 비용이 는다는 trade-off의 선례. 후처리 SMAA에는 적용 불가.
+- 이미 시험했는지: 아니오
+- 이전 조사: 없음
