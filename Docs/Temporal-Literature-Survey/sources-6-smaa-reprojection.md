@@ -51,3 +51,33 @@
 - 우리 파이프라인과의 관계: ④ resolve가 history를 bilinear 대신 point로 읽는 점(SMAA.hlsl)과 대비된다. 이동 중 history 번짐 문제와 "정지면 재샘플링이 없다"는 관찰은 정지 구간 resolve 생략 후보(화소 이동량이 0이면 읽기 한 번 없이 현재 프레임만 쓸 수 있는지)에 닿는다. 그러나 이 논문의 판정도 이전 버퍼 읽기를 포함한다.
 - 이미 시험했는지: 아니오
 - 이전 조사: 없음
+
+### T6-06 Herzog, Eisemann, Myszkowski, Seidel, "Spatio-Temporal Upsampling on the GPU", I3D 2010
+- 서지: Robert Herzog, Elmar Eisemann, Karol Myszkowski, H.-P. Seidel / Spatio-Temporal Upsampling on the GPU / ACM SIGGRAPH Symposium on Interactive 3D Graphics and Games (I3D) 2010, pp. 91-98 / DOI 10.1145/1730804.1730819 , https://people.mpi-inf.mpg.de/alumni/d4/2016/rherzog/Papers/spatioTemporalUpsampling_preprintI3D2010.pdf (저자 preprint)
+- 종류: 논문
+- 확인 범위: 본문 전체(preprint를 텍스트로 변환해 3~5절, 표 1 읽음). 학회·쪽수·DOI는 검색 결과의 서지 정보로 확인(preprint 본문에는 학회명이 없음).
+- 핵심: 매 프레임 저해상도(4×4 창의 한 위치)만 새로 shading하고 나머지는 이전 프레임에서 motion flow로 가져와 채운다. 현재 프레임 공간 upsampling과 재투영한 history의 비중을, 이전 값과 현재 값의 시간 gradient(차이를 공간 저역통과로 정규화한 값)로 화소마다 정해서 정지 화소는 history를 신뢰하고 변화가 큰 화소는 공간 쪽을 쓴다. 이 gradient 정규화가 깜빡임을 막는다고 쓴다. 저자들은 motion vector가 0인 특수 경우를 따로 다뤄 봤지만 품질이 같았고 motion vector 저장을 더 해 둘 이유가 없었다고 적는다.
+- 비용 정보: GeForce GT 280, 1280×1024, 4×4 창. upsampling 시간만 Jeep 장면 1.1 ms, Horses (AO) 1.1 ms, (AO+GI) 1.6 ms, Elephant 1.8 ms(표 1, "ms"는 upsampling 단계). motion vector 계산 overhead는 모든 실험에서 1 ms 미만.
+- 우리 파이프라인과의 관계: 화소별 "현재 대비 history 차이"로 history 사용 여부를 정하는 구조가 ERDB의 차이 band와 같은 계열이다. 이 판정은 history를 읽어야 얻을 수 있다. 이전 프레임 판정을 저장하는 변형은 아니다. 정지 프레임에서 velocity 0 특수 처리가 이득이 없었다는 서술은 우리 측정(정지에서 camera velocity 패스 생략 −24.5 µs)과 반대 방향이지만, 그쪽은 별도 velocity 버퍼를 안 쓰는 구조라 단순 비교는 안 된다.
+- 이미 시험했는지: 차이 band는 ERDB(인계 4절)에서 시험함. 시간 gradient를 저해상도(2×2 등)로 계산해 재사용하는 방식은 아니오.
+- 이전 조사: 없음
+
+### T6-07 Scherzer, Yang, Mattausch, "Exploiting Temporal Coherence in Real-Time Rendering", SIGGRAPH Asia 2010 Courses (강의 노트)
+- 서지: Daniel Scherzer, Lei Yang, Oliver Mattausch / Exploiting Temporal Coherence in Real-Time Rendering / SIGGRAPH Asia 2010 Courses (서울, 2010-12) / https://www.cg.tuwien.ac.at/research/publications/2010/scherzer2010d/scherzer2010d-paper.pdf (노트 판 2010-09-23)
+- 종류: 문서(강의 노트)
+- 확인 범위: 일부(1~3절 reverse reprojection cache 전체, 특히 3.2.5 제어 흐름과 3.4.1 오버헤드, 4.2 amortized sampling 훑어봄; 5~7절 object space culling 부분은 읽지 않음)
+- 핵심: reverse reprojection cache(RRC)를 구현할 때 hit/miss 분기를 1패스(셰이더 안 if), 2패스(첫 패스에서 miss 화소를 discard해 depth를 남기고 둘째 패스에서 depth test로 miss만 실행), 3패스(payload 읽기와 나머지 shading을 분리)로 나누어 비교한다. GPU 동적 분기는 연속된 큰 영역에서만 효율적이라 1패스는 이득이 거의 없고, 무작위 갱신은 2×2(또는 4×4) 블록 단위로 맞춰야 한다고 서술한다(화소 shader가 2×2 quad로 실행되므로). 평균 프레임 시간을 T(n)=h(n)·T_hit+(1−h(n))·T_miss로 모델링하며, 이득은 T_hit와 T_miss의 차이와 hit율이 결정한다고 쓴다.
+- 비용 정보: 절대 시간 수치는 본문에서 얼마 못 확인함(그래프로만 제시, 원문에 µs 없음). 모델식과 "refresh quad 1×1에서 2×2로 가면 시간이 크게 준다"는 정성 결과.
+- 우리 파이프라인과의 관계: 핵심 질문과 직접 닿는다. 화소별로 "resolve 불필요"를 판정해 같은 패스 안에서 분기하면 quad/warp 안에 한 화소라도 resolve가 필요하면 블록 전체가 비용을 내므로 건너뛰기 이득이 줄어든다(우리 ERSP가 FR보다 느린 이유의 일부일 수 있음, 가설). 이 문헌의 대안은 판정을 2×2 이상 블록에서 하거나 pass를 나누는 것이고, 우리 측정에서 빈 compute 패스 약 51 µs, edge 패스 UAV +23~29 µs라 패스를 나누는 쪽은 비용이 높다. 이동/정지 모두 해당.
+- 이미 시험했는지: 패스 분리 후보(near mask 패스)는 인계 6절 "edge 패스에서 경계 근처 마스크 작성"에서 탈락. 블록 단위 판정은 아니오.
+- 이전 조사: 없음
+
+### T6-08 Yang, Liu, Salvi, "A Survey of Temporal Antialiasing Techniques", Computer Graphics Forum 39(2) (Eurographics 2020 STAR)
+- 서지: Lei Yang, Shiqiu Liu, Marco Salvi (NVIDIA) / A Survey of Temporal Antialiasing Techniques / CGF 39(2), pp. 607-621, Eurographics 2020 STAR / DOI 10.1111/cgf.14018 , http://behindthepixels.io/assets/files/TemporalAA.pdf (NVIDIA 연구 페이지가 연결한 저자 배포본)
+- 종류: 논문(STAR)
+- 확인 범위: 본문 전체(PDF를 텍스트로 변환해 1~7절 읽음, 8절 이후 관련 기법은 훑음)
+- 핵심: TAA를 sample accumulation과 history validation(rejection/rectification) 두 요소로 정리한다. jitter 수열은 Halton/Sobol처럼 어느 부분수열도 고르게 퍼진 것을 권하고 UE4는 Halton(2,3) 8샘플, Inside는 16샘플, SMAA T2x는 Quincunx를 쓴다고 정리한다. motion vector는 움직이는 물체 화소만 저장하고 stencil로 표시하며, 나머지 화소는 TAA 패스에서 depth와 이전/현재 view-projection 행렬로 즉석에서 재구성하는 방식(UE4 기본)이 framebuffer 대역폭을 아끼는 방법으로 소개된다. 반복 bilinear 재샘플링은 번짐이 쌓이므로 Catmull-Rom 근사(bilinear 5회), BFECC 등을 쓴다. 6.3절은 jitter 때문에 매 프레임 현재 샘플이 달라져 history rectification이 정지 장면에서도 clip/clamp를 일으켜 깜빡이거나 누적이 꺼지는 문제를 별도로 서술하고 완화법(motion coherency 검사, 수렴 시간 조절, 공간 contrast 변화 추적)을 든다.
+- 비용 정보: UE4 TAA 패스 0.14 ms(1920×1080), 0.24 ms(2560×1440), 0.52 ms(3840×2160), TAAU(2× 업샘플) 0.15/0.24/0.50 ms, NVIDIA RTX 2080 Ti(표 1). 이 수치에는 motion vector 생성 비용이 포함되지 않고(동적 물체 vector 생성은 별도), 해상도에 비례하며 장면과 무관하다고 서술한다.
+- 우리 파이프라인과의 관계: ④의 resolve(31~41 µs)와 camera velocity(약 25 µs)를 외부 엔진 수치와 비교하는 기준. 다만 UE4 TAA는 SMAA T2x resolve와 구조가 달라(클램프, bicubic 포함) 직접 비교 대상은 아님. depth로 camera 움직임을 재구성하는 방식은 우리 `final-smaa-demo-fused-t2xr-depth-velocity`(552da4a)와 같은 접근이다. "움직이는 물체만 velocity 저장+stencil"은 ERSP-OV(물체 velocity)와 가깝다. 이동/정지 모두.
+- 이미 시험했는지: depth 재구성 velocity는 552da4a에서 시험(이동 프레임에서 ④와 최대 78단계 달라 중단). 물체 velocity는 ERSP-OV에서 시험함.
+- 이전 조사: 있음(Yang·Liu·Salvi TAA STAR, 본문 미확인이었음). 이번에 본문을 읽음.
