@@ -81,3 +81,33 @@
 - 우리 파이프라인과의 관계: ④의 resolve(31~41 µs)와 camera velocity(약 25 µs)를 외부 엔진 수치와 비교하는 기준. 다만 UE4 TAA는 SMAA T2x resolve와 구조가 달라(클램프, bicubic 포함) 직접 비교 대상은 아님. depth로 camera 움직임을 재구성하는 방식은 우리 `final-smaa-demo-fused-t2xr-depth-velocity`(552da4a)와 같은 접근이다. "움직이는 물체만 velocity 저장+stencil"은 ERSP-OV(물체 velocity)와 가깝다. 이동/정지 모두.
 - 이미 시험했는지: depth 재구성 velocity는 552da4a에서 시험(이동 프레임에서 ④와 최대 78단계 달라 중단). 물체 velocity는 ERSP-OV에서 시험함.
 - 이전 조사: 있음(Yang·Liu·Salvi TAA STAR, 본문 미확인이었음). 이번에 본문을 읽음.
+
+### T6-09 Sitthi-amorn, Lawrence, Yang, Sander, Nehab, Xi, "Automated Reprojection-Based Pixel Shader Optimization", ACM TOG (SIGGRAPH Asia 2008)
+- 서지: Pitchaya Sitthi-amorn, Jason Lawrence, Lei Yang, Pedro V. Sander, Diego Nehab, Jiahe Xi / Automated Reprojection-Based Pixel Shader Optimization / ACM Trans. Graph. 27(5), SIGGRAPH Asia 2008, pp. 1-11 / DOI 10.1145/1409060.1409080 , https://cse.hkust.edu.hk/~psander/docs/ascot.pdf
+- 종류: 논문
+- 확인 범위: 일부(1~5절 본문, 3패스 구현 설명, 성능 모델 4.4절, 6절 논의 읽음. 오차 모델 유도와 부록 수식은 읽지 않음)
+- 핵심: Nehab 2007의 reverse reprojection cache에서 어느 중간값을 캐시할지와 갱신 주기를 자동으로 고르는 시스템이다. 구현은 3패스다. 1패스가 cache hit 화소만 처리하고 miss/갱신 화소는 depth를 밀어 두며, 2패스가 남은 화소의 payload를 계산하고, 3패스가 payload로 최종 shading을 한다. 이 3패스가 다중 렌더 타깃과 동적 분기를 요구하는 방식보다 pixel-bound 장면에서 빠르다고 보고한다. 프레임 시간을 hit 수와 miss 수의 선형 모델(hit 평균 시간, miss 평균 시간, 고정 overhead)로 맞추고 NVIDIA와 ATI 모두에서 측정과 잘 맞았다고 쓴다. 갱신은 4×4 화소 블록 단위 무작위 패턴.
+- 비용 정보: NVIDIA GeForce 8600GT, ATI Radeon HD2900에서 측정. 3패스의 추가 비용은 "렌더링 패스 2개 추가"로만 서술하며 ms 수치는 그래프로만 제시(본문에서 확인 못 함).
+- 우리 파이프라인과의 관계: 화소 선택(건너뛰기) 비용이 hit/miss 화소 수에 선형이라는 모델이므로, 우리 ERSP의 비용(경계 선택 비용 + 선택 화소 resolve 비용)을 같은 형태로 분해하는 틀로 쓸 수 있다. 3패스는 분기 균형을 위해 패스를 쪼개는 것이므로 우리의 "빈 compute 패스 약 51 µs" 같은 고정 패스 비용에서는 불리하다.
+- 이미 시험했는지: 아니오(패스 분리 방식은 인계 6절의 mask/compute 시도로 유사하게 탈락)
+- 이전 조사: 없음
+
+### T6-10 Scherzer, Jeschke, Wimmer, "Pixel-Correct Shadow Maps with Temporal Reprojection and Shadow Test Confidence", Eurographics Symposium on Rendering 2007
+- 서지: Daniel Scherzer, Stefan Jeschke, Michael Wimmer / Pixel-Correct Shadow Maps with Temporal Reprojection and Shadow Test Confidence / EGSR 2007, pp. 45-50 / DOI 10.2312/EGWR/EGSR07/045-050 , https://www.cg.tuwien.ac.at/research/publications/2007/Scherzer-2007-PCS/Scherzer-2007-PCS-Preprint.pdf (저자 preprint)
+- 종류: 논문
+- 확인 범위: 본문 전체(preprint 300줄 텍스트)
+- 핵심: shadow map 결과를 history buffer에 지수 누적한다. 이전 위치 찾기는 이전/현재 행렬 곱 하나(식 4)로 하고 history 읽기는 하드웨어 bilinear로 한다. 핵심은 새 sample을 history에 반영하는 가중치를 "그 sample의 confidence"로 정하는 것이다. confidence는 현재 프레임의 shadow map 격자 중심과 화소 위치의 거리(식 5)만으로 계산되어 history를 읽지 않고 현재 프레임 정보와 subpixel 위치만으로 정해진다. jitter는 광원 투영창의 Halton 이동과 회전이며, 이동 중에는 평활 계수 m을 낮추고 정지한 프레임마다 0.1씩 올린다(정지 프레임 수를 상태로 유지). history buffer는 읽기용 쓰기용 2벌이고 화면과 history를 MRT로 한 패스에 쓴다.
+- 비용 정보: NVIDIA GeForce 8800GTX, 1024×1024에서 장면 평균 프레임 15 ms 중 이 방법의 overhead 약 1.5 ms. history buffer 메모리는 16비트 float 두 벌로 해상도 1024²에서 4 MB.
+- 우리 파이프라인과의 관계: 핵심 질문의 "현재 프레임 정보만으로 history 가중을 정한다"의 가까운 선례다. 다만 이 논문에서는 jitter한 sample이 격자 중심에 가까운지(confidence)로 가중을 정하며 skip하는 것이 아니라 weight를 줄이는 것이다. SMAA T2x에서 jitter ±0.25가 고정된 두 위상이므로 화소별 confidence가 상수가 되어 이 경로는 그대로 쓸 수 없다. 정지 프레임 수를 세어 가중을 올리는 아이디어(상태 기반)와 화면·history 동시 쓰기(MRT)는 우리 FR과 같은 구조다.
+- 이미 시험했는지: MRT 동시 쓰기는 FR에서 시험함(인계 4절). 정지 프레임 수 기반 가중은 아니오.
+- 이전 조사: 없음
+
+### T6-11 Bowles, Mitchell, Sumner, Moore, Gross, "Iterative Image Warping", Computer Graphics Forum (Eurographics 2012)
+- 서지: Huw Bowles, Kenny Mitchell, Robert W. Sumner, Jeremy Moore, Markus Gross / Iterative Image Warping / CGF 31(2) (Eurographics 2012), pp. 237-246 / DOI 10.1111/j.1467-8659.2012.03002.x , https://la.disneyresearch.com/wp-content/uploads/Iterative-Image-Warping-Paper.pdf (Disney Research 게시본)
+- 종류: 논문
+- 확인 범위: 일부(초록, 1~3.4절 방법, 4~5절 구현과 성능 읽음, 오차 분석 비교는 훑음)
+- 핵심: 이전 프레임의 색과 이전 프레임 기준으로 저장된 motion vector를 가지고, 현재 프레임 화소에 해당하는 이전 위치를 고정점 반복(x_{i+1}=G(x_i))으로 찾는 reverse warp이다. 현재 프레임 geometry를 다시 처리하지 않고 화면 전체 quad 한 패스로 끝낸다. 수렴 조건 |G'|<1이 만족되는 영역에서만 반복이 수렴하고, 불연속(disocclusion/occlusion)에서는 점 샘플로 바꾼다. 휴리스틱 변형은 반복 3회로 고정해 풀어서 쓴다.
+- 비용 정보: PlayStation 3 RSX, 720p에서 reprojection 패스 평균 0.85 ms. NVIDIA GTX 580, 720p에서 휴리스틱 변형 평균 0.2 ms 미만, 적응형 quad 세분화를 쓰는 강건한 변형 0.7 ms(Mark 외 워프 약 2.5 ms, RRC cache lookup 패스 6.64 ms는 비교 대상, 같은 장면의 전방 렌더 15.29 ms).
+- 우리 파이프라인과의 관계: velocity가 "이전 프레임 기준"으로 저장된 경우 현재 위치에서 이전 위치를 찾으려면 반복이 필요하다는 점이 camera velocity 패스(약 25 µs)와 다르다. 우리 camera velocity는 현재 프레임 depth에서 직접 역투영하는 방식이라 반복이 필요 없다. 이 논문은 velocity 패스를 줄이는 근거는 아니고, 재투영 일반론과 비용 규모의 참고다.
+- 이미 시험했는지: 아니오
+- 이전 조사: 없음
