@@ -81,3 +81,33 @@
 - 우리 파이프라인과의 관계: velocity 정밀도(8비트 대 16비트)와 움직임 크기 기준 blending 제한. 정지/이동 구간 판정과는 무관.
 - 이미 시험했는지: 아니오
 - 이전 조사: 없음
+
+### T1-09 Jimenez, Echevarria, Sousa, Gutierrez, "SMAA: Enhanced Subpixel Morphological Antialiasing", CGF 31(2) (Eurographics 2012)
+- 서지: Jorge Jimenez, Jose I. Echevarria, Tiago Sousa, Diego Gutierrez / SMAA: Enhanced Subpixel Morphological Antialiasing / Computer Graphics Forum (Eurographics 2012) / https://www.iryoku.com/smaa/downloads/SMAA-Enhanced-Subpixel-Morphological-Antialiasing.pdf
+- 종류: 논문
+- 확인 범위: 4.4절(Temporal reprojection), 5절(결과), 표 1 (PDF 텍스트 추출로 확인). 나머지 절은 훑음.
+- 핵심: SMAA T2x의 reprojection은 이전 프레임을 velocity로 재투영한 뒤, 현재와 이전 velocity의 크기 차이로 이전 샘플의 가중치 w를 줄인다(w = 0.5·max(0, 1−K·√|‖vc‖−‖vp‖|), K=30). 문제는 morphological AA가 물체 실루엣의 두 쪽 화소를 섞는데 velocity map은 여전히 aliased라서 섞인 화소에 velocity가 전파되지 않고 물체 뒤에 흔적이 남는 것이다. 해법은 velocity 버퍼에도 SMAA를 적용해 전파시키는 것인데, 이를 위해 velocity 크기(module)를 color 버퍼의 알파 채널에 거칠게 저장해 SMAA가 "공짜로" 처리하게 한다. 즉 velocity를 별도 패스로 처리하지 않고 SMAA의 입력에 실어 보낸다.
+- 비용 정보: 1080p, GTX 470에서 평균 SMAA 1x 1.02 ms, T2x 1.32 ms, S2x 2.04 ms, 4x 2.34 ms(resolve 포함). velocity 생성 시간은 원문에 없음.
+- 우리 파이프라인과의 관계: velocity 비용. 우리 19번(edge 패스에서 camera velocity 계산)과 같은 쪽의 선례다. 이 논문은 velocity를 color 알파에 실어 SMAA 패스로 흘려 보내 처리하는 방식(velocity를 위한 별도 패스 대신 기존 패스의 채널 활용)이다. 이동 구간. 다만 우리 SMAA T2x-R의 ④는 이 논문의 velocity 가중치(식 6)와 같은 계열이다.
+- 이미 시험했는지: 부분적으로 겹침(19번 `experiment/case19-velocity-edge-merge` fff1a36: edge 패스에서 velocity 계산)
+- 이전 조사: 있음(Jimenez 외 SMAA CGF 2012, 본문 미확인이었음). 이번에 4.4절, 5절을 읽었다.
+
+### T1-10 Yang, Nehab, Sander, Sitthi-amorn, Lawrence, Hoppe, "Amortized Supersampling", ACM TOG (SIGGRAPH Asia) 2009
+- 서지: Lei Yang, Diego Nehab, Pedro V. Sander, Pitchaya Sitthi-amorn, Jason Lawrence, Hugues Hoppe / Amortized Supersampling / ACM Transactions on Graphics 28(5), SIGGRAPH Asia 2009 / DOI 10.1145/1618452.1618481 / https://hhoppe.com/supersample.pdf
+- 종류: 논문
+- 확인 범위: 3절 reprojection 복습, 블러 분석(fractional velocity), 구현 절 (PDF 텍스트 추출). 나머지 절은 훑음.
+- 핵심: 재투영은 Nehab 2007처럼 정점 프로그램과 interpolator로 얻은 이전 프레임의 clip-space 위치를 쓰고, 재투영 depth가 이전 depth를 bilinear로 읽은 값과 허용오차 안에 있어야 대응으로 본다. 이 논문의 핵심 분석은 재투영 위치의 소수 부분(fractional velocity)이 bilinear 보간 때문에 누적 흐림을 만든다는 것으로, 보간 흐림이 분산 식(11)에 v(1−v) 꼴로 들어간다. 화소 중심에 정확히 맞지 않는 velocity가 정밀도와 흐림 문제로 이어진다는 근거다. 해법은 2배 해상도의 서브픽셀 버퍼 4개로 보간 흐림을 줄이는 것이다.
+- 비용 정보: 해상도 1024×768에서 "No AA 140fps, 단순 jittered reprojection 88fps, 4×4 SS 11fps, 제안 방식 63~64fps"(원문 그림 1, GPU 모델은 원문에서 확인 못 함).
+- 우리 파이프라인과의 관계: velocity 정밀도. 우리 552da4a에서 depth 재투영 velocity가 이동 프레임에서 최대 78단계 다르게 나온 원인 후보 중 "보간 위치와 소수 부분 처리"는 이 논문이 다루는 문제와 같은 종류다. 다만 이 논문은 정점 보간 기반이고 우리 경우의 4x4 행렬 곱 정밀도를 직접 다루지는 않는다. 이동 구간.
+- 이미 시험했는지: 아니오
+- 이전 조사: 없음
+
+### T1-11 Jimenez 외, "Filtering Approaches for Real-Time Anti-Aliasing", SIGGRAPH 2011 Course Notes (Crytek 절)
+- 서지: Jorge Jimenez, Diego Gutierrez, Jason Yang, Alexander Reshetov, Pete Demoreuille, Tobias Berghoff, Cedric Perthuis, Henry Yu, Morgan McGuire, Timothy Lottes, Hugh Malan, Emil Persson, Dmitry Andreev, Tiago Sousa / Filtering Approaches for Real-Time Anti-Aliasing / SIGGRAPH 2011 Courses (연도는 SMAA 논문 참고문헌 서지로 확인, 문서 본문에는 연도 표기를 확인 못 함) / https://www.iryoku.com/aacourse/downloads/Filtering-Approaches-for-Real-Time-Anti-Aliasing.pdf
+- 종류: 발표(강의 노트)
+- 확인 범위: 일부(14절 "Anti-Aliasing Methods in CryENGINE 3.0"과 서문의 시간적 필터 소개)
+- 핵심: CryENGINE 3의 시간적 AA는 화면 공간 velocity를 "이전 프레임의 화소(또는 정점) 세계 좌표를 화면에 투영한 값과 현재 위치의 차"로 계산한다고 적고, 서브픽셀 jitter를 매 프레임 바꿔 이전 프레임의 서브샘플을 velocity로 가져와 depth, velocity, 색에 따라 선택적으로 섞는다. 2x SSAA 상당이며 비용은 PS3/X360 720p에서 1 ms, PC 1080p에서 0.2 ms라고 한다(PC GPU 모델은 원문에 없음).
+- 비용 정보: 위와 같음(PC 1080p 0.2 ms, 전체 temporal AA 합계. velocity 패스 단독 수치는 원문에 없음)
+- 우리 파이프라인과의 관계: velocity 비용과 구조의 오래된 선례. velocity 정의가 "화소 세계 좌표를 이전 행렬로 재투영한 차"라는 점만 확인된다. 이동/정지 구간 구분은 없음.
+- 이미 시험했는지: 아니오
+- 이전 조사: 없음
