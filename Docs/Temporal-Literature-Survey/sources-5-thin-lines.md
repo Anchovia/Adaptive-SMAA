@@ -53,3 +53,23 @@
 - 우리 파이프라인과의 관계: 우리 ④의 원형. SMAA T2x는 velocity 가중이고 neighborhood 색 범위 검사가 없어, Karis식 clamp 소거는 직접 일어나지 않는다. 대신 이동 중 지터가 선 위상을 매 프레임 바꾸고 history 비중이 velocity에만 의존해서 선이 조각난다. 논문은 1X 상태의 얇은 선 끊김을 한계로 인정한다.
 - 이미 시험했는지: 아니오
 - 이전 조사: 있음(서지, 본문은 이번에 읽음)
+
+### T5-06 Yang, Liu, Salvi, "A Survey of Temporal Antialiasing Techniques", Eurographics 2020 STAR (CGF 39(2))
+- 서지: Lei Yang, Shiqiu Liu, Marco Salvi / A Survey of Temporal Antialiasing Techniques / Computer Graphics Forum 39(2), Eurographics 2020 State of the Art Report / https://doi.org/10.1111/cgf.14018 (PDF http://behindthepixels.io/assets/files/TemporalAA.pdf)
+- 종류: 논문(STAR)
+- 확인 범위: 본문 중 6.1.2, 6.3, 6.4, 7절과 4.2절 주변을 읽음(PDF 텍스트 추출). 나머지 절은 훑지 않음.
+- 핵심: 6.1.2절이 이 주제의 핵심이다. history rectification(clip/clamp)은 현재 프레임의 3x3 이웃이 화소가 덮는 색 범위를 모두 담는다는 가정에 서 있는데, 1샘플/화소 입력에서 얇은 형상이 이웃에 한 번도 안 잡히면 그 가정이 깨져 얇은 선의 색이 history에서 지워진다고 쓴다(그림 9: 프레임 0, 2에 잡히고 1, 3에 놓친 얇은 물체의 색이 1, 3에서 history에서 제거되어 결과가 편향됨, 숲 장면에서 나뭇가지 소실). 이 때문에 rectification을 느슨하게 하면 ghosting이 늘어, 세부 보존을 희생하고 sharpening 필터(Laplacian)를 덧씌우는 구현이 있다고 한다. 6.3절은 jitter와 clamp가 결합해 깜빡임이 생기고 rectification을 끄면 깜빡임은 사라지나 ghosting이 생긴다고 정리하고, 대응으로 Karis의 clamp 근처 blend 감소, Jimenez의 공간 대비 변화 추적(깜빡임 검출 시 수렴 시간 증가), 이전·현재 프레임 motion 일관성 검사를 든다. 6.4절은 새로 드러난 영역에 공간 필터나 morphological AA를 현재 샘플에 쓰는 방법을 소개한다.
+- 비용 정보: UE4 TAA와 TAAU 패스가 RTX 2080 Ti에서 1920×1080 약 0.14~0.15 ms(표 1, 표의 열 배치가 추출 텍스트에서 애매해 두 값만 읽음).
+- 우리 파이프라인과의 관계: ④·FR·ERSP 이동 중 1화소 선 조각남의 일반 원인 설명으로 쓴다. SMAA T2x의 resolve는 clamp가 없고 velocity 가중이므로 STAR의 clamp 소거와 우리 현상은 원인이 부분적으로 다르다(우리 쪽은 지터가 선을 번갈아 놓치는 샘플링 문제와 이동 중 history 비중 감소). 문헌이 주는 일반 해법은 모두 history 읽기 또는 추가 샘플을 요구한다.
+- 이미 시험했는지: 아니오
+- 이전 조사: 있음(본문 미확인 → 이번에 읽음)
+
+### T5-07 Jimenez, "Filmic SMAA: Sharp Morphological and Temporal Antialiasing", SIGGRAPH 2016 Advances in Real-Time Rendering
+- 서지: Jorge Jimenez (Activision Blizzard) / Filmic SMAA: Sharp Morphological and Temporal Antialiasing / SIGGRAPH 2016 Advances in Real-Time Rendering in Games course / https://research.activision.com/publications/archives/filmic-smaasharp-morphological-and-temporal-antialiasing (PPTX)
+- 종류: 발표
+- 확인 범위: 슬라이드 본문 텍스트 전체(pptx XML 추출). 발표자 노트와 그림, 동영상은 못 봄.
+- 핵심: SMAA에 얇은 형상 처리 장치를 더했다. (1) 공간 쪽: 질감 세부가 morphological 패턴으로 오인되는 것을 막는 silhouette line 검출, 시간적으로 불안정한 작은 U 패턴을 LUT로 약화하거나 없애는 U-pattern smoothing, local contrast edge suppression. 즉 1화소 규모 구조는 공간 단계에서 "덜 만지거나 흐리는" 쪽이다. (2) 시간 쪽: SMAA 1TX/UE4/HRAA를 비교하고, neighborhood clamp는 지터가 있을 때 프레임마다 min/max가 달라 깜빡임을 만든다고 도식화한다. 대응으로 temporal spatial contrast tracking을 쓴다: 화소의 공간 대비 가중이 현재와 history에서 달라지면 깜빡임이 일어나는 것으로 보고 수렴 시간을 늘린다. 슬라이드는 이 방법과 Karis의 distance to clamp가 모두 깜빡임 방지에 강력하나, 자기 방식에서는 distance to clamp가 edge gradient에서 결함을 만들었다고 한다(이미 morphological로 AA된 새 이미지 때문일 수 있다고 추정). 대비가 낮은 시간 edge에서는 temporal filter를 생략하는 deferred queue를 쓴다.
+- 비용 정보: PS4 1080p에서 SMAA 전체 0.75~1.05 ms, 최적화 후 0.774 → 0.475 ms(deferred queue + dual edge blending 0.16 ms, LDS 0.14 ms 절감). contrast-aware quincunx 0.02 ms(PS4 1080p).
+- 우리 파이프라인과의 관계: temporal spatial contrast tracking은 현재 프레임 neighborhood에서 이미 계산하는 min/max 휘도로 구한 대비 가중을 history와 비교하는 것이라, 별도 history 읽기 없이 알파 채널에 가중을 얹어 저장하는 형태로 구현 가능하다고 읽힌다(슬라이드는 저장 방식을 명시하지 않아 추정). 얇은 선 지속에는 직접 닿지 않는다. 이 방식은 선택 화소 resolve 판정의 history 읽기를 줄이는 데는 닿지 않는다.
+- 이미 시험했는지: 아니오(우리 "같은 위상 색 비교(t, t−2)"는 이 슬라이드가 Drobot2014를 따라 쓰는 N−2 비교와 같은 계열)
+- 이전 조사: 없음
