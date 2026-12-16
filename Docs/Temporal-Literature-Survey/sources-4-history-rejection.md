@@ -173,3 +173,33 @@
 - 우리 파이프라인과의 관계: ④가 이미 쓰는 거부 신호의 정의. 크기(length)만 비교하고 방향은 안 보며 camera velocity만 있으면 물체 이동(a)(b) 잔상을 못 잡는다는 한계가 우리 ERSP/ERSP-OV 도입 이유다. 이 방식의 핵심 아이디어("신호를 alpha에 실어 같은 fetch로 읽는다")는 우리가 새 신호(예: 같은 위상 비교용 luma 또는 물체 velocity)를 alpha에 실어 history 읽기에서 함께 얻는 설계의 문헌/원본 근거다. 단 alpha는 이미 velocity용이라 8비트에서 용도 충돌이 있다.
 - 이미 시험했는지: 예(④ 자체, velocity alpha 인계 문서 4절 "velocity alpha 계산 제거").
 - 이전 조사: 있음(brief 목록의 SMAA CGF 2012, 소스는 이번에 읽음)
+
+### T4-18 Malan, "Real-Time Global Illumination and Reflections in Dust 514", SIGGRAPH 2012 Advances (임시 업스케일 부분)
+- 서지: Hugh Malan (CCP) / Real-Time Global Illumination and Reflections in Dust 514 / SIGGRAPH 2012 Advances in Real-Time Rendering in Games / https://advances.realtimerendering.com/s2012/CCP/Malan-Dust_514_GI_reflections(Siggraph2012).pptx
+- 종류: 발표
+- 확인 범위: 발표자 노트 전체(pptx 텍스트 추출). GI/반사 부분은 읽지 않고, "720p→1080p 시간 누적 업스케일"과 정적/변화 판정 부분(노트 26~42)을 읽음.
+- 핵심: neighborhood clamp 계열의 원형. 화소가 "정적인지 변하는지"를 속도 버퍼 없이 **색**으로 판정한다. 해당 화소의 누적 색이 현재 저해상도 프레임 이웃 색의 범위(bounding box) 안이거나 매우 가까우면 정적으로 보고 누적하고, 아니면 누적을 버리고 현재 프레임만 쓴다. 색 분산, 휘도 분산, 휘도 범위 등과 비교했을 때 "색 범위(extent)"가 고대비 가장자리 근처에서 판정이 안정적이어서 가장 좋았다고 한다. 변화 판정이 난 화소에서도 색 범위가 작으면(평탄한 색) 이전 프레임 기여를 작게, 범위가 크면 크게 해서 평탄 영역 잔상을 막는다. 누적 가중 `1/(k+1)`는 history 색의 **alpha 채널에 저장**했다고 설명(상태를 같은 텍스처의 alpha에 둠). 1화소 폭 선이 jitter 때문에 프레임마다 위치가 바뀌어 "급변"으로 판정되는 문제를 지적하고, 이웃을 더 읽거나 이전 프레임을 더 읽는 것은 PS3에서 감당할 수 없다고 한다(5개 쌍선형 읽기가 한계).
+- 비용 정보: PlayStation 3, 1280×720 → 1920×1080. 업스케일(누적 포함) 패스 3 ms, 대체한 FXAA 1.4 ms를 빼면 순증 1.6 ms. 삼중 버퍼를 2개로 줄여 RSX 메모리 9.2 MB 추가. 판정 항목별 비용은 원문에 없음.
+- 우리 파이프라인과의 관계: (1) 판정이 "현재 프레임 이웃과 history 색 비교" 한 번뿐이라 history 읽기가 필수라는 구조를 확인해 준다(핵심 질문의 반대 사례). (2) 누적 상태를 alpha에 두는 방식은 별도 읽기 없이 history 읽기와 함께 얻는 상태 저장의 사례. (3) 1화소 선이 jitter 때문에 변화로 오판되는 현상은 우리 1화소 선 조각남 문제와 같은 원인이다(정지·이동 모두).
+- 이미 시험했는지: 아니오(색 범위 판정은 ERD, ERD5가 비슷, 인계 문서 6절 "이웃 색 범위 검사(ERD, ERD5) 탈락").
+- 이전 조사: 없음
+
+### T4-19 Sousa 외, "Filtering Approaches for Real-Time Anti-Aliasing" (SIGGRAPH 2011 코스 노트) 중 14장 CryENGINE 3 temporal AA
+- 서지: Jorge Jimenez 외 코스 저자들 / Filtering Approaches for Real-Time Anti-Aliasing (SIGGRAPH 2011 course notes), 14장 "Anti-Aliasing Methods in CryENGINE 3.0", Tiago Sousa (Crytek) / https://www.iryoku.com/aacourse/downloads/Filtering-Approaches-for-Real-Time-Anti-Aliasing.pdf
+- 종류: 발표(코스 노트의 요약)
+- 확인 범위: 14장 요약 부분만(약 1쪽). Sousa의 슬라이드 본문은 열지 못함.
+- 핵심: 2x 이상 SSAA 효과를 위해 프레임마다 서브픽셀 jitter를 바꿔 이전 프레임들을 보관하고, 톤매핑 후 velocity로 이전 서브샘플을 가져와 **깊이, velocity, 색**에 따라 선택적으로 섞는다고 한 줄로 서술한다. 2x 버전은 Quincunx 패턴을 사용. 조건별 구체 식은 이 요약에 없다.
+- 비용 정보: PS3/Xbox 360 720p에서 1 ms, PC 1080p에서 0.2 ms(원문 서술, GPU 기종 없음).
+- 우리 파이프라인과의 관계: SMAA T2x의 velocity 가중(T4-17)과 같은 계열의 시초 설명이다. STAR(T4-07)가 Sousa의 "움직임이 클수록 α를 올림 + 깊이 일관성 검사"를 인용하는 것을 확인했을 뿐이라 이 항목은 보조 근거.
+- 이미 시험했는지: 부분적(④가 velocity 가중 사용).
+- 이전 조사: 없음
+
+### T4-20 Marrs 외, "Adaptive Temporal Antialiasing", HPG 2018
+- 서지: Adam Marrs, Josef Spjut, Holger Gruen, Rahul Sathe, Morgan McGuire / Adaptive Temporal Antialiasing / High-Performance Graphics 2018 (HPG '18) / https://research.nvidia.com/sites/default/files/pubs/2018-08_Adaptive-Temporal-Antialiasing/adaptive-temporal-antialiasing-preprint.pdf
+- 종류: 논문
+- 확인 범위: 2~5절 본문(TAA 실패 분류, 분할 마스크 구성, 비용)
+- 핵심: TAA 실패를 clamp/clip 휴리스틱으로 덮는 대신, **TAA 패스 안에서** 실패 위치를 보수적으로 분류한 마스크(FXAA 화소 / TAA 화소 / 레이트레이싱 화소)를 만들고 실패 화소만 대체 방법으로 처리한다. 분류는 순서가 있는 검사의 조기 종료 구조다: (1) motion vector로 이전 프레임에 가려져 있었는지(가림 해제)를 보고 맞으면 즉시 종료, (2) 이전 프레임 분류 이력이 최근에 레이트레이싱을 받았으면 계속 받도록(깜빡임 방지) 종료, (3) 현재와 이전 프레임 작은 이웃의 휘도 시간 변화, (4) 3×3 깊이 Sobel 기울기. (3)과 (4)는 같은 비중. 분류 결과는 16비트 정수 두 개(방법, 분류 이력)를 32비트로 묶어 저장한다. 가림 해제 화소는 history가 없으므로 FXAA로 처리한다.
+- 비용 정보: NVIDIA Titan V, 1920×1080, 그림 1 장면에서 ATAA 전체(표준 TAA 결과 + 분할 마스크 + 적응 레이트레이싱, 그림자 광선 포함) 8× 18.4 ms, 4× 9.3 ms, 2× 4.6 ms(레이트레이싱 지배). FXAA 패스는 전체가 새 프레임일 때 최대 0.75 ms이고 일반 카메라 이동에서는 화소 5% 미만. 분할 마스크 생성 자체의 ms는 원문에 없음.
+- 우리 파이프라인과의 관계: (1) 마스크를 별도 패스가 아니라 기존 TAA 패스의 부산물로 만들고 (2) "이전 프레임의 판정을 이력으로 저장해 다음 프레임 판정에 쓰는" 구조는 핵심 질문의 선택지(이전 프레임 판정 저장)에 해당한다. (3) 가림 해제 검사를 가장 앞에 두고 조기 종료하는 순서는 읽기 수를 줄이는 구현 선례. (4) 이전 판정 저장은 저장 텍스처와 읽기 1회가 추가되고 이동/정지 모두에서 쓰인다. 우리 경우에는 neighborhood 패스가 결과를 R8 같은 작은 타깃에 쓰는 것이 UAV 쓰기(+23~29 µs)보다 비싼지 확인이 필요하다.
+- 이미 시험했는지: 부분적(경계 마스크 N 시험은 edge 패스에 UAV로 써서 탈락, 이전 프레임 판정 저장 자체는 아니오).
+- 이전 조사: 있음(brief 목록, 일부만 읽었음, 이번에 2~5절 본문을 읽음)
