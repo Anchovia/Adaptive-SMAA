@@ -143,3 +143,33 @@
 - 우리 파이프라인과의 관계: 이 논문이 보이는 구조는 "거부 판정을 화소 전체가 아닌 3×3 층당 1표본의 희소 샘플로 하고 이웃 화소로 번지게 한다"는 것이다. 우리 같은 위상 비교(N vs N-2)는 이미 같은 위치 비교이고, 이를 3×3 층당 1화소에서만 하고 나머지는 필터로 채우는 것은 가능한 방향이나, 필터 패스가 추가되면 우리 구조에서 비싸다(빈 패스 약 51 µs). 그러므로 이 논문의 직접 적용 가능성은 낮고 "희소 판정"이라는 발상만 참고.
 - 이미 시험했는지: 아니오.
 - 이전 조사: 있음(brief 목록의 A-SVGF, 본문은 이번에 읽음)
+
+### T4-15 Nehab 외, "Accelerating Real-Time Shading with Reverse Reprojection Caching", Graphics Hardware 2007
+- 서지: Diego Nehab, Pedro V. Sander, Jason Lawrence, Natalya Tatarchuk, John R. Isidoro / Accelerating Real-Time Shading with Reverse Reprojection Caching / Graphics Hardware 2007 (EGGH07), pp. 25-36 / DOI 10.2312/EGGH/EGGH07/025-036 / https://gfx.cs.princeton.edu/pubs/Nehab_2007_ARS/NehEtAl07.pdf
+- 종류: 논문
+- 확인 범위: 3절(역재투영, cache miss 검출, 오버헤드), 5절 일부, 한계. 응용 절은 훑기만.
+- 핵심: 현재 프레임의 화소를 이전 프레임으로 역재투영해 그 위치의 깊이를 이전 깊이 버퍼에서 읽고(쌍선형 보간), 재투영한 깊이와 허용 오차 ε 안이면 hit, 아니면 miss(가림 해제)로 보고 해당 값을 버린다. ε은 가장 작은 Z-버퍼 증분. 쌍선형 보간 깊이를 쓰면 깊이 불연속에서는 값이 맞지 않아 자동으로 miss가 되어 거짓 hit이 줄어든다. TAA의 깊이 기반 가림 해제 검사의 원형이다.
+- 비용 정보: 원문 서술: 화소당 나눗셈 1회와 텍스처 읽기 2회(캐시 깊이와 payload). 캐시 하나당 뷰포트 크기의 깊이+색 버퍼 한 쌍 추가. 여러 값을 저장할 때는 "쓰이지 않는 alpha 채널 하나로 충분할 수 있다"고 서술. 프레임 수치는 응용별이라 TAA용 µs는 원문에 없음.
+- 우리 파이프라인과의 관계: 가림 해제(c) 검출의 기원. 비용 구조("history 읽기와 같은 위치에 이전 깊이 읽기 1회 추가")를 문헌 표준으로 보여 주며, 우리는 이미 읽는 현재 깊이와 이전 깊이를 비교하는 변형이 가능한지가 쟁점이다. 우리 DepthEarly 계열은 멈춘 직후용이었다.
+- 이미 시험했는지: 부분적(DepthEarly/depth ping-pong, 인계 문서 6절 "멈춘 직후 비용 줄이기"). 이동 중 일반 가림 해제 검사는 아니오.
+- 이전 조사: 없음
+
+### T4-16 Intel XeSS-SR Developer Guide 2.0 (공개 문서): responsive pixel mask와 history 거부
+- 서지: Intel / Intel XeSS Super Resolution (XeSS-SR) Developer Guide 2.0 / https://github.com/intel/xess (doc/xess_sr_developer_guide_english.md)
+- 종류: 문서
+- 확인 범위: 서론의 TAA 휴리스틱 서술, Responsive Pixel Mask 절, 기본 요구사항 일부
+- 핵심: 이전 프레임 history를 motion vector로 맞춰도 가시성, 음영, motion vector 오차 때문에 현재 화소와 어긋나 잔상이 생기며, neighborhood clamp 같은 휴리스틱은 자주 실패한다는 설명. 따로 motion vector가 없는 물체(입자 등)는 [0,1] 값의 responsive pixel mask(R 채널 읽기 가능 텍스처, 입력 해상도, jitter 없음)로 history 영향을 직접 지정한다. 1.0은 history 완전 무시이고 내부에서 기본 0.8로 제한한다(완전히 무시하면 aliasing과 깜빡임이 늘어서). 장면이 갑자기 바뀌면 resetHistory로 history를 버린다.
+- 비용 정보: 원문에 없음(마스크 비용 서술 없음).
+- 우리 파이프라인과의 관계: 값이 1.0이어도 history를 완전히 버리지 않는 상한 0.8은 UE4(Karis)의 "feedback > 0 필요"와 같은 경험으로, 우리 같은 위상 거부가 history를 100% 버리는지 일부 남기는지 설계할 때 참고. 마스크는 외부 입력이라 우리 SMAA 파이프라인에는 해당 없음.
+- 이미 시험했는지: 아니오.
+- 이전 조사: 없음
+
+### T4-17 SMAA 공개 소스 SMAA.hlsl (iryoku/smaa): T2x의 velocity 가중 history 거부
+- 서지: Jorge Jimenez, Jose I. Echevarria, Tiago Sousa, Diego Gutierrez / SMAA: Enhanced Subpixel Morphological Antialiasing (CGF 2012) 참조 구현 / https://github.com/iryoku/smaa/blob/master/SMAA.hlsl (SMAANeighborhoodBlendingPS, SMAAResolvePS, SMAA_REPROJECTION)
+- 종류: 소스
+- 확인 범위: SMAA.hlsl의 SMAA_REPROJECTION 관련 전체(neighborhood blending의 alpha 기록, resolve 가중)
+- 핵심: neighborhood blending 패스가 AA 결과 색의 alpha에 `sqrt(5 * length(velocity))`를 써 둔다(가장자리 화소는 혼합 가중으로 보간한 velocity). resolve 패스는 현재 색과 재투영한 이전 색을 읽고, 두 색의 **alpha 차이** `delta = |a_cur² - a_prev²| / 5`로 이전 화소의 가중을 `0.5 * saturate(1 - sqrt(delta) * 30)`(SMAA_REPROJECTION_WEIGHT_SCALE 기본값 30)으로 줄인다. 즉 두 프레임의 velocity 크기가 다르면 다른 물체로 보고 temporal supersampling을 끈다. 소스 주석도 이를 "velocity 가중이 부분 샘플의 velocity가 다르면 temporal supersampling을 제거"한다고 설명.
+- 비용 정보: 원문에 없음. 구조상 거부 신호가 **같은 색 텍스처 읽기(현재와 이전)의 alpha에 실려 있어서 추가 읽기가 없다.** 대가는 velocity 버퍼를 neighborhood 패스에서 읽는 것(현재 화소 1회 또는 가장자리면 2회)과 resolve에서 velocity 1회.
+- 우리 파이프라인과의 관계: ④가 이미 쓰는 거부 신호의 정의. 크기(length)만 비교하고 방향은 안 보며 camera velocity만 있으면 물체 이동(a)(b) 잔상을 못 잡는다는 한계가 우리 ERSP/ERSP-OV 도입 이유다. 이 방식의 핵심 아이디어("신호를 alpha에 실어 같은 fetch로 읽는다")는 우리가 새 신호(예: 같은 위상 비교용 luma 또는 물체 velocity)를 alpha에 실어 history 읽기에서 함께 얻는 설계의 문헌/원본 근거다. 단 alpha는 이미 velocity용이라 8비트에서 용도 충돌이 있다.
+- 이미 시험했는지: 예(④ 자체, velocity alpha 인계 문서 4절 "velocity alpha 계산 제거").
+- 이전 조사: 있음(brief 목록의 SMAA CGF 2012, 소스는 이번에 읽음)
