@@ -118,7 +118,7 @@
 - 확인 범위: 문서 전체(11쪽, PDF 텍스트 추출). 저장소의 셰이더 소스는 열지 못함.
 - 핵심: history 화소를 찾는 방법이 "현재 프레임의 view와 projection으로 depth 기반 텍스처 좌표를 재투영"하는 것이다. 즉 별도의 velocity 버퍼나 패스가 문서에 없고, 이전 위치를 TAA 셰이더 안에서 depth와 행렬로 직접 구한다. 재투영한 위치는 5탭 Catmull-Rom 근사 bicubic으로 history를 읽는다. 움직이는 물체의 잔상은 물체 velocity가 아니라 YCoCg 공간 variance clipping으로 막는다. TAA는 CMAA가 고른 edge 후보 화소에만 돌고 blend 가중치는 0.8이며 나머지 화소는 CMAA 결과를 그대로 쓴다(가중치 0과 같다고 문서가 적음).
 - 비용 정보: 1280×1280/눈, Intel HD Graphics 630(1150 MHz)에서 MSAA4x 품질에 약 40% 적은 비용, MSAA2x와 같은 성능. 패스별 µs 수치와 velocity 계산 비용은 원문에 없음. 해상도 1280×1280에서 2K×2K로 가면 TSCMAA 시간이 1.59배.
-- 우리 파이프라인과의 관계: velocity 비용. 인계 문서의 질문 "TSCMAA를 본뜬 선택 방식"에서, 원본이 velocity 패스 없이 depth 재투영만 쓴다는 확인이다. 다만 이 문서의 TAA는 jitter 설정이나 정지 시 판정을 다루지 않고 물체 velocity가 없으므로, 우리 ④처럼 물체 velocity까지 필요한 구성에서는 그대로 쓸 수 없다. 이동/정지 구간 구분 없음.
+- 우리 파이프라인과의 관계: velocity 비용. 인계 문서의 질문 "TSCMAA를 본뜬 선택 방식"에서, 원본이 velocity 패스 없이 depth 재투영만 쓴다는 확인이다. 다만 이 문서에는 물체 velocity가 없고 정지 프레임 처리에 대한 서술도 없으므로, 우리 ④처럼 물체 velocity까지 필요한 구성에서는 그대로 쓸 수 없다. 이동/정지 구간 구분 없음.
 - 이미 시험했는지: 아니오 (depth 재투영을 neighborhood에서 하는 변형은 552da4a와 같은 방향)
 - 이전 조사: 있음(Intel TSCMAA code sample, 본문 미확인이었음). 이번에 본문을 읽었다.
 
@@ -130,4 +130,44 @@
 - 비용 정보: 1080p, Intel Iris Pro Graphics 580에서 CBR이 움직임이 1/4 해상도 texel 이하인 장면에서 프레임 시간을 약 5 ms 줄이고, 움직임이 큰 장면에서 ASO 15%, CSO 12% 성능 향상(전체 프레임 시간 기준, velocity 비용 단독 수치는 원문에 없음).
 - 우리 파이프라인과의 관계: velocity 비용. "정적 화소는 depth에서, 동적 물체만 object ID로 구분해 별도 velocity"라는 구조의 명시적 선례다. 우리 O-ERSP-OV(강체 물체 velocity)와 같은 분업이다. 정지/이동 구간의 비용 비교는 원문에 없음.
 - 이미 시험했는지: 부분적으로 겹침(`experiment/edge-t2xr-object-velocity` 197a4b5)
+- 이전 조사: 없음
+
+### T1-14 Pedersen, "Temporal Reprojection Anti-Aliasing in INSIDE", GDC 2016 (슬라이드)
+- 서지: Lasse Jon Fuglsang Pedersen (Playdead) / Temporal Reprojection Anti-Aliasing in INSIDE / GDC 2016 / https://github.com/playdeadgames/temporal/blob/master/GDC2016_Temporal_Reprojection_AA_INSIDE.pdf (공식 소스 저장소에 슬라이드 PDF 포함)
+- 종류: 발표
+- 확인 범위: 슬라이드 47장 중 텍스트 추출 가능한 부분(15~21, 26, 41~42번 슬라이드 포함 13.5 KB 텍스트). 그림 위주 슬라이드는 못 읽음.
+- 핵심: "정적 장면의 재투영"을 별도 절로 설명한다. 현재 화소의 depth와 frustum 파라미터로 월드 좌표 p를 복원하고(코너 ray를 보간해 선형 depth로 스케일), `q_cs = mul(VP_prev', p)`, `q_uv = 0.5*(q_cs.xy/q_cs.w)+0.5`로 이전 프레임 위치를 구한다. 동적 장면에서는 velocity 버퍼가 필요한데, TAA 전에 도는 별도 패스에서 "카메라 움직임은 정적 재투영 식 v = p_uv − q_uv로 먼저 채우고 그 위에 동적 물체를 그린다"고 쓴다. 그리고 resolve 때는 읽고 빼기만 하면 된다. 가장자리에서는 화소 자신의 velocity가 아니라 3x3 이웃 중 depth가 가장 가까운 화소의 velocity를 읽어 물체 가장자리가 물체를 따라가게 한다(Karis 2014에서 시사받았다고 적음). 초기에는 물체 velocity 없이 속도에 따라 이웃 4탭 거리를 바꾸는 방식을 1년 가까이 썼고, 나중에 물체 velocity를 넣으면서 버렸다. 동적 물체는 수동 태깅이다.
+- 비용 정보: temporal 패스 전체 약 1.7 ms(Xbox One, 1920×1080). velocity 패스 단독 수치는 원문에 없음.
+- 우리 파이프라인과의 관계: velocity 비용. 우리 ④(camera velocity 전체 패스 + 물체 velocity)와 같은 구조이며, "정지/이동 시 camera velocity 패스를 건너뛴다"는 내용은 슬라이드에 없다. 3x3 가장 가까운 depth dilation이 우리 파이프라인에 있는지는 인계 문서에서 확인되지 않아 아래 아이디어에서 따로 다룬다. 이동 구간.
+- 이미 시험했는지: 아니오(dilation). 물체 velocity는 197a4b5와 같은 개념
+- 이전 조사: 없음
+
+### T1-15 Pettineo, "Attack of the Depth Buffer" (블로그, 2010)
+- 서지: Matt Pettineo (MJP) / Attack of the Depth Buffer / 블로그 The Danger Zone, 2010-03-23 / https://therealmjp.github.io/posts/attack-of-the-depth-buffer/
+- 종류: 블로그
+- 확인 범위: 본문 전체
+- 핵심: DirectX 11 앱에서 depth를 여러 형식으로 저장하고 월드/뷰 위치를 복원해 보간된 정점 위치와 비교했다. 원근 Z/W를 float16으로 저장하면 가장 나빴고, 선형 depth나 1−Z/W float32는 오차가 눈에 띄지 않았다. 24비트 UINT 원근 Z/W는 최대 오차가 약 0.005%이지만 far plane이 매우 멀면 커질 수 있다고 한다. 하드웨어 depth 버퍼 형식에서 복원한 위치는 far 거리와 저장 형식에 따라 오차가 달라진다는 근거이며, reprojection의 입력(depth)에도 그대로 적용된다.
+- 비용 정보: 원문에 없음
+- 우리 파이프라인과의 관계: velocity 정밀도. 우리 552da4a에서 이동 프레임 출력이 ④와 최대 78단계 달라진 원인 후보 중 하나가 "depth 저장 형식/far plane에서 오는 복원 오차"인데, 이 글은 그 오차 크기의 질적 순서를 보여 준다. 원인 확정은 아님. 이동 구간.
+- 이미 시험했는지: 아니오
+- 이전 조사: 없음
+
+### T1-16 Reed, "Visualizing Depth Precision", NVIDIA Developer Blog (2021 재게시)
+- 서지: Nathan Reed / Visualizing Depth Precision / NVIDIA Developer Blog (2021-10-21 재게시, 원본 reedbeta.com 2015) / https://developer.nvidia.com/blog/visualizing-depth-precision/
+- 종류: 블로그
+- 확인 범위: 본문 전체
+- 핵심: reversed-Z와 float32 depth를 함께 쓰면 near 0.1, far 10K에서 1만 개 선형 간격 depth 중 구분 불가나 순서 뒤바뀜이 0%였다. 반면 표준 투영 + 사전 합성 행렬 + float32는 45% 구분 불가, 18% 뒤바뀜이다. 정점 변환 산술의 반올림 오차가 depth 버퍼 정밀도보다 더 큰 한계가 될 수 있고, 투영 행렬을 view 행렬과 분리하면 뒤바뀜이 구분 불가로 바뀐다. 즉 행렬을 미리 곱해 float으로 쓰면 정밀도가 크게 달라진다.
+- 비용 정보: 원문에 없음
+- 우리 파이프라인과의 관계: velocity 정밀도. depth로 현재 위치를 복원한 뒤 이전 view-projection 행렬로 재투영하는 계산(552da4a)에서 "사전 합성한 4x4 행렬 대 분리 행렬", reversed-Z 여부가 정밀도에 영향을 줄 수 있음을 시사한다. 이 글은 depth 비교 정밀도만 다루고 재투영 좌표 오차는 직접 다루지 않으므로, 어떤 값이 78단계 차이를 만들었는지는 이 문헌으로 확정할 수 없다.
+- 이미 시험했는지: 아니오
+- 이전 조사: 없음
+
+### T1-17 Pursche, Vennström, "Checkerboard Rendering in Dark Souls: Remastered" (QLOC, 슬라이드)
+- 서지: Markus Pursche, Andreas Vennström (QLOC) / Checkerboard Rendering in Dark Souls: Remastered / 슬라이드(행사명은 페이지에서 확인 못 함) / https://www.slideshare.net/slideshow/checkerboardrendering-in-dark-souls-remastered/148444255
+- 종류: 발표
+- 확인 범위: 일부(velocity 패스 설명 슬라이드 32~33)
+- 핵심: velocity 패스가 "동적 물체만 그리는 부분 패스"이고, velocity는 half 폭의 1xMSAA 타깃에 R16G16_FLOAT UV 공간 값으로 저장한다. 정적 지오메트리의 velocity를 depth에서 어떻게 구하는지는 슬라이드 텍스트에 나오지 않는다.
+- 비용 정보: velocity 패스 수치는 원문에 없음(결과 슬라이드는 전체 프레임 시간만)
+- 우리 파이프라인과의 관계: velocity 비용. "동적 물체만 그리는 부분 velocity 패스"의 또 다른 사례이며 R16G16_FLOAT 포맷 사용. 이동 구간.
+- 이미 시험했는지: 물체 velocity 별도(197a4b5)와 같은 개념
 - 이전 조사: 없음
