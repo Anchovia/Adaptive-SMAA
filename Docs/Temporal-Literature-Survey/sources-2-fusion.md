@@ -135,3 +135,33 @@
 - 우리 파이프라인과의 관계: temporal 처리 비용의 큰 몫이 여러 패스로 갈라진 구조(velocity/depth 준비)를 이미 다른 패스에 합치는 방식을 쓰는 선례. 우리의 "velocity를 edge 패스에서 계산(19번)"과 같은 발상이다. 단, 얹히는 쪽이 compute 패스이고 우리는 pixel 패스라서 UAV 쓰기 비용 문제는 따로 있다.
 - 이미 시험했는지: 일부 겹침(19번)
 - 이전 조사: 없음
+
+### T2-14 Kramer, "RDNA 3: Beyond the Current Gen", AMD, Reboot Develop Blue 2023
+- 서지: Lou Kramer / RDNA 3: Beyond the Current Gen / Reboot Develop Blue, 2023-04, AMD / https://gpuopen.com/presentations/2023/RDNA3_Beyond-the-current-gen-v4.pdf
+- 종류: 발표
+- 확인 범위: 슬라이드 전체(PDF 텍스트만 추출, 그림 누락)
+- 핵심: UAV 대상에도 shader write compression(DCC)이 RDNA 1부터 있고, 압축 오버헤드와 대역폭 절감의 trade-off라고 한다. 표면은 2D 256바이트 블록으로 압축되며 wave 하나의 store가 블록 전체를 덮어써야 한다. 일부만 덮는(partial) 쓰기는 압축 오버헤드를 크게 늘리고, 4바이트/화소 표면은 8×8 블록이라 wave32나 16×16 그룹은 블록을 완전히 덮지 못한다. 최선은 wave64와 8×8 그룹이고, 모든 채널을 쓰고 부분 쓰기를 피하라고 한다. 더 일반적으로 작은 작업을 직렬화하는 barrier를 줄이고 작업을 모아서 제출하라고 한다.
+- 비용 정보: 원문에 µs/ms 수치 없음(GPU 사양 표만 있음).
+- 우리 파이프라인과의 관계: edge 패스에서 UAV로 near mask를 쓰고 `discard`되는 화소가 있을 때 +23~29 µs가 난 것과 "부분 쓰기가 압축 오버헤드를 키운다"는 설명이 같은 방향이다. 다만 AMD 하드웨어 설명이고 RTX 3060 Ti에서 같은 메커니즘이라는 근거는 이 자료에 없다.
+- 이미 시험했는지: 일부 겹침(edge-pass UAV mask 964238f)
+- 이전 조사: 없음
+
+### T2-15 Giesen, "A trip through the Graphics Pipeline 2011, part 9", The ryg blog
+- 서지: Fabian Giesen(블로그 소유자, 본문에 byline 없음) / A trip through the Graphics Pipeline 2011, part 9 / The ryg blog, 2011-07-12 / https://fgiesen.wordpress.com/2011/07/12/a-trip-through-the-graphics-pipeline-2011-part-9/
+- 종류: 블로그
+- 확인 범위: 본문 전체(WebFetch 요약). 같은 시리즈 part 8(2011-07-10)도 열어 UAV 관련 문장만 확인함.
+- 핵심: ROP의 blend와 late-Z는 read-modify-write라 대역폭을 많이 쓰고 API 순서를 지켜야 한다. 색 압축은 MSAA 표본이 전부 같은 화소를 한 색으로 저장하는 플래그 방식이고, 쓰기 시점에 감지하며 태그는 on-chip SRAM에 둔다. 경계처럼 표본이 다른 곳과, 한 블록에서 clear가 아닌 화소가 한 번이라도 쓰이면 clear 플래그가 사라진다. blend가 꺼져 있으면 기존 render target 읽기를 건너뛸 수 있다. part 8에서는 pixel shader가 UAV에도 쓸 수 있으나 암묵적 순서 보장이 없고, 출력 depth 쓰기는 early-Z, hierarchical Z, Z 압축을 끈다고 한다.
+- 비용 정보: 원문에 µs 없음(2011년 일반 설명).
+- 우리 파이프라인과의 관계: render target 두 개(MRT)를 blend 없이 쓰는 FR은 ROP의 읽기-수정-쓰기를 거치지 않는 쪽이라는 정성적 근거. 반대로 UAV 쓰기는 ROP 경로가 아니라는 점과 `discard`를 섞은 edge 패스의 비용 증가(+23~29 µs)의 직접 설명은 이 글에 없다.
+- 이미 시험했는지: 아니오
+- 이전 조사: 없음
+
+### T2-16 Giesen, "A trip through the Graphics Pipeline 2011, part 4", The ryg blog
+- 서지: Fabian Giesen / A trip through the Graphics Pipeline 2011, part 4 / The ryg blog, 2011-07-04 / https://fgiesen.wordpress.com/2011/07/04/a-trip-through-the-graphics-pipeline-2011-part-4/
+- 종류: 블로그
+- 확인 범위: 본문 전체(WebFetch 요약)
+- 핵심: texture sampler 파이프라인은 지연이 400~800 cycle이라 throughput 중심으로 만들어지고, L1 texture cache는 샘플러당 약 4~8 KB로 작다. bilinear는 texel 4개 읽기를 4채널 동시 곱셈-누적으로 처리하고, 캐시가 있으면 bilinear 하나에 메모리 접근이 약 4번에서 약 1.25번으로 줄어든다고 경험적으로 말한다. 압축 texture는 캐시 채움 때 풀리고, sRGB texel은 16비트 선형으로 풀려 캐시 점유가 늘 수 있다고 한다.
+- 비용 정보: 원문에 µs 없음. 요청 payload 약 3.3 GB/s(720p, 30 fps, 프레임당 약 1,100만 샘플, 저자의 거친 하한 추정).
+- 우리 파이프라인과의 관계: history를 reprojection 좌표로 읽는 것은 정렬되지 않은 bilinear 읽기이고, 정지 구간(velocity 0)에서는 정수 좌표라 캐시 적중이 좋아진다는 추론 근거가 된다. Gather 한 번이 별도 Sample 4번보다 비싸졌다는 우리 측정(+6.5~7.5 µs)을 직접 설명하지는 않는다(gather 비용은 원문에 없음). 2011년 설명이라 현행 NVIDIA 구조와 다를 수 있다.
+- 이미 시험했는지: 아니오
+- 이전 조사: 없음
