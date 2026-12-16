@@ -71,3 +71,33 @@
 - 우리 파이프라인과의 관계: temporal 처리 시간 줄이기가 아니라 셰이딩 비용 줄이기다. 관련 있는 부분은 판정 순서다. "움직임이 없으면 이전 값을 읽고 끝"이라는 단계와 "현재 프레임 깊이 이웃으로 가려짐 판정" 단계가 현재 프레임 데이터(motion vector, depth)로 이루어진다. 우리 ④의 velocity 패스 생략(정지 프레임)과 같은 발상.
 - 이미 시험했는지: 일부(정지 프레임 velocity 생략은 FR/ERDB/ERSP에 있음). 현재 프레임 깊이만으로 가려짐을 거르는 방식은 아니오.
 - 이전 조사: 없음
+
+### T3-08 Jimenez, Echevarria, Sousa, Gutierrez, "SMAA: Enhanced Subpixel Morphological Antialiasing", Computer Graphics Forum (Eurographics 2012)
+- 서지: Jorge Jimenez, Jose I. Echevarria, Tiago Sousa, Diego Gutierrez / SMAA: Enhanced Subpixel Morphological Antialiasing / CGF 31(2), Eurographics 2012
+- 종류: 논문
+- 확인 범위: 본문 전체(저자 사본을 텍스트로 추출해 T2x, 4.4절 temporal reprojection, 결과·논의절 위주로 읽음)
+- 핵심: SMAA T2x는 프레임마다 MSAA 2x 패턴(−0.25, 0.25)/(0.25, −0.25)에 해당하는 서브픽셀 지터를 걸고, 면적 계산을 지터 방향에 맞춰 ∓0.25 오프셋한다. 두 프레임 값의 평균이 화소 중앙 색이 되도록 하기 위해서다. resolve는 이전 프레임을 reprojection한 뒤, 현재와 이전 velocity 차이로 가중치 w = 0.5·max(0, 1−K|vc−vp|)(K=30)를 정해 c = (1−w)·cc + w·cp로 섞는다. 가중치가 최대 0.5인 단순 2프레임 평균이다. velocity 크기를 color alpha에 거칠게 저장해 SMAA가 velocity도 같이 번지게 한다. 논문에는 화소를 건너뛰는 규칙이나 "경계가 아닌 화소는 지터가 영향을 주지 않는다"는 말이 없고 resolve는 화면 전체에 적용된다.
+- 비용 정보: GeForce GTX 470, 1080p, Crysis 2: SMAA T2x 평균 1.3 ms, SMAA 4x 2.6 ms(보충 자료 비교는 GTX 480). T2x resolve만의 비용은 원문에 없음.
+- 우리 파이프라인과의 관계: ④의 원형. 지터로 두 프레임 값이 달라지는 것은 경계 화소뿐이라는 가정을 이 논문이 쓰지 않는다. resolve 판정 전부가 이전 프레임 색과 현재 프레임 색을 읽어야 한다는 구조(resolve 비용의 대부분이 history 읽기)가 여기서 나온다.
+- 이미 시험했는지: 예(④ 자체, 인계 문서 2절)
+- 이전 조사: 있음(SMAA CGF 2012)
+
+### T3-09 AMD, "FidelityFX Super Resolution 2 (FSR 2) Temporal Upscaling" 기술 문서 (FidelityFX SDK manual)
+- 서지: AMD GPUOpen / FidelityFX Super Resolution 2.x 기술 문서(Super Resolution (Temporal)) / FidelityFX SDK manual, 연도 페이지에 명시 없음(FSR 2.2 자동 마스크 설명 포함) / https://gpuopen.com/manuals/fidelityfx_sdk/techniques/super-resolution-temporal/
+- 종류: 문서
+- 확인 범위: 문서 전체(앞 100,000자 + 뒤 88,898자). 셰이더 소스는 열지 못함(GitHub 직접 경로가 404였다).
+- 핵심: 판정에 쓰는 정보가 세 갈래로 나뉜다. (1) 현재 프레임 데이터로 만드는 것: 3×3에서 가까운 depth와 motion vector를 고르는 dilation, 현재 깊이와 "재투영한 이전 깊이"를 비교하는 depth clip(차이가 Akeley 분리 상수 kSep 이상이면 disocclusion=1, 마스크를 0~1로 저장). 여기서 이전 프레임 색은 읽지 않고 이전 깊이만 쓴다. (2) 이전 프레임에서 저장한 상태: R16G16 float "lock" 텍스처(R=남은 수명, G=만들 때 휘도)를 이중 버퍼로 유지하고 재투영해 읽는다. 수명은 프레임마다 (초기 수명 / 지터 시퀀스 길이)씩 줄고, 락 휘도가 현재와 크게 다르면 신뢰하지 않는다. 락은 3×3 휘도 검사로 만들며 얇은 선(전선, 철망)이 rectification에 지워지지 않게 한다. (3) 응용이 주는 마스크: reactive mask(R8, 0~1, 현재 프레임 비중을 올림), transparency & composition mask(락과 휘도 불안정 요소를 줄임). 문서에 "건너뛰는" 화소나 early-out 규칙은 없고, 모든 화소가 이전 출력과 lock을 읽는다.
+- 비용 정보: 문서 표, DX12, 렌더 해상도 기준 업스케일 비용(RCAS 제외): 4K Quality 모드 RX 7900 XTX 0.7 ms, RX 6800 XT 1.2 ms, RX 5700 XT 2.4 ms, RX 590 5.4 ms; 1080p 목표 Quality 모드 RX 7900 XTX 0.2 ms, RX 590 1.3 ms. 표는 0.1 ms 단위로 반올림, 변경될 수 있다고 명시. NVIDIA RTX 3060 Ti 수치는 없음.
+- 우리 파이프라인과의 관계: 업스케일러라 구조가 다르지만 판정 입력 구분이 참고가 된다. depth clip은 이전 색 없이 현재 깊이와 재투영된 이전 깊이만으로 "이 화소의 history를 믿을 수 없다"를 판정한다. 즉 history 색을 읽지 않아도 현재 프레임 + 이전 깊이로 일부 화소(disocclusion)의 rejection이 가능하다. 반대 방향인 "history가 안전하다"를 보증하는 판정은 이 문서에 없고, lock은 history를 더 믿는 방향이라 오히려 이전 프레임 저장 상태를 요구한다.
+- 이미 시험했는지: 아니오(이전 깊이 기반 판정은 DepthEarly 계열이 부분적으로 시도, 인계 문서 6절 "DepthEarly")
+- 이전 조사: 없음
+
+### T3-10 Jimenez, "Dynamic Temporal Antialiasing and Upsampling in Call of Duty", SIGGRAPH 2017 Advances in Real-Time Rendering
+- 서지: Jorge Jimenez (Activision) / Dynamic Temporal Antialiasing and Upsampling in Call of Duty / SIGGRAPH 2017 Advances in Real-Time Rendering in Games (Digital Dragons 2018 재발표) / https://www.activision.com/cdn/research/Dynamic_Temporal_Antialiasing_and_Upsampling_in_Call_of_Duty_v4.pdf
+- 종류: 발표
+- 확인 범위: 슬라이드 PDF 전체(슬라이드 본문 텍스트 추출, 그림은 읽지 못함)
+- 핵심: Filmic SMAA T2x를 해상도가 변하는 temporal upsampler(TU2x, TU4x)로 확장한 발표다. 우리 주제와 관련 있는 부분은 "Dynamic Subpixel Jittering"이다. 화면 움직임이 이미 서브픽셀 샘플을 바꿔 주므로 속도에 따라 지터를 다르게 쓰는 편이 낫다고 분석한다. 1x AA에서 속도 약 0.5 px면 지터를 끄는 편이 샘플 착지가 좋고(3 샘플), 속도 약 1 px면 2배 지터가 좋으며, T2x에서 1 px 속도는 잘 되지만 0.5 px에서는 안 좋다(1 샘플). 정점 셰이더에서 속도에 따라 지터 크기를 코사인으로 조절하는 식을 제시하고, 16개 Halton 지터가 움직일 때 1x나 2x 지터보다 꼭 낫지 않다고 결론한다("최적 샘플링은 속도에 따라 다르다"). 또 5-sample bicubic 대신 현재 프레임 이웃(이미 neighborhood clamp 때문에 읽어둔 값)으로 history 이웃을 추정하는 1-sample spatio-temporal bicubic을 소개한다.
+- 비용 정보: PlayStation 4, 1920×1080 입력 T2x 0.8~0.99 ms(범위는 장면 구간), 1440×1080 TU2x 0.75~0.94 ms, TU4x 1.0~1.26 ms, 960×1080 TU2x 0.67~0.9 ms, TU4x 0.95~1.2 ms. 패스별 분해 없음.
+- 우리 파이프라인과의 관계: 움직이는 구간에서 지터를 끄거나 줄이는 방식의 근거 문헌이다. 움직이는 화면에서 지터 없이도 샘플 착지가 괜찮다는 분석은 우리 선택 경로("이동 중 jitter가 없어 1X 모양")의 배경이 된다. 정지 구간(속도 0)에서는 지터가 필요하므로 이 방식으로 jitter를 끄고 resolve를 건너뛸 수는 없다. 1-sample spatio-temporal bicubic은 history 읽기를 줄이는 쪽(topic 1/2의 resolve 비용 감소)과 관련.
+- 이미 시험했는지: 일부(선택 경로의 이동 중 jitter 없음, 인계 문서 3절 A-SEL)
+- 이전 조사: 없음
