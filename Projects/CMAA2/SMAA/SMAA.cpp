@@ -27,6 +27,8 @@
  */
 
 #include <cassert>
+#include <cmath>
+#include <cstring>
 #include <sstream>
 #include <stdexcept>
 
@@ -132,6 +134,18 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     string pixelSizeText = s.str();
     D3D_SHADER_MACRO renderTargetMetricsMacro = { "SMAA_RT_METRICS", pixelSizeText.c_str() };
     defines.push_back(renderTargetMetricsMacro);
+
+    // The texcoord step of the framework's full-screen triangle as the measured GPU interpolates it (FusedPassTexcoord
+    // in FusedT2xReprojection.hlsl): (2 * height, 2 * width) * RN(1 / (2 width * 2 height)), rounded toward zero.
+    const float inverseArea = 1.0f / (float(2 * width) * float(2 * height));
+    auto towardZero = [](double p) { float f = float(p); if (std::fabs(double(f)) > std::fabs(p)) f = std::nextafter(f, 0.0f); return f; };
+    auto floatBits = [](float f) { unsigned int u; std::memcpy(&u, &f, sizeof(u)); return u; };
+    stringstream st;
+    st << "float2(asfloat(" << floatBits(towardZero(4.0 * height * double(inverseArea))) << "u), asfloat("
+       << floatBits(towardZero(4.0 * width * double(inverseArea))) << "u))";
+    string texcoordStepText = st.str();
+    D3D_SHADER_MACRO texcoordStepMacro = { "FUSED_TEXCOORD_STEP", texcoordStepText.c_str() };
+    defines.push_back(texcoordStepMacro);
 
     // Setup the preset macro:
     D3D_SHADER_MACRO presetMacros[] = {
@@ -255,6 +269,8 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     fusedReprojectionNeighborhoodTechniques[1] = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS|1", defines) : nullptr;
     fusedReprojectionNeighborhoodTechniques[2] = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS|2", defines) : nullptr;
     fusedReprojectionNeighborhoodTechniques[3] = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS|3", defines) : nullptr;
+    fusedReprojectionNeighborhoodTechniques[4] = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS|4", defines) : nullptr;
+    fusedReprojectionNeighborhoodTechniques[5] = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS|5", defines) : nullptr;
     selectedNeighborhoodStillTechniques[0] = techniqueManagerInterface->CreateTechnique("SelectedNeighborhoodStillPhasePS", defines);
     selectedNeighborhoodStillTechniques[1] = techniqueManagerInterface->CreateTechnique("SelectedNeighborhoodStillPhaseDepthUncheckedPS", defines);
 
@@ -301,7 +317,7 @@ void SMAA::go(ID3D11DeviceContext * context,
 
     assert(((mode == MODE_SMAA_1X  || mode == MODE_SMAA_T2X) &&  pass == 0) ||
            ((mode == MODE_SMAA_S2X || mode == MODE_SMAA_4X)  && (pass == 0  || pass == 1)));
-    assert(fused == nullptr || (selected == nullptr && mode == MODE_SMAA_T2X && fused->velocity >= 0 && fused->velocity <= 3 && fusedReprojectionNeighborhoodTechniques[fused->velocity] != nullptr));
+    assert(fused == nullptr || (selected == nullptr && mode == MODE_SMAA_T2X && fused->velocity >= 0 && fused->velocity <= 5 && fusedReprojectionNeighborhoodTechniques[fused->velocity] != nullptr));
 
     // Save the state:
     SaveViewportsScope saveViewport(context);

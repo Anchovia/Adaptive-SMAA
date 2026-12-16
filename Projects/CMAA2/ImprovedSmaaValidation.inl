@@ -48,7 +48,8 @@ class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
     // temporal: -1 off, else vaSMAAWrapper::Temporal (0 T2x, 1 T2x Reprojected, 2 Selected + Cross5, 3 T2x-R Fast)
     // noSkip: T2x-R Fast with the velocity pass on every frame (validation only).
     // depthVelocity: T2x-R Fast computing the velocity in the neighborhood pass (no velocity pass): 1 as the velocity
-    // pass writes it, 3 at the pixel only (FUSED_VELOCITY).
+    // pass writes it, 3 at the pixel only, 5 as 1 bit-exact with the velocity pass on the measured GPU, 4 diagnostic of 5
+    // (FUSED_VELOCITY).
     struct Mode {const char *name; CMAA2Sample::AAType aa; int preset; int temporal=-1; bool noSkip=false; int depthVelocity=0;};
     std::vector<Mode> m_modes;
     bool m_showcase,m_minecraft,m_s2x,m_micro=false,m_started=false,m_done=false,m_failed=false,m_rendered=false;
@@ -133,7 +134,11 @@ public:
                  // T2x-R Fast (fused resolve, still frames without the velocity pass) and the fused resolve alone
                  {"O-FR",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3},{"O-FR-NS",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3,true},{"A-FR",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3},
                  {"O-FRD",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3,false,1},{"A-FRD",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3,false,1},
-                     {"O-FRP",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3,false,3},{"A-FRP",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3,false,3}};
+                     {"O-FRP",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3,false,3},{"A-FRP",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3,false,3},
+                 // O/A-FRD bit-exact with the velocity pass on the measured GPU (FUSED_VELOCITY 5)
+                 {"O-FRDE",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3,false,5},{"A-FRDE",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3,false,5},
+                 // diagnostic of O/A-FRDE: the frame of O/A-FR; output = per-pixel velocity and alpha differences (FusedVelocityDiagnostic)
+                 {"O-FRDX",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3,false,4},{"A-FRDX",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3,false,4}};
     }
     void Tick(AutoBenchTool& tool,float) override {
         const double now=m_parent.GetApplication().GetTimeFromStart();
@@ -274,8 +279,8 @@ public:
         m_measureFrames(benchmark?4800:240),m_repeats(benchmark?6:1) {
         using AA=CMAA2Sample::AAType;
         // case 4 (SMAA + T2x-R), the shipped Improved, T2x-R Fast, its parts (fused resolve alone) and T2x-R with Adaptive.
-        m_modes={{"O-T2X-R",AA::SMAA,1},{"O-FR-NS",AA::SMAA,3,true},{"O-FR",AA::SMAA,3},{"O-FRD",AA::SMAA,3,false,1},{"O-FRP",AA::SMAA,3,false,3},
-                 {"A-T2X-R",AA::SMAA_Adaptive,1},{"A-FR",AA::SMAA_Adaptive,3},{"A-FRD",AA::SMAA_Adaptive,3,false,1},{"A-FRP",AA::SMAA_Adaptive,3,false,3},{"A-SEL",AA::SMAA_Adaptive,2}};
+        m_modes={{"O-T2X-R",AA::SMAA,1},{"O-FR-NS",AA::SMAA,3,true},{"O-FR",AA::SMAA,3},{"O-FRD",AA::SMAA,3,false,1},{"O-FRP",AA::SMAA,3,false,3},{"O-FRDE",AA::SMAA,3,false,5},
+                 {"A-T2X-R",AA::SMAA_Adaptive,1},{"A-FR",AA::SMAA_Adaptive,3},{"A-FRD",AA::SMAA_Adaptive,3,false,1},{"A-FRP",AA::SMAA_Adaptive,3,false,3},{"A-FRDE",AA::SMAA_Adaptive,3,false,5},{"A-SEL",AA::SMAA_Adaptive,2}};
         // IMPROVED_SMAA_ONLY=<name,name,...>: only these modes (short trials; the report records the list).
         char only[512]={};
         if(GetEnvironmentVariableA("IMPROVED_SMAA_ONLY",only,sizeof(only))>0) {

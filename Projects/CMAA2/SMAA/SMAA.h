@@ -126,7 +126,7 @@ class SMAA {
         struct FusedResolveTargets {
             ID3D11RenderTargetView *output;         // Resolved colour (what reproject() would write).
             ID3D11ShaderResourceView *previous;     // The previous spatial frame (valid history).
-            int velocity = 0;                       // 0: velocity texture; 1: from the depth (bind it and the b1 constants); 2: zero; 3: as 1, at this pixel only.
+            int velocity = 0;                       // 0: velocity texture; 1: from the depth (bind it and the b1 constants); 2: zero; 3: as 1, at this pixel only; 4: diagnostic of 5 (both bound); 5: as 1, bit-exact with the velocity pass on the measured GPU.
         };
 
         /**
@@ -347,7 +347,7 @@ class SMAA {
         SMAATechniqueInterface *        separateTechnique;
         SMAATechniqueInterface *        selectedEdgeTechniques[4];  // [input]
         SMAATechniqueInterface *        selectedNeighborhoodTechnique, *selectedSeedResolveTechnique, *selectedCross5ResolveTechnique;
-        SMAATechniqueInterface *        fusedReprojectionNeighborhoodTechniques[4];    // only with reprojection; by FusedResolveTargets::velocity
+        SMAATechniqueInterface *        fusedReprojectionNeighborhoodTechniques[6];    // only with reprojection; by FusedResolveTargets::velocity
         SMAATechniqueInterface *        selectedNeighborhoodStillTechniques[2]; // replaced still frames: [stillVariant - 1]
 
         SMAATechniqueInterface * msaaOrderRenderTechnique;

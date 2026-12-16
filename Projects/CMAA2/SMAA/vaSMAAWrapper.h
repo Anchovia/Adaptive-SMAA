@@ -73,7 +73,7 @@ namespace VertexAsylum
         bool                        m_nativeReprojection            = false;  // ... with camera/depth reprojection (T2x-R)
         bool                        m_fusedResolve                  = false;  // ... with the resolve in the neighborhood pass (T2x-R Fast)
         bool                        m_fusedStillSkipDisabled        = false;  // validation harness: T2x-R Fast with the velocity pass on every frame
-        int                         m_fusedDepthVelocity            = 0;      // validation harness: T2x-R Fast computing the velocity in the neighborhood pass (1 as the velocity pass, 3 at the pixel only)
+        int                         m_fusedDepthVelocity            = 0;      // validation harness: T2x-R Fast computing the velocity in the neighborhood pass (1 as the velocity pass, 3 at the pixel only, 4 diagnostic of 5, 5 as 1 bit-exact on the measured GPU)
         bool                        m_selectedTemporal              = false;  // selected temporal route with (c') Cross5
         // Still phase of the selected route (see PrepareStillJitter).
         int                         m_temporalFrameIndex            = 0;      // history and jitter phase of this frame (0 or 1)

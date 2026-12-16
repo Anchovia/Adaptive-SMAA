@@ -136,14 +136,20 @@ float4 FusedHistoryRoundTrip(float4 c) {
 // DX10_SMAAGenerateCameraVelocityPS does and rounded to float16 like the R16G16 texture (no velocity pass), 2 zero
 // (a frame with the previous frame's camera: the velocity pass would write zeros), 3 as 1 but only at this pixel:
 // the alpha of a blended pixel uses this pixel's velocity instead of the two blended neighbours' (one evaluation).
+// 5 as 1, reproducing on the measured GPU (RTX 3060 Ti) bit for bit what the velocity pass writes and the linear
+// sampler then reads (FusedPassTexcoord, FusedLinearFilter; measured with Tools/Validation/texcoord_interpolation_probe.cpp
+// and velocity_filter_probe.cpp): the texcoord the pass interpolates, the float16 store and the R16G16_FLOAT filter.
+// Other GPUs may round these differently; the arithmetic is still that of 1.
+// 4 (diagnostic, validation only): the velocity pass runs and the frame is that of 0; the output shows how the depth
+// velocity of 5 and its filtered reads differ from the velocity texture's (FusedVelocityDiagnostic).
 #ifndef FUSED_VELOCITY
 #define FUSED_VELOCITY 0
 #endif
 
-#if FUSED_VELOCITY == 1 || FUSED_VELOCITY == 3
-float2 FusedDepthVelocity(int2 pixel) {
-    pixel = clamp(pixel, int2(0, 0), int2(SMAA_RT_METRICS.zw) - 1);
-    float2 texcoord = (float2(pixel) + 0.5) * SMAA_RT_METRICS.xy;
+#if FUSED_VELOCITY == 1 || FUSED_VELOCITY == 3 || FUSED_VELOCITY == 4 || FUSED_VELOCITY == 5
+// The camera velocity at this pixel before the float16 rounding, as DX10_SMAAGenerateCameraVelocityPS computes it
+// from the texcoord it is given.
+float2 FusedDepthVelocityUnrounded(int2 pixel, float2 texcoord) {
     float depth = depthTex.Load(int3(pixel, 0)).r;
     float4 currentClip = float4(texcoord.x * 2.0 - 1.0, 1.0 - texcoord.y * 2.0, depth, 1.0);
     float4 worldPosition = mul(g_SMAAReprojection.CurrentViewProjInv, currentClip);
@@ -154,7 +160,94 @@ float2 FusedDepthVelocity(int2 pixel) {
     float2 previousNDC = previousClip.xy / previousClip.w;
     float2 currentUnjitteredUV = float2(currentUnjitteredNDC.x * 0.5 + 0.5, 0.5 - currentUnjitteredNDC.y * 0.5);
     float2 previousUV = float2(previousNDC.x * 0.5 + 0.5, 0.5 - previousNDC.y * 0.5);
-    return f16tof32(f32tof16(currentUnjitteredUV - previousUV));
+    return currentUnjitteredUV - previousUV;
+}
+#endif
+
+#if FUSED_VELOCITY == 4 || FUSED_VELOCITY == 5
+#ifndef FUSED_TEXCOORD_STEP
+#error FUSED_TEXCOORD_STEP (set by SMAA.cpp) is needed by FUSED_VELOCITY 4 and 5
+#endif
+// float32 to float16 bits in software, subnormals kept: mode 0 toward zero, 1 to nearest even, 2 to nearest with ties
+// away from zero.
+uint FusedHalfBits(float x, uniform int mode) {
+    const uint f = asuint(x), sign = (f >> 16) & 0x8000, e = (f >> 23) & 0xff;
+    uint m = f & 0x7fffff;
+    const int he = int(e) - 112;
+    if (he >= 31) return sign | 0x7c00;
+    uint shift = 13, base = sign | (uint(max(he, 0)) << 10);
+    if (he <= 0) {
+        if (he < -10) return sign;
+        m |= 0x800000;
+        shift = uint(14 - he);
+    }
+    const uint hm = m >> shift, rem = m & ((1u << shift) - 1u), halfway = 1u << (shift - 1u);
+    uint h = base | hm;
+    if (mode == 1 && (rem > halfway || (rem == halfway && (hm & 1u) != 0))) h++;
+    if (mode == 2 && rem >= halfway) h++;
+    return h;
+}
+uint2 FusedHalfBits2(float2 v, uniform int mode) { return uint2(FusedHalfBits(v.x, mode), FusedHalfBits(v.y, mode)); }
+// 2^k for k in -126..127, exact.
+float FusedPow2(int k) { return asfloat(uint(k + 127) << 23); }
+// a * b rounded toward zero (a, b positive and normal, the product normal).
+float FusedMulTowardZero(float a, float b) {
+    const float p = a * b;   // to nearest
+    const uint ua = asuint(a), ub = asuint(b), up = asuint(p);
+    const uint ma = (ua & 0x7fffff) | 0x800000, mb = (ub & 0x7fffff) | 0x800000, mp = (up & 0x7fffff) | 0x800000;
+    // p lies above a * b when mp * 2^s > ma * mb, s = exponent(p) - exponent(a) - exponent(b) + 150 (23 or 24). The
+    // difference is below 2^23 in magnitude, so the low 32 bits of both sides decide it.
+    const uint s = ((up >> 23) & 0xff) + 150 - ((ua >> 23) & 0xff) - ((ub >> 23) & 0xff);
+    return asint((mp << s) - ma * mb) > 0 ? asfloat(up - 1) : p;
+}
+// The texcoord the velocity pass gets at this pixel from the framework's full-screen triangle on the measured GPU:
+// (pixel + 0.5) * step rounded toward zero, step = (2 * height, 2 * width) * RN(1 / (2 width * 2 height)) rounded
+// toward zero (FUSED_TEXCOORD_STEP from SMAA.cpp). SMAA's own triangle interpolates another v, so this pass's
+// texcoord.y cannot stand in for it.
+float2 FusedPassTexcoord(int2 pixel) {
+    const float2 step = FUSED_TEXCOORD_STEP;
+    return float2(FusedMulTowardZero(float(pixel.x) + 0.5, step.x), FusedMulTowardZero(float(pixel.y) + 0.5, step.y));
+}
+// The linear sampler's read of an R16G16_FLOAT texture on the measured GPU (velocity_filter_probe.cpp, exact on
+// random texels and coordinates): the coordinate to 21 fractional bits, to texels minus half a texel, to 8 fractional
+// bits rounded half up (FusedLinearFilterTexel: the top-left texel and the fractions t); the corner weights
+// w11 = t.x * t.y / 256 rounded half up and its complements in its row and column (sum 256, FusedLinearFilterWeights);
+// per channel the texels of nonzero weight aligned to the largest exponent with 4 more bits, truncated toward zero,
+// summed exactly and rounded to float16 to nearest with ties away from zero (FusedLinearFilterChannel).
+int2 FusedLinearFilterTexel(float2 coord, out int2 t) {
+    const int2 size = int2(SMAA_RT_METRICS.zw), c = int2(floor(coord * 2097152.0)), high = c >> 13, low = c & 8191;
+    const int2 p = high * size + ((low * size + 4096) >> 13) - 128;   // floor(c * size / 2^13 + 0.5) - 128
+    t = p & 255;
+    return p >> 8;
+}
+int4 FusedLinearFilterWeights(int2 t) {   // texels 00, 10, 01, 11
+    const int w11 = (t.x * t.y + 128) >> 8;
+    return int4(256 - t.x - t.y + w11, t.x - w11, t.y - w11, w11);
+}
+float FusedLinearFilterChannel(float4 v, int4 w) {
+    const int4 e = max(int4((asuint(v) >> 23) & 0xff) - 127, -14);
+    const int4 used = (w > 0 && v != 0.0) ? e : -1000;
+    const int top = max(max(used.x, used.y), max(used.z, used.w));
+    if (top < -14) return 0.0;
+    const int4 q = int4(v * FusedPow2(14 - top));   // toward zero
+    const int sum = q.x * w.x + q.y * w.y + q.z * w.z + q.w * w.w;
+    return f16tof32(FusedHalfBits(float(sum) * FusedPow2(top - 22), 2));
+}
+float2 FusedLinearFilter(float2 v00, float2 v10, float2 v01, float2 v11, int4 w) {
+    return float2(FusedLinearFilterChannel(float4(v00.x, v10.x, v01.x, v11.x), w),
+                  FusedLinearFilterChannel(float4(v00.y, v10.y, v01.y, v11.y), w));
+}
+#endif
+
+#if FUSED_VELOCITY == 1 || FUSED_VELOCITY == 3 || FUSED_VELOCITY == 4 || FUSED_VELOCITY == 5
+// f32tof16 rounds toward zero on the measured GPU, as the float16 render target store does.
+float2 FusedDepthVelocity(int2 pixel) {
+    pixel = clamp(pixel, int2(0, 0), int2(SMAA_RT_METRICS.zw) - 1);
+#if FUSED_VELOCITY >= 4
+    return f16tof32(f32tof16(FusedDepthVelocityUnrounded(pixel, FusedPassTexcoord(pixel))));
+#else
+    return f16tof32(f32tof16(FusedDepthVelocityUnrounded(pixel, (float2(pixel) + 0.5) * SMAA_RT_METRICS.xy)));
+#endif
 }
 // What the linear sampler returns from the velocity texture at coord (8-bit filter weights).
 float2 FusedDepthVelocityBilinear(float2 coord) {
@@ -169,10 +262,24 @@ float2 FusedDepthVelocityBilinear(float2 coord) {
     }
     return v;
 }
-#define FUSED_VELOCITY_AT_PIXEL(pixel, coord) FusedDepthVelocity(pixel)
+#if FUSED_VELOCITY >= 4
+// FusedLinearFilter on depth velocities; texels of zero weight are not computed.
+float2 FusedDepthVelocityFiltered(float2 coord) {
+    int2 t;
+    const int2 i = FusedLinearFilterTexel(coord, t);
+    const int4 w = FusedLinearFilterWeights(t);
+    float2 v00 = float2(0.0, 0.0), v10 = v00, v01 = v00, v11 = v00;
+    [branch] if (w.x > 0) v00 = FusedDepthVelocity(i);
+    [branch] if (w.y > 0) v10 = FusedDepthVelocity(i + int2(1, 0));
+    [branch] if (w.z > 0) v01 = FusedDepthVelocity(i + int2(0, 1));
+    [branch] if (w.w > 0) v11 = FusedDepthVelocity(i + int2(1, 1));
+    return FusedLinearFilter(v00, v10, v01, v11, w);
+}
+#define FUSED_VELOCITY_AT(coord) FusedDepthVelocityFiltered(coord)
+#else
 #define FUSED_VELOCITY_AT(coord) FusedDepthVelocityBilinear(coord)
 #endif
-#if FUSED_VELOCITY == 1 || FUSED_VELOCITY == 3
+#define FUSED_VELOCITY_AT_PIXEL(pixel, coord) FusedDepthVelocity(pixel)
 #elif FUSED_VELOCITY == 2
 #define FUSED_VELOCITY_AT_PIXEL(pixel, coord) float2(0.0, 0.0)
 #define FUSED_VELOCITY_AT(coord) float2(0.0, 0.0)
@@ -215,9 +322,99 @@ float4 FusedNeighborhood(int2 pixel, float2 texcoord, float4 offset, out float2 
     }
 }
 
+#if FUSED_VELOCITY == 4
+// float16 bits ordered as integers (so the distance counts representable values; +0 and -0 are both 0).
+int2 FusedHalfOrder(uint2 h) {
+    const int2 m = int2(h & 0x7fff);
+    return (h & 0x8000) != 0 ? -m : m;
+}
+uint FusedHalfDistance(uint2 a, uint2 b) {
+    const int2 d = abs(FusedHalfOrder(a) - FusedHalfOrder(b));
+    return uint(max(d.x, d.y));
+}
+float2 FusedTexelVelocity(int2 i) {
+    return velocityTex.Load(int3(clamp(i, int2(0, 0), int2(SMAA_RT_METRICS.zw) - 1), 0)).rg;
+}
+// The output of variant 4 (exact 8-bit codes of the RGBA8 sRGB output, FusedColorDecode).
+// R, all pixels, against the texture's velocity at this pixel: bit 0 the depth velocity of 5 (FusedPassTexcoord,
+//    f32tof16) differs; bit 1 the same rounded to nearest even in software; bit 2 from this pass's interpolated
+//    texcoord (f32tof16); bits 4-7 the float16 distance of bit 0's case, capped at 15.
+// G, blended pixels, against the sampler's reads at the two blended coordinates: bit 0 FusedLinearFilter of the
+//    texture's texels differs; bit 1 the earlier model (8-bit position rounded to even, float32 lerp, float16 to
+//    nearest even) differs.
+// B: bit 0 blended; bit 1 not blended and the sampler's read at texcoord differs from the pixel's texel; bit 2 this
+//    function's sampler reads do not reproduce variant 0's alpha code (should never be set); bit 3 the alpha code of
+//    variant 5 (depth velocity of 5 at this pixel, or FusedDepthVelocityFiltered at the blended coordinates) differs
+//    from variant 0's; bit 4 (blended) the alpha code from FusedLinearFilter of the texture's texels differs.
+float2 FusedTextureVelocityFiltered(float2 coord) {
+    int2 t;
+    const int2 i = FusedLinearFilterTexel(coord, t);
+    return FusedLinearFilter(FusedTexelVelocity(i), FusedTexelVelocity(i + int2(1, 0)), FusedTexelVelocity(i + int2(0, 1)),
+                             FusedTexelVelocity(i + int2(1, 1)), FusedLinearFilterWeights(t));
+}
+float2 FusedTextureVelocityEarlierModel(float2 coord) {
+    const float2 p = round((coord * SMAA_RT_METRICS.zw - 0.5) * 256.0) / 256.0, f = floor(p), t = p - f;
+    const int2 i = int2(f);
+    const float2 r = lerp(lerp(FusedTexelVelocity(i), FusedTexelVelocity(i + int2(1, 0)), t.x),
+                          lerp(FusedTexelVelocity(i + int2(0, 1)), FusedTexelVelocity(i + int2(1, 1)), t.x), t.y);
+    return f16tof32(FusedHalfBits2(r, 1));
+}
+uint FusedAlphaCode(float a) { return FusedStoredCode(saturate(a), saturate(a), true); }
+float4 FusedVelocityDiagnostic(int2 pixel, float2 texcoord, float4 offset, float alpha0) {
+    const float2 texel = velocityTex.Load(int3(pixel, 0)).rg;
+    const uint2 texelBits = f32tof16(texel);
+    const float2 velocity5Unrounded = FusedDepthVelocityUnrounded(pixel, FusedPassTexcoord(pixel));
+    const float2 velocity5 = f16tof32(f32tof16(velocity5Unrounded));
+    uint r = 0;
+    const uint distance = FusedHalfDistance(texelBits, f32tof16(velocity5Unrounded));
+    if (distance != 0) r |= 1u;
+    if (FusedHalfDistance(texelBits, FusedHalfBits2(velocity5Unrounded, 1)) != 0) r |= 2u;
+    if (FusedHalfDistance(texelBits, f32tof16(FusedDepthVelocityUnrounded(pixel, texcoord))) != 0) r |= 4u;
+    r |= min(distance, 15u) << 4;
+
+    float4 a;
+    a.x = SMAASample(blendTex, offset.xy).a; // Right
+    a.y = SMAASample(blendTex, offset.zw).g; // Top
+    a.wz = SMAASample(blendTex, texcoord).xz; // Bottom / Left
+    uint g = 0, b = 0;
+    float2 velocitySampler, velocityDepth;
+    const uint code0 = FusedAlphaCode(alpha0);
+    SMAA_BRANCH
+    if (dot(a, float4(1.0, 1.0, 1.0, 1.0)) < 1e-5) {
+        velocitySampler = SMAA_DECODE_VELOCITY(SMAASampleLevelZero(velocityTex, texcoord));
+        if (any(velocitySampler != texel)) b |= 2u;
+        velocityDepth = velocity5;
+    } else {
+        b |= 1u;
+        bool h = max(a.x, a.z) > max(a.y, a.w);
+        float4 blendingOffset = float4(0.0, a.y, 0.0, a.w);
+        float2 blendingWeight = a.yw;
+        SMAAMovc(bool4(h, h, h, h), blendingOffset, float4(a.x, 0.0, a.z, 0.0));
+        SMAAMovc(bool2(h, h), blendingWeight, a.xz);
+        blendingWeight /= dot(blendingWeight, float2(1.0, 1.0));
+        float4 blendingCoord = mad(blendingOffset, float4(SMAA_RT_METRICS.xy, -SMAA_RT_METRICS.xy), texcoord.xyxy);
+        const float2 s0 = SMAA_DECODE_VELOCITY(SMAASampleLevelZero(velocityTex, blendingCoord.xy));
+        const float2 s1 = SMAA_DECODE_VELOCITY(SMAASampleLevelZero(velocityTex, blendingCoord.zw));
+        const float2 f0 = FusedTextureVelocityFiltered(blendingCoord.xy), f1 = FusedTextureVelocityFiltered(blendingCoord.zw);
+        if (any(f0 != s0) || any(f1 != s1)) g |= 1u;
+        if (any(FusedTextureVelocityEarlierModel(blendingCoord.xy) != s0) || any(FusedTextureVelocityEarlierModel(blendingCoord.zw) != s1)) g |= 2u;
+        velocitySampler = blendingWeight.x * s0;
+        velocitySampler += blendingWeight.y * s1;
+        float2 velocityFiltered = blendingWeight.x * f0;
+        velocityFiltered += blendingWeight.y * f1;
+        if (FusedAlphaCode(sqrt(5.0 * length(velocityFiltered))) != code0) b |= 16u;
+        velocityDepth = blendingWeight.x * FusedDepthVelocityFiltered(blendingCoord.xy);
+        velocityDepth += blendingWeight.y * FusedDepthVelocityFiltered(blendingCoord.zw);
+    }
+    if (FusedAlphaCode(sqrt(5.0 * length(velocitySampler))) != code0) b |= 4u;
+    if (FusedAlphaCode(sqrt(5.0 * length(velocityDepth))) != code0) b |= 8u;
+    return float4(asfloat(FusedColorDecode[r]), asfloat(FusedColorDecode[g]), asfloat(FusedColorDecode[b]), 1.0);
+}
+#endif
+
 void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 texcoord : TEXCOORD0, float4 offset : TEXCOORD1,
                                         out float4 output : SV_TARGET0, out float4 spatial : SV_TARGET1) {
-#if FUSED_VELOCITY == 0
+#if FUSED_VELOCITY == 0 || FUSED_VELOCITY == 4
     spatial = DX10_SMAANeighborhoodBlendingPS(position, texcoord, offset);
     float2 velocity = -SMAA_DECODE_VELOCITY(SMAASamplePoint(velocityTex, texcoord).rg);
 #else
@@ -240,4 +437,7 @@ void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 te
     float delta = abs(current.a * current.a - previous.a * previous.a) / 5.0;
     float weight = 0.5 * saturate(1.0 - sqrt(delta) * SMAA_REPROJECTION_WEIGHT_SCALE);
     output = lerp(current, previous, weight);
+#if FUSED_VELOCITY == 4
+    output = FusedVelocityDiagnostic(int2(position.xy), texcoord, offset, spatial.a);
+#endif
 }

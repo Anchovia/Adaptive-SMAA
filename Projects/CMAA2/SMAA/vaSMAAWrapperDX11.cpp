@@ -471,7 +471,7 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
     // Selected route and T2x-R: camera velocity (current UV - previous UV) from the scene depth and the current
     // and previous view-projection matrices. The camera carries the jitter; the previous matrix and the still test
     // use the unjittered one. The selected route and T2x-R Fast skip the pass on frames with the previous frame's camera.
-    bool cameraStill = false, fusedDepthVelocity = false;
+    bool cameraStill = false, fusedDepthVelocity = false, fusedDepthInShader = false;
     m_lastFrameStillVariant = 0; m_lastFrameVelocitySkipped = false; m_lastFrameCameraJittered = false;   // validation harness
     if( m_selectedTemporal || m_nativeReprojection )
     {
@@ -481,7 +481,9 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
         const vaMatrix4x4 viewProj = UnjitteredViewProj( *optionalCamera );
         cameraStill = (m_selectedTemporal || (m_fusedResolve && !m_fusedStillSkipDisabled)) && SameAsPreviousViewProj( viewProj );
         // T2x-R Fast with the velocity from the depth: the neighborhood pass computes it, no velocity pass (with valid history).
-        fusedDepthVelocity = m_fusedResolve && m_fusedDepthVelocity != 0 && m_temporalHistoryValid && !cameraStill;
+        // Variant 4 (diagnostic of 1): the velocity pass runs and the neighborhood pass also gets the depth and constants.
+        fusedDepthVelocity = m_fusedResolve && (m_fusedDepthVelocity == 1 || m_fusedDepthVelocity == 3 || m_fusedDepthVelocity == 5) && m_temporalHistoryValid && !cameraStill;
+        fusedDepthInShader = fusedDepthVelocity || (m_fusedResolve && m_fusedDepthVelocity == 4 && m_temporalHistoryValid && !cameraStill);
         m_lastFrameVelocitySkipped = cameraStill;   // validation harness
         if( cameraStill )
         {
@@ -618,14 +620,14 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
         SMAA::FusedResolveTargets fused = { dstRT->SafeCast<vaTextureDX11*>( )->GetRTV( ), m_temporalHistoryValid? previousHistory->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr };
         const bool fusedFrame = m_fusedResolve && m_temporalHistoryValid;
         // Still frames (velocity pass skipped, the texture holds zeros) use the zero-velocity variant.
-        fused.velocity = fusedDepthVelocity? m_fusedDepthVelocity : (m_lastFrameVelocitySkipped? 2 : 0);
-        if( fusedDepthVelocity )
+        fused.velocity = fusedDepthInShader? m_fusedDepthVelocity : (m_lastFrameVelocitySkipped? 2 : 0);
+        if( fusedDepthInShader )
             m_reprojectionConstantsBuffer.GetBuffer()->SafeCast<vaConstantBufferDX11*>()->SetToAPISlot( deviceContext, 1 );
-        m_smaa->go( dx11Context, colorGammaSRV, m_viewColor0->SafeCast<vaTextureDX11*>( )->GetSRV( ), fusedDepthVelocity? optionalDepth->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr, velocitySRV,
+        m_smaa->go( dx11Context, colorGammaSRV, m_viewColor0->SafeCast<vaTextureDX11*>( )->GetSRV( ), fusedDepthInShader? optionalDepth->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr, velocitySRV,
             currentHistory->SafeCast<vaTextureDX11*>( )->GetRTV( ), m_texDepthStencil->SafeCast<vaTextureDX11*>( )->GetDSV( ), inputMode, SMAA::MODE_SMAA_T2X, 0, nullptr,
             fusedFrame? &fused : nullptr );
         ID3D11ShaderResourceView * currentSRV = currentHistory->SafeCast<vaTextureDX11*>( )->GetSRV( );
-        if( fusedDepthVelocity )
+        if( fusedDepthInShader )
             m_reprojectionConstantsBuffer.GetBuffer()->SafeCast<vaConstantBufferDX11*>()->UnsetFromAPISlot( deviceContext, 1 );
         if( !fusedFrame )
             m_smaa->reproject( dx11Context, currentSRV, m_temporalHistoryValid? previousHistory->SafeCast<vaTextureDX11*>( )->GetSRV( ) : currentSRV, velocitySRV,
