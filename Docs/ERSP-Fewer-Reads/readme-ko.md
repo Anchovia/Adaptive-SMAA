@@ -1,8 +1,8 @@
-# ERSP의 읽기 줄이기: 화질 확인 (2026-12-17)
+# ERSP의 읽기 줄이기: 화질과 시간 (2026-12-17)
 
 > 최신 결과 기준 문서는 `Deliverables/SMAA-Paper-Reference-Summary-ko.md`(작업 폴더 `C:/Users/USER/Desktop/research`, Git에 넣지 않음)다. 이 문서의 수치나 서술과 다르면 그 문서가 우선이다.
 
-브랜치 `experiment/ersp-fewer-reads`. `validation/ersp-np-quality`(0ae4077)에서 갈라졌다. 이 문서는 화질만 다룬다. 시간은 아직 재지 않았다.
+브랜치 `experiment/ersp-fewer-reads`. `validation/ersp-np-quality`(0ae4077)에서 갈라졌다. 화질을 먼저 확인하고 그 뒤 시간을 쟀다.
 
 ## 왜 했나
 
@@ -113,8 +113,59 @@ NP 값은 `Docs/ERSP-NP-Quality/readme-ko.md`의 수치다.
 
 NP와 같은 종류의 결함이다. BW는 채택하지 않는다. 현재 선택은 raw edge로 해야 한다.
 
+## 시간
+
+### 조건
+
+- 실행 파일은 화질 캡처와 같다(SHA-256 CA715A5C…0714).
+- RTX 3060 Ti, 1920×1080 borderless 전체 화면, VSync Off, SMAA Ultra, `IMPROVED_SMAA_STAGES=1`, `IMPROVED_SMAA_ONLY=O-T2X-R,O-FR,O-FR-VD,O-ERSP,O-ERSP-VD,O-ERSP-PH,O-ERSP-VDPH`.
+- 실행마다 300프레임 warm-up 뒤 4,800프레임을 6회 쟀다. 일곱 모드는 실행 안에서 번갈아 돌았다. 240프레임 시간축(정지 60, 이동 120, 정지 60)을 반복한다.
+- 장면마다 시작 전에 GPU가 P8(유휴)로 내려오기를 기다렸다.
+- 두 실행 모두 내부 검증 PASS였다. 실행 전후 CMAA2 프로세스는 0개였다.
+- temporal 시간은 `analyze_temporal_time.py`(`validation/fused-depth-velocity-exact-timing` 02fdc43)로 구했다. 정의는 AA 전체 시간에서 같은 실행 ④의 edge, weight, neighborhood 시간을 뺀 값이다.
+- 같은 실행의 ④, O-FR, O-ERSP 값은 c64(`Docs/ERSP-Selection-Split-Timing/readme-ko.md`)와 0.6 µs 안에서 같았다.
+
+| 장면 | AutoBench(`Projects/CMAA2/AutoBench/`) | 분석 |
+|---|---|---|
+| Bistro | 20261217_205833 | `D:/SMAAResearchCaptures/c66/analysis/` |
+| Minecraft | 20261217_211037 | 같은 폴더 |
+
+### temporal 시간
+
+단위는 µs다. 괄호 안은 ④와의 차이(실행별로 짝지은 95% 구간)와 ④ temporal 시간 대비 비율이다.
+
+| 방식 | Bistro 이동 | Bistro 정지 | Minecraft 이동 | Minecraft 정지 |
+|---|---|---|---|---|
+| ④ O-T2X-R | 62.8 | 54.9 | 64.9 | 55.3 |
+| O-FR | 43.5 (−19.3 [−19.5, −19.1], 69.3%) | 15.1 (−39.7, 27.6%) | 44.0 (−20.9 [−21.6, −20.2], 67.8%) | 15.7 (−39.6, 28.4%) |
+| O-FR-VD | 42.0 (−20.8 [−21.3, −20.3], 66.9%) | 15.2 (−39.7, 27.6%) | 43.0 (−21.8 [−22.6, −21.1], 66.3%) | 15.1 (−40.3, 27.2%) |
+| O-ERSP | 59.8 (−3.1 [−3.3, −2.8], 95.1%) | 38.0 (−16.9, 69.2%) | 62.8 (−2.1 [−2.7, −1.5], 96.8%) | 40.8 (−14.5, 73.8%) |
+| O-ERSP-VD | 58.5 (−4.3 [−4.8, −3.9], 93.1%) | 38.0 (−16.9, 69.3%) | 63.0 (−1.8 [−2.7, −1.0], 97.2%) | 40.5 (−14.8, 73.2%) |
+| O-ERSP-PH | **54.2** (−8.6 [−9.2, −8.0], 86.3%) | **33.1** (−21.8, 60.3%) | **57.9** (−7.0 [−7.9, −6.1], 89.2%) | **35.4** (−20.0, 63.9%) |
+| O-ERSP-VDPH | 55.5 (−7.3 [−7.9, −6.6], 88.4%) | 35.9 (−19.0, 65.4%) | 59.2 (−5.6 [−6.5, −4.7], 91.3%) | 36.4 (−18.9, 65.9%) |
+
+### AA 전체 시간 (④ 대비)
+
+| 방식 | Bistro 전체 | Bistro 이동 | Minecraft 전체 | Minecraft 이동 |
+|---|---:|---:|---:|---:|
+| O-FR | −18.28% | −11.60% | −13.13% | −8.21% |
+| O-FR-VD | −18.73% | −12.50% | −13.47% | −8.58% |
+| O-ERSP | −6.18% | −1.83% | −3.60% | −0.82% |
+| O-ERSP-VD | −6.57% | −2.61% | −3.62% | −0.72% |
+| O-ERSP-PH | −9.42% | −5.17% | −5.84% | −2.75% |
+| O-ERSP-VDPH | −8.13% | −4.37% | −5.31% | −2.21% |
+
+### 읽은 것
+
+- **PH**: 출력은 ERSP와 같다. temporal 시간은 모든 구간에서 ERSP보다 4.9–5.6 µs 짧다. 이전 edge 검사 몫(약 10 µs, `Docs/ERSP-Selection-Split-Timing/readme-ko.md`)이 절반 정도로 줄었다. R8 쓰기가 하나 늘었지만 읽기 2회가 줄어든 쪽이 더 컸다. 이동 구간에서 ④ 대비 여유가 Bistro 3.1 → 8.6 µs, Minecraft 2.1 → 7.0 µs로 커졌다.
+- **VD**: ERSP에서는 Bistro 이동 −1.3 µs, Minecraft 이동 +0.2 µs(구간이 겹침), 정지 0 근처다. 효과가 거의 없다. PH와 합치면 PH만 켰을 때보다 오히려 1.0–2.8 µs 길다. 어셈블리 차이는 velocity 점 읽기가 SMAA 분기 안으로 들어간 것뿐이다. 원래는 이 읽기가 분기와 상관없이 blendTex 읽기와 함께 나갈 수 있었다. VD에서는 분기가 정해진 뒤에야 나가므로 history 읽기까지 기다리는 사슬이 길어진 것으로 보인다. 이 원인은 확인하지 않았다.
+- **O-FR-VD**: 출력은 O-FR과 같다. 이동 구간이 1.0–1.5 µs 짧고 정지는 −0.6~+0.1 µs다. FR 쪽에서는 작지만 손해 없는 이득이다.
+- ERSP-PH도 여전히 O-FR보다 이동 구간에서 Bistro 10.7 µs, Minecraft 13.9 µs 길다. 남은 차이는 band 검사(이전 색과 velocity를 모든 화소에서 읽음)와 남은 이전 flag 읽기 1회, flag 쓰기다.
+
 ## 정리
 
-- VD와 PH는 출력이 ERSP와 같다. 둘을 합친 O-ERSP-VDPH도 같다. 동적으로 줄어드는 읽기는 화소당 대략 VD 1회(섞지 않는 화소), PH 2회(선택되지 않은 화소)다. PH는 R8 쓰기가 하나 늘어난다.
+- VD와 PH는 출력이 ERSP와 같다. 둘을 합친 O-ERSP-VDPH도 같다.
 - BW는 정지 화면 2-위상 깜빡임을 만든다. 채택하지 않는다.
-- 다음 단계는 O-ERSP-VD, O-ERSP-PH, O-ERSP-VDPH, O-FR-VD를 ④, O-FR, O-ERSP와 함께 시간 재기다. temporal 시간(velocity + resolve + 추가 패스)을 이동·정지로 나눠 ④ 대비로 비교한다. 화질이 같으므로 시간만으로 판단할 수 있다.
+- 시간은 PH만 의미가 있다. O-ERSP-PH는 같은 화면을 ERSP보다 약 5 µs 짧게 만든다. temporal 시간이 ④의 86.3% / 89.2%(이동), 60.3% / 63.9%(정지)다.
+- VD는 ERSP에서 효과가 없고 PH와 함께 켜면 느려지므로 쓰지 않는다. FR에서는 1 µs 안팎의 작은 이득이 있다.
+- 다음 후보는 논문 구성(A-ERSP-OV)에 PH를 붙이는 것이다. 모드 목록만 더하면 된다(variant 5, 물체 velocity, edgeImpl 9). A-ERSP-OV와 출력이 같은지 확인하고 A-T2X-R 대비로 시간을 재야 한다.
