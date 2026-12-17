@@ -225,7 +225,9 @@ public:
                      // weights, PH reads the previous frame's selection flag; VDPH and ALL combine them
                      {"O-FR-VD",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,3,false,0,false,7},{"O-ERSP-VD",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,7},
                      {"O-ERSP-BW",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,8},{"O-ERSP-PH",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,9},
-                     {"O-ERSP-VDPH",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,10},{"O-ERSP-ALL",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,11}};
+                     {"O-ERSP-VDPH",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,10},{"O-ERSP-ALL",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,11},
+                     // experiment/aersp-ov-ph: ERSP-OV with the previous selection flag (PH, edgeImpl 9)
+                     {"O-ERSP-OV-PH",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,9},{"A-ERSP-OV-PH",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,9}};
     }
     void Tick(AutoBenchTool& tool,float) override {
         const double now=m_parent.GetApplication().GetTimeFromStart();
@@ -409,7 +411,9 @@ public:
                  {"O-ERSP-50",AA::SMAA,4,false,5,false,6},{"A-ERSP-50",AA::SMAA_Adaptive,4,false,5,false,6},
                  // Fewer reads (experiment/ersp-fewer-reads)
                  {"O-FR-VD",AA::SMAA,3,false,0,false,7},{"O-ERSP-VD",AA::SMAA,4,false,5,false,7},{"O-ERSP-BW",AA::SMAA,4,false,5,false,8},
-                 {"O-ERSP-PH",AA::SMAA,4,false,5,false,9},{"O-ERSP-VDPH",AA::SMAA,4,false,5,false,10},{"O-ERSP-ALL",AA::SMAA,4,false,5,false,11}};
+                 {"O-ERSP-PH",AA::SMAA,4,false,5,false,9},{"O-ERSP-VDPH",AA::SMAA,4,false,5,false,10},{"O-ERSP-ALL",AA::SMAA,4,false,5,false,11},
+                 // experiment/aersp-ov-ph
+                 {"O-ERSP-OV-PH",AA::SMAA,4,false,5,true,9},{"A-ERSP-OV-PH",AA::SMAA_Adaptive,4,false,5,true,9}};
         // IMPROVED_SMAA_ONLY=<name,name,...>: only these modes (short trials; the report records the list).
         char only[512]={};
         char stages[8]={};m_stages=GetEnvironmentVariableA("IMPROVED_SMAA_STAGES",stages,sizeof(stages))>0&&stages[0]=='1';
