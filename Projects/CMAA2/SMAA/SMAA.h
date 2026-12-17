@@ -111,7 +111,8 @@ class SMAA {
 
         // Edge T2x-R (SMAA built with reprojection, MODE_SMAA_T2X, with valid history): go() writes the spatial frame
         // to dstRTV as usual, and the neighborhood pass also resolves the pixels next to a current or camera-reprojected
-        // previous raw edge (SMAA/EdgeT2xReprojection.hlsl) and writes the resolved colour to output.
+        // previous raw edge (SMAA/EdgeT2xReprojection.hlsl) and writes the resolved colour to output. The test on the current
+        // edges also goes to an R8 flag, which the next frame reads in place of the previous raw edges.
         struct EdgeResolveTargets {
             ID3D11RenderTargetView *output;                     // Resolved colour (what reproject() would write at those pixels).
             ID3D11ShaderResourceView *previous;                 // The previous spatial frame.
@@ -237,7 +238,7 @@ class SMAA {
          * Increases the subpixel counter.
          */
         void nextFrame();
-        void resetFrame() { frameIndex = 0; }
+        void resetFrame() { frameIndex = 0; selectionFlagValid = false; }
         int getFrameIndex() const { return frameIndex; }
 
         /**
@@ -292,6 +293,9 @@ class SMAA {
 
         RenderTarget *edgesRT;
         RenderTarget *previousRawEdgesRT = nullptr;    // Edge T2x-R: last frame's raw edges (ping-pong with edgesRT)
+        RenderTarget *selectionFlagRT[2] = {};         // Edge T2x-R: this frame's and the previous frame's selection flag (R8)
+        int selectionFlagCurrent = 0;                  // ... the one written this frame
+        bool selectionFlagValid = false;               // ... the other one holds the previous frame's flag
         RenderTarget *blendRT;
 
         ID3D11Texture2D *areaTex;
@@ -325,7 +329,7 @@ class SMAA {
         SMAATechniqueInterface *        neighborhoodBlendingTechnique;
         SMAATechniqueInterface *        resolveTechnique;
         SMAATechniqueInterface *        separateTechnique;
-        SMAATechniqueInterface *        edgeResolveTechniques[2];   // Edge T2x-R [same-phase check], only with reprojection
+        SMAATechniqueInterface *        edgeResolveTechniques[2][2];    // Edge T2x-R [same-phase check][previous flag], only with reprojection
 
         SMAATechniqueInterface * msaaOrderRenderTechnique;
         SMAATechniqueInterface * msaaOrderLoadTechnique  ;

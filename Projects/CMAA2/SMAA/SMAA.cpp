@@ -255,13 +255,16 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     neighborhoodBlendingTechnique = techniqueManagerInterface->CreateTechnique("NeighborhoodBlending", defines);
     resolveTechnique = techniqueManagerInterface->CreateTechnique("Resolve", defines);
     separateTechnique = techniqueManagerInterface->CreateTechnique("Separate", defines);
-    // Edge T2x-R: without and with the same-phase colour check (EDGE_PHASE_CHECK).
-    for (int phaseCheck = 0; phaseCheck < 2; phaseCheck++) {
-        std::vector<D3D_SHADER_MACRO> edgeDefines(defines.begin(), defines.end() - 1);
-        edgeDefines.push_back({ "EDGE_PHASE_CHECK", phaseCheck ? "1" : "0" });
-        edgeDefines.push_back(defines.back());
-        edgeResolveTechniques[phaseCheck] = reprojection ? techniqueManagerInterface->CreateTechnique("EdgeT2xReprojectionNeighborhoodPS", edgeDefines) : nullptr;
-    }
+    // Edge T2x-R: without and with the same-phase colour check (EDGE_PHASE_CHECK), each reading the previous frame's raw
+    // edges or its selection flag (EDGE_PREVIOUS_FLAG).
+    for (int phaseCheck = 0; phaseCheck < 2; phaseCheck++)
+        for (int previousFlag = 0; previousFlag < 2; previousFlag++) {
+            std::vector<D3D_SHADER_MACRO> edgeDefines(defines.begin(), defines.end() - 1);
+            edgeDefines.push_back({ "EDGE_PHASE_CHECK", phaseCheck ? "1" : "0" });
+            edgeDefines.push_back({ "EDGE_PREVIOUS_FLAG", previousFlag ? "1" : "0" });
+            edgeDefines.push_back(defines.back());
+            edgeResolveTechniques[phaseCheck][previousFlag] = reprojection ? techniqueManagerInterface->CreateTechnique("EdgeT2xReprojectionNeighborhoodPS", edgeDefines) : nullptr;
+        }
 
     // ACTUAL SHADER CODE IS IN vaSMAAWrapperDX11::CreateTechnique(...)
     msaaOrderRenderTechnique   = techniqueManagerInterface->CreateTechnique( "detectMSAAOrder_Render", defines );
@@ -274,6 +277,8 @@ SMAA::~SMAA() {
     SAFE_DELETE(triangle);
     SAFE_DELETE(edgesRT);
     SAFE_DELETE(previousRawEdgesRT);
+    SAFE_DELETE(selectionFlagRT[0]);
+    SAFE_DELETE(selectionFlagRT[1]);
     SAFE_DELETE(blendRT);
     SAFE_RELEASE(areaTex);
     SAFE_RELEASE(areaTexSRV);
@@ -308,7 +313,7 @@ void SMAA::go(ID3D11DeviceContext * context,
 
     assert(((mode == MODE_SMAA_1X  || mode == MODE_SMAA_T2X) &&  pass == 0) ||
            ((mode == MODE_SMAA_S2X || mode == MODE_SMAA_4X)  && (pass == 0  || pass == 1)));
-    assert(edge == nullptr || (mode == MODE_SMAA_T2X && edgeResolveTechniques[0] != nullptr));
+    assert(edge == nullptr || (mode == MODE_SMAA_T2X && edgeResolveTechniques[0][0] != nullptr));
 
     // Save the state:
     SaveViewportsScope saveViewport(context);
@@ -663,24 +668,34 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
 
     // Setup the technique (once again):
     // V(neighborhoodBlendingTechnique->GetPassByIndex(0)->Apply(0));
-    (edge ? edgeResolveTechniques[edge->previous2 != nullptr ? 1 : 0] : neighborhoodBlendingTechnique)->ApplyStates( context );
+    // Edge T2x-R reads the previous frame's selection flag when the previous frame wrote one, else its raw edges.
+    const bool previousFlag = edge != nullptr && selectionFlagValid;
+    (edge ? edgeResolveTechniques[edge->previous2 != nullptr ? 1 : 0][previousFlag ? 1 : 0] : neighborhoodBlendingTechnique)->ApplyStates( context );
 
-    // Edge T2x-R: the previous spatial frame for the resolve (t4), the previous frame's raw edges (t10; this frame's
-    // are bound as edgesTex), the history rounding table (t11) and, with the same-phase check, the spatial frame t-2 (t12).
+    // Edge T2x-R: the previous spatial frame for the resolve (t4), the previous frame's selection flag or raw edges (t10;
+    // this frame's edges are bound as edgesTex), the history rounding table (t11) and, with the same-phase check, the
+    // spatial frame t-2 (t12).
     if( edge )
     {
+        for( int i = 0; i < 2; i++ )
+            if( !selectionFlagRT[i] )
+                selectionFlagRT[i] = new RenderTarget( device, width, height, DXGI_FORMAT_R8_UNORM );
         texturesInterface->SetResource_colorTexPrev( context, edge->previous );
-        ID3D11ShaderResourceView *views[3] = { (ID3D11ShaderResourceView*)*previousRawEdgesRT, historyRoundingSRV, edge->previous2 };
+        ID3D11ShaderResourceView *views[3] = { previousFlag ? (ID3D11ShaderResourceView*)*selectionFlagRT[1 - selectionFlagCurrent] : (ID3D11ShaderResourceView*)*previousRawEdgesRT,
+                                               historyRoundingSRV, edge->previous2 };
         context->PSSetShaderResources( 10, 3, views );
     }
 
-    // Do the final pass! (Edge T2x-R: the resolved colour to the output, the spatial frame to dstRTV)
-    ID3D11RenderTargetView *targets[2] = {edge ? edge->output : dstRTV, edge ? dstRTV : nullptr};
-    context->OMSetRenderTargets(edge ? 2 : 1, targets, dsv);
+    // Do the final pass! (Edge T2x-R: the resolved colour to the output, the spatial frame to dstRTV, this frame's
+    // selection flag to the other flag target)
+    ID3D11RenderTargetView *targets[3] = {edge ? edge->output : dstRTV, edge ? dstRTV : nullptr, edge ? (ID3D11RenderTargetView*)*selectionFlagRT[selectionFlagCurrent] : nullptr};
+    context->OMSetRenderTargets(edge ? 3 : 1, targets, dsv);
     triangle->draw( context );
     context->OMSetRenderTargets(0, nullptr, nullptr);
+    selectionFlagValid = edge != nullptr;
     if( edge )
     {
+        selectionFlagCurrent = 1 - selectionFlagCurrent;
         ID3D11ShaderResourceView *none[3] = { nullptr, nullptr, nullptr };
         texturesInterface->SetResource_colorTexPrev( context, nullptr );
         context->PSSetShaderResources( 10, 3, none );

@@ -40,6 +40,11 @@ float4 FusedHistoryRoundTrip(float4 c) {
 // alternating. The current and the camera-reprojected previous raw edges both count: each holds one jitter phase, so an
 // edge found in one phase only still selects its pixels in both.
 //
+// The test on the current edges is also written to an R8 flag (SV_TARGET2). The next frame reads that one texel at the
+// reprojected position (t10) instead of the three previous raw edges there: it is the same test on the same edges, so
+// the selection does not change. EDGE_PREVIOUS_FLAG 0 is a frame without a flag from the previous frame (the first edge
+// frame after a reset, or after a frame without Edge T2x-R); it reads the previous raw edges at t10 instead.
+//
 // Detail that the jitter changes but SMAA does not mark (texture and highlights below the edge threshold) is selected too:
 // a pixel whose previous colour differs from this frame's by more than EDGE_DETAIL_THRESHOLD and less than
 // EDGE_DETAIL_MAX, compared in square-root space (close to the display encoding). The history is the previous spatial
@@ -59,6 +64,9 @@ float4 FusedHistoryRoundTrip(float4 c) {
 #define EDGE_PHASE_CHECK 0
 #endif
 #define EDGE_PHASE_TOLERANCE (1.5 / 255.0)
+#ifndef EDGE_PREVIOUS_FLAG
+#define EDGE_PREVIOUS_FLAG 0
+#endif
 Texture2D fusedPreviousEdges : register(t10);
 Texture2D fusedPrevious2 : register(t12);
 bool FusedJitterDetail(float3 current, float3 previous) {
@@ -74,13 +82,18 @@ bool FusedNearEdge(Texture2D edges, int2 p) {
 }
 
 void EdgeT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 texcoord : TEXCOORD0, float4 offset : TEXCOORD1,
-                                       out float4 output : SV_TARGET0, out float4 spatial : SV_TARGET1) {
+                                       out float4 output : SV_TARGET0, out float4 spatial : SV_TARGET1, out float flag : SV_TARGET2) {
     spatial = DX10_SMAANeighborhoodBlendingPS(position, texcoord, offset);
     float2 velocity = -SMAA_DECODE_VELOCITY(SMAASamplePoint(velocityTex, texcoord).rg);
     bool selected = FusedNearEdge(edgesTex, int2(position.xy));
+    flag = selected ? 1.0 : 0.0;
     const float2 previousUV = texcoord + velocity;
     if (!selected && all(previousUV >= 0.0) && all(previousUV < 1.0))
+#if EDGE_PREVIOUS_FLAG
+        selected = fusedPreviousEdges.Load(int3(int2(floor(previousUV * SMAA_RT_METRICS.zw)), 0)).r > 0.5;
+#else
         selected = FusedNearEdge(fusedPreviousEdges, int2(floor(previousUV * SMAA_RT_METRICS.zw)));
+#endif
     float4 previous = SMAASamplePoint(colorTexPrev, texcoord + velocity);
     [branch] if (!selected) selected = FusedJitterDetail(spatial.rgb, previous.rgb);
     output = spatial;
