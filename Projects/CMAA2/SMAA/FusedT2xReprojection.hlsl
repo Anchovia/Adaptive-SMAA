@@ -67,6 +67,24 @@ float4 FusedHistoryRoundTrip(float4 c) {
 // test, so pixels that the band selects skip those reads. Both select the same pixels as 0. Diagnostics (the output
 // differs): EDGE_SELECT_PREVIOUS 0 drops the previous-edge test, EDGE_SELECT_ONLY 1 selects but never resolves and
 // writes the selection to the screen output as a white/black mask (the history stays the spatial frame).
+// Fewer reads (experiment/ersp-fewer-reads; variants 4 and 5, and T2x-R Fast for the first switch only):
+// FUSED_VELOCITY_REUSE 1 takes the reprojection velocity from SMAA's own velocity read where SMAA does not blend the pixel
+// (SMAANeighborhoodBlendingPS reads the centre texel there to pack the velocity alpha), and reads it as before only where
+// SMAA blends. EDGE_SELECT_BLEND 1 selects by SMAA's blending weights instead of the current raw edges: the weights the
+// pass already reads lie on the same four sides of the pixel as the near-edge test, but an edge whose weight is zero no
+// longer selects (the output differs). EDGE_PREVIOUS_FLAG 1 writes this frame's current test (near edge or blending) to
+// an R8 target (SV_TARGET2) and the next frame reads that flag at the reprojected texel (t10) instead of the three
+// previous raw edges there; the flag is the same test on the same edges, so the selection does not change. 2 is the first
+// frame of such a run (no flag from the previous frame yet): the previous raw edges as before, and the flag written.
+#ifndef FUSED_VELOCITY_REUSE
+#define FUSED_VELOCITY_REUSE 0
+#endif
+#ifndef EDGE_SELECT_BLEND
+#define EDGE_SELECT_BLEND 0
+#endif
+#ifndef EDGE_PREVIOUS_FLAG
+#define EDGE_PREVIOUS_FLAG 0
+#endif
 #ifndef EDGE_SELECT_GATHER
 #define EDGE_SELECT_GATHER 0
 #endif
@@ -411,24 +429,110 @@ bool FusedNearEdge(Texture2D edges, int2 p) {
 }
 #endif
 
+#if FUSED_VELOCITY_REUSE || EDGE_SELECT_BLEND
+// SMAANeighborhoodBlendingPS (SMAA.hlsl, SMAA_REPROJECTION) with the same arithmetic, which also returns whether SMAA blends
+// the pixel and the decoded centre velocity: with FUSED_VELOCITY_REUSE the texel SMAA reads to pack the velocity alpha
+// (where it does not blend), else the point read the fused resolve always made.
+float4 FusedNeighborhoodBlending(float2 texcoord, float4 offset, out float2 centerVelocity, out bool blended) {
+    // Fetch the blending weights for current pixel:
+    float4 a;
+    a.x = SMAASample(blendTex, offset.xy).a; // Right
+    a.y = SMAASample(blendTex, offset.zw).g; // Top
+    a.wz = SMAASample(blendTex, texcoord).xz; // Bottom / Left
+
+    float4 color;
+    // Is there any blending weight with a value greater than 0.0?
+    SMAA_BRANCH
+    if (dot(a, float4(1.0, 1.0, 1.0, 1.0)) < 1e-5) {
+        blended = false;
+        color = SMAASampleLevelZero(colorTex, texcoord);
+
+        float2 velocity = SMAA_DECODE_VELOCITY(SMAASampleLevelZero(velocityTex, texcoord));
+
+        // Pack velocity into the alpha channel:
+        color.a = sqrt(5.0 * length(velocity));
+#if FUSED_VELOCITY_REUSE
+        centerVelocity = velocity;
+#endif
+    } else {
+        blended = true;
+        bool h = max(a.x, a.z) > max(a.y, a.w); // max(horizontal) > max(vertical)
+
+        // Calculate the blending offsets:
+        float4 blendingOffset = float4(0.0, a.y, 0.0, a.w);
+        float2 blendingWeight = a.yw;
+        SMAAMovc(bool4(h, h, h, h), blendingOffset, float4(a.x, 0.0, a.z, 0.0));
+        SMAAMovc(bool2(h, h), blendingWeight, a.xz);
+        blendingWeight /= dot(blendingWeight, float2(1.0, 1.0));
+
+        // Calculate the texture coordinates:
+        float4 blendingCoord = mad(blendingOffset, float4(SMAA_RT_METRICS.xy, -SMAA_RT_METRICS.xy), texcoord.xyxy);
+
+        // We exploit bilinear filtering to mix current pixel with the chosen
+        // neighbor:
+        color = blendingWeight.x * SMAASampleLevelZero(colorTex, blendingCoord.xy);
+        color += blendingWeight.y * SMAASampleLevelZero(colorTex, blendingCoord.zw);
+
+        // Antialias velocity for proper reprojection in a later stage:
+        float2 velocity = blendingWeight.x * SMAA_DECODE_VELOCITY(SMAASampleLevelZero(velocityTex, blendingCoord.xy));
+        velocity += blendingWeight.y * SMAA_DECODE_VELOCITY(SMAASampleLevelZero(velocityTex, blendingCoord.zw));
+
+        // Pack velocity into the alpha channel:
+        color.a = sqrt(5.0 * length(velocity));
+#if FUSED_VELOCITY_REUSE
+        centerVelocity = SMAA_DECODE_VELOCITY(SMAASamplePoint(velocityTex, texcoord).rg);
+#endif
+    }
+#if !FUSED_VELOCITY_REUSE
+    centerVelocity = SMAA_DECODE_VELOCITY(SMAASamplePoint(velocityTex, texcoord).rg);
+#endif
+    return color;
+}
+#endif
+
+#define FUSED_WRITE_FLAG (FUSED_EDGE_SELECTIVE && EDGE_PREVIOUS_FLAG && !EDGE_ACCUM)
 #if FUSED_EDGE_SELECTIVE && EDGE_ACCUM
 void FusedT2xReprojectionNeighborhoodBody(float4 position, float2 texcoord, float4 offset, out float4 output, out float4 spatial) {
 #else
 void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 texcoord : TEXCOORD0, float4 offset : TEXCOORD1,
-                                        out float4 output : SV_TARGET0, out float4 spatial : SV_TARGET1) {
+                                        out float4 output : SV_TARGET0, out float4 spatial : SV_TARGET1
+#if FUSED_WRITE_FLAG
+                                        , out float flag : SV_TARGET2
 #endif
+                                        ) {
+#endif
+#if FUSED_VELOCITY_REUSE || EDGE_SELECT_BLEND
+    float2 centerVelocity;
+    bool blended;
+    spatial = FusedNeighborhoodBlending(texcoord, offset, centerVelocity, blended);
+    float2 velocity = -centerVelocity;
+#else
     spatial = DX10_SMAANeighborhoodBlendingPS(position, texcoord, offset);
     float2 velocity = -SMAA_DECODE_VELOCITY(SMAASamplePoint(velocityTex, texcoord).rg);
+#endif
 #if FUSED_EDGE_SELECTIVE
+#if EDGE_SELECT_BLEND
+    bool selected = blended;
+#else
     bool selected = FusedNearEdge(edgesTex, int2(position.xy));
+#endif
+#if FUSED_WRITE_FLAG
+    flag = selected ? 1.0 : 0.0;
+#endif
 #if EDGE_SELECT_DETAIL && EDGE_SELECT_ORDER
     float4 previous = SMAASamplePoint(colorTexPrev, texcoord + velocity);
     [branch] if (!selected) selected = FusedJitterDetail(int2(position.xy), spatial.rgb, previous.rgb);
 #endif
 #if EDGE_SELECT_PREVIOUS
     const float2 previousUV = texcoord + velocity;
+#if EDGE_PREVIOUS_FLAG == 1
+    // The previous frame's own test at this texel (R8 flag, t10).
+    if (!selected && all(previousUV >= 0.0) && all(previousUV < 1.0))
+        selected = fusedPreviousEdges.Load(int3(int2(floor(previousUV * SMAA_RT_METRICS.zw)), 0)).r > 0.5;
+#else
     if (!selected && all(previousUV >= 0.0) && all(previousUV < 1.0))
         selected = FusedNearEdge(fusedPreviousEdges, int2(floor(previousUV * SMAA_RT_METRICS.zw)));
+#endif
 #endif
 #if EDGE_SELECT_DETAIL && !EDGE_SELECT_ORDER
     float4 previous = SMAASamplePoint(colorTexPrev, texcoord + velocity);

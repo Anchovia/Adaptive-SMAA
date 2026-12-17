@@ -263,6 +263,12 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
     selectedSeedResolveTechnique    = techniqueManagerInterface->CreateTechnique("SelectedSeedResolvePS", defines);
     selectedCross5ResolveTechnique  = techniqueManagerInterface->CreateTechnique("SelectedResolveVelocityCross5PS", defines);
     fusedReprojectionNeighborhoodTechnique = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS", defines) : nullptr;
+    {   // T2x-R Fast reusing SMAA's velocity read (experiment/ersp-fewer-reads, edgeImpl 7 without edgeSelective)
+        std::vector<D3D_SHADER_MACRO> reuseDefines(defines.begin(), defines.end() - 1);
+        reuseDefines.push_back({ "FUSED_VELOCITY_REUSE", "1" });
+        reuseDefines.push_back(defines.back());
+        fusedVelocityReuseTechnique = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS", reuseDefines) : nullptr;
+    }
     static const char * const detailRange[] = { "9", "9", "9", "5", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0" };
     static const char * const phaseCheck[] = { "0", "0", "0", "0", "0", "1", "2", "2", "3", "4", "0", "0", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0" };
     static const char * const accumMode[] = { "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "1", "1", "2", "1", "1", "1", "1", "3", "1", "1", "1", "1", "0", "1", "1", "1", "1", "1", "1", "1", "1", "1" };
@@ -309,16 +315,25 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
         edgeDefines.push_back(defines.back());
         fusedEdgeNeighborhoodTechniques[variant] = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS", edgeDefines) : nullptr;
         // Selection cost implementations of variants 4 and 5 (FusedResolveTargets::edgeImpl).
-        for (int impl = 1; impl < 7 && (variant == 4 || variant == 5); impl++) {
-            std::vector<D3D_SHADER_MACRO> implDefines(edgeDefines.begin(), edgeDefines.end() - 1);
-            implDefines.push_back({ "EDGE_SELECT_GATHER", (impl == 1 || impl == 3) ? "1" : "0" });
-            implDefines.push_back({ "EDGE_SELECT_ORDER", (impl == 2 || impl == 3) ? "1" : "0" });
-            implDefines.push_back({ "EDGE_SELECT_PREVIOUS", impl == 4 ? "0" : "1" });
-            implDefines.push_back({ "EDGE_SELECT_ONLY", impl == 5 ? "1" : "0" });
-            if (impl == 1 || impl == 3 || impl == 6)
-                implDefines.push_back({ "FUSED_PS_5_0", "1" });   // GatherRed/GatherGreen need ps_5_0 (vaSMAAWrapperDX11::CreateTechnique)
-            implDefines.push_back(edgeDefines.back());
-            fusedEdgeImplTechniques[impl][variant - 4] = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS", implDefines) : nullptr;
+        for (int impl = 1; impl < 12 && (variant == 4 || variant == 5); impl++) {
+            // Fewer reads (experiment/ersp-fewer-reads): 7 velocity reuse, 8 blending-weight selection, 9 previous flag,
+            // 10 = 7 + 9, 11 = 7 + 8 + 9; 9..11 also get the first frame of a run (EDGE_PREVIOUS_FLAG 2).
+            const bool reuse = impl == 7 || impl == 10 || impl == 11, blend = impl == 8 || impl == 11, flag = impl >= 9;
+            for (int first = 0; first < (flag ? 2 : 1); first++) {
+                std::vector<D3D_SHADER_MACRO> implDefines(edgeDefines.begin(), edgeDefines.end() - 1);
+                implDefines.push_back({ "EDGE_SELECT_GATHER", (impl == 1 || impl == 3) ? "1" : "0" });
+                implDefines.push_back({ "EDGE_SELECT_ORDER", (impl == 2 || impl == 3) ? "1" : "0" });
+                implDefines.push_back({ "EDGE_SELECT_PREVIOUS", impl == 4 ? "0" : "1" });
+                implDefines.push_back({ "EDGE_SELECT_ONLY", impl == 5 ? "1" : "0" });
+                if (impl == 1 || impl == 3 || impl == 6)
+                    implDefines.push_back({ "FUSED_PS_5_0", "1" });   // GatherRed/GatherGreen need ps_5_0 (vaSMAAWrapperDX11::CreateTechnique)
+                implDefines.push_back({ "FUSED_VELOCITY_REUSE", reuse ? "1" : "0" });
+                implDefines.push_back({ "EDGE_SELECT_BLEND", blend ? "1" : "0" });
+                implDefines.push_back({ "EDGE_PREVIOUS_FLAG", !flag ? "0" : first ? "2" : "1" });
+                implDefines.push_back(edgeDefines.back());
+                (first ? fusedEdgeFlagFirstTechniques : fusedEdgeImplTechniques)[impl][variant - 4] =
+                    reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS", implDefines) : nullptr;
+            }
         }
     }
     selectedNeighborhoodStillTechniques[0] = techniqueManagerInterface->CreateTechnique("SelectedNeighborhoodStillPhasePS", defines);
@@ -335,6 +350,8 @@ SMAA::~SMAA() {
     SAFE_DELETE(triangle);
     SAFE_DELETE(edgesRT);
     SAFE_DELETE(previousRawEdgesRT);
+    SAFE_DELETE(fusedFlagRT[0]);
+    SAFE_DELETE(fusedFlagRT[1]);
     SAFE_DELETE(blendRT);
     SAFE_RELEASE(areaTex);
     SAFE_RELEASE(areaTexSRV);
@@ -786,13 +803,32 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
     assert( (selected == nullptr || (selected->stillPrevious != nullptr) == (selected->stillVariant != 0)) && still >= 0 && still <= 2 );
     assert( (still == 1) == (selected && selected->stillPrevious2 != nullptr) && (still == 2) == (selected && selected->stillDepth != nullptr && selected->stillPreviousDepth != nullptr) );
     SMAATechniqueInterface *fusedTechnique = fused ? fusedReprojectionNeighborhoodTechnique : nullptr;
+    // Edge T2x-R edgeImpl 9..11: this frame's selection flag goes to fusedFlagRT[fusedFlagCurrent] and the previous frame's
+    // is read from the other one; without one (the first frame of a run) the previous raw edges as before.
+    const bool flagFrame = fused && fused->edgeSelective && fused->edgeImpl >= 9;
+    if( fused && !fused->edgeSelective )
+    {
+        assert( fused->edgeImpl == 0 || fused->edgeImpl == 7 );
+        if( fused->edgeImpl == 7 )
+            fusedTechnique = fusedVelocityReuseTechnique;
+    }
     if( fused && fused->edgeSelective )
     {
         const int variant = FusedEdgeTechnique( *fused );
         // The selection cost implementations exist for variants 4 and 5 only (variant 5 runs 4 without frame t-2).
-        assert( fused->edgeImpl >= 0 && fused->edgeImpl < 7 && (fused->edgeImpl == 0 || variant == 4 || variant == 5) );
-        fusedTechnique = fused->edgeImpl != 0 ? fusedEdgeImplTechniques[fused->edgeImpl][variant - 4] : fusedEdgeNeighborhoodTechniques[variant];
+        assert( fused->edgeImpl >= 0 && fused->edgeImpl < 12 && (fused->edgeImpl == 0 || variant == 4 || variant == 5) );
+        fusedTechnique = fused->edgeImpl == 0 ? fusedEdgeNeighborhoodTechniques[variant]
+                       : flagFrame && !fusedFlagValid ? fusedEdgeFlagFirstTechniques[fused->edgeImpl][variant - 4]
+                       : fusedEdgeImplTechniques[fused->edgeImpl][variant - 4];
     }
+    if( flagFrame )
+    {
+        for( int i = 0; i < 2; i++ )
+            if( !fusedFlagRT[i] )
+                fusedFlagRT[i] = new RenderTarget( device, width, height, DXGI_FORMAT_R8_UNORM );
+    }
+    else
+        fusedFlagValid = false;
     (still ? selectedNeighborhoodStillTechniques[still - 1] : selected ? selectedNeighborhoodTechnique : fused ? fusedTechnique : neighborhoodBlendingTechnique)->ApplyStates( context );
     // Replaced still frame: the previous spatial frame (t4), then the spatial frame t-2 (t13) or the two depths (t14, t15).
     ID3D11ShaderResourceView *stillViews[3] = { still ? selected->stillPrevious2 : nullptr, still ? selected->stillDepth : nullptr, still ? selected->stillPreviousDepth : nullptr };
@@ -807,8 +843,10 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
     {
         texturesInterface->SetResource_colorTexPrev( context, fused->previous );
         context->PSSetShaderResources( 11, 1, &fusedRoundingSRV );
-        // Edge T2x-R: the previous frame's raw edges (t10); this frame's edges are still bound as edgesTex.
-        ID3D11ShaderResourceView *previousEdges = fused->edgeSelective ? (ID3D11ShaderResourceView*)*previousRawEdgesRT : nullptr;
+        // Edge T2x-R: the previous frame's raw edges (t10); this frame's edges are still bound as edgesTex. edgeImpl 9..11:
+        // the previous frame's selection flag instead, once there is one.
+        ID3D11ShaderResourceView *previousEdges = !fused->edgeSelective ? nullptr
+            : flagFrame && fusedFlagValid ? (ID3D11ShaderResourceView*)*fusedFlagRT[1 - fusedFlagCurrent] : (ID3D11ShaderResourceView*)*previousRawEdgesRT;
         context->PSSetShaderResources( 10, 1, &previousEdges );
         // Edge T2x-R with the same-phase check: the spatial frame t-2 (t12).
         ID3D11ShaderResourceView *previous2 = fused->edgeSelective ? fused->previous2 : nullptr;
@@ -832,10 +870,16 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
 
     // Do the final pass! (selected route: also to the next history)
     const bool accum = fused && fused->edgeSelective && FusedEdgeTechnique( *fused ) >= 10;
-    ID3D11RenderTargetView *targets[3] = {fused ? fused->output : dstRTV, selected ? selected->nextHistory : fused ? dstRTV : nullptr, accum ? fused->accumOutput : nullptr};
-    context->OMSetRenderTargets(accum ? 3 : (selected || fused) ? 2 : 1, targets, dsv);
+    ID3D11RenderTargetView *targets[3] = {fused ? fused->output : dstRTV, selected ? selected->nextHistory : fused ? dstRTV : nullptr,
+        accum ? fused->accumOutput : flagFrame ? (ID3D11RenderTargetView*)*fusedFlagRT[fusedFlagCurrent] : nullptr};
+    context->OMSetRenderTargets((accum || flagFrame) ? 3 : (selected || fused) ? 2 : 1, targets, dsv);
     triangle->draw( context );
     context->OMSetRenderTargets(0, nullptr, nullptr);
+    if( flagFrame )
+    {   // edgeImpl 9..11: the flag just written is the previous frame's in the next one.
+        fusedFlagCurrent = 1 - fusedFlagCurrent;
+        fusedFlagValid = true;
+    }
     if( fused )
     {
         ID3D11ShaderResourceView *none = nullptr;

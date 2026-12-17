@@ -754,8 +754,10 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
         // T2x-R Fast: the neighborhood pass also resolves (with valid history; the first frame resolves as T2x-R does).
         SMAA::FusedResolveTargets fused = { dstRT->SafeCast<vaTextureDX11*>( )->GetRTV( ), m_temporalHistoryValid? previousHistory->SafeCast<vaTextureDX11*>( )->GetSRV( ) : nullptr,
             m_fusedEdgeSelective, m_fusedEdgeVariant };
-        if( m_fusedEdgeImpl != 0 && (!m_fusedEdgeSelective || (m_fusedEdgeVariant != 4 && m_fusedEdgeVariant != 5) || m_fusedEdgeImpl < 0 || m_fusedEdgeImpl > 6) )
-            return vaDrawResultFlags::UnspecifiedError;   // SetFusedEdgeImpl: variants 4 and 5 only
+        // SetFusedEdgeImpl: variants 4 and 5 only, and 7 (velocity reuse) also without edge selection.
+        if( m_fusedEdgeImpl != 0 && !(!m_fusedEdgeSelective && m_fusedEdgeImpl == 7)
+            && (!m_fusedEdgeSelective || (m_fusedEdgeVariant != 4 && m_fusedEdgeVariant != 5) || m_fusedEdgeImpl < 0 || m_fusedEdgeImpl > 11) )
+            return vaDrawResultFlags::UnspecifiedError;
         fused.edgeImpl = m_fusedEdgeImpl;
         // Same-phase check (edge variant 5): frames t, t-1 and t-2 with one camera and a spatial frame t-2 since the reset.
         // Variant 6 also checks the other frames with a spatial frame t-2 (reprojected, phaseMotion).

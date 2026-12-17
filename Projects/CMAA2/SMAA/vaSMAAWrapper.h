@@ -120,7 +120,8 @@ namespace VertexAsylum
         void                        SetStageTimers( bool enabled )      { m_stageTimers = enabled; }
         // Edge T2x-R selection cost (experiment/edge-t2xr-selection-cost): SMAA::FusedResolveTargets::edgeImpl for edge
         // variants 4 and 5 (1 gathers, 2 band first, 3 both; 4 and 5 are diagnostics with another output; 6 is 0 compiled
-        // as ps_5_0, the control for 1 and 3). 0 by default;
+        // as ps_5_0, the control for 1 and 3; experiment/ersp-fewer-reads: 7 velocity reuse, also for T2x-R Fast,
+        // 8 blending-weight selection, 9 previous flag, 10 = 7 + 9, 11 = 7 + 8 + 9). 0 by default;
         // Draw() fails with another variant.
         void                        SetFusedEdgeImpl( int impl )        { m_fusedEdgeImpl = impl; }
         bool                        LastFrameCameraJittered( ) const    { return m_lastFrameCameraJittered; }

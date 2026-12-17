@@ -147,6 +147,11 @@ class SMAA {
                                                     // 3 both; diagnostics with another output: 4 no previous edges
                                                     // (EDGE_SELECT_PREVIOUS 0), 5 selection without resolve (EDGE_SELECT_ONLY);
                                                     // 6 as 0 compiled as ps_5_0 (control for 1 and 3, which need ps_5_0).
+                                                    // Fewer reads (experiment/ersp-fewer-reads): 7 reuses SMAA's velocity read
+                                                    // (FUSED_VELOCITY_REUSE; also T2x-R Fast without edgeSelective), 8 selects by
+                                                    // the blending weights (EDGE_SELECT_BLEND, another output), 9 reads the
+                                                    // previous frame's test from an R8 flag (EDGE_PREVIOUS_FLAG), 10 = 7 + 9,
+                                                    // 11 = 7 + 8 + 9.
             // Variants 10 and 11 (experiment/aersp-ov-thin-line-history): variant 5 whose selected pixels outside the
             // same-phase still check mix in the accumulated history (the previous output) with the selected route's
             // 5-tap Catmull-Rom filter and weight 0.8, scaled by Cross5 (variant 10) or fixed (variant 11).
@@ -352,6 +357,9 @@ class SMAA {
 
         RenderTarget *edgesRT;
         RenderTarget *previousRawEdgesRT = nullptr;    // selected route: last frame's raw edges (ping-pong with edgesRT)
+        RenderTarget *fusedFlagRT[2] = {};             // Edge T2x-R edgeImpl 9..11: this frame's and the previous frame's selection flag (R8)
+        int fusedFlagCurrent = 0;                      // ... the one written this frame
+        bool fusedFlagValid = false;                   // ... the other one holds the previous frame's flag
         RenderTarget *blendRT;
 
         ID3D11Texture2D *areaTex;
@@ -391,7 +399,9 @@ class SMAA {
         SMAATechniqueInterface *        fusedEdgeNeighborhoodTechniques[32];        // Edge T2x-R [edgeVariant], only with reprojection; 12 is the still
                                                                                     // frame of variants 10, 11 and 13..16 (variant 5 that also writes accumOutput),
                                                                                     // 17 the first moving frame of 15, 16 and 18..20 (EDGE_ACCUM 3)
-        SMAATechniqueInterface *        fusedEdgeImplTechniques[7][2] = {};         // Edge T2x-R [edgeImpl][variant 4 or 5], edgeImpl 1..6
+        SMAATechniqueInterface *        fusedEdgeImplTechniques[12][2] = {};        // Edge T2x-R [edgeImpl][variant 4 or 5], edgeImpl 1..11
+        SMAATechniqueInterface *        fusedEdgeFlagFirstTechniques[12][2] = {};   // edgeImpl 9..11 without a flag from the previous frame (EDGE_PREVIOUS_FLAG 2)
+        SMAATechniqueInterface *        fusedVelocityReuseTechnique = nullptr;      // T2x-R Fast with edgeImpl 7 (FUSED_VELOCITY_REUSE)
         SMAATechniqueInterface *        selectedNeighborhoodStillTechniques[2]; // replaced still frames: [stillVariant - 1]
 
         SMAATechniqueInterface * msaaOrderRenderTechnique;
