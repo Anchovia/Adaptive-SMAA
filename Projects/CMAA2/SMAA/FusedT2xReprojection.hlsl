@@ -43,6 +43,16 @@ float4 FusedHistoryRoundTrip(float4 c) {
     return float4(c.rgb, alpha);
 }
 
+#ifndef FUSED_PHASE_CHECK
+#define FUSED_PHASE_CHECK 0
+#endif
+#if FUSED_PHASE_CHECK && !FUSED_EDGE_SELECTIVE
+// FUSED_PHASE_CHECK 1 (experiment/aersp-ov-fr-comparison): T2x-R Fast with Edge T2x-R variant 5's same-phase colour check
+// (EDGE_PHASE_CHECK 1, described below) on every pixel instead of the selected ones; the code binds frame t-2 (t12) only
+// while frames t, t-1 and t-2 have the same camera, and uses the technique without the check otherwise.
+Texture2D fusedPrevious2 : register(t12);
+#define EDGE_PHASE_TOLERANCE (1.5 / 255.0)
+#endif
 #if FUSED_EDGE_SELECTIVE
 // Edge T2x-R (FUSED_EDGE_SELECTIVE 1): SMAA T2x's paired jitter stays on in every frame, but only pixels next to an
 // SMAA edge take the resolve; every other pixel shows this frame's spatial colour. A pixel is next to an edge when it
@@ -640,7 +650,7 @@ void FusedT2xReprojectionNeighborhoodPS(float4 position : SV_POSITION, float2 te
     const float3 rejectDiff = abs(sqrt(saturate(spatial.rgb)) - sqrt(saturate(previous.rgb)));
     if (max(rejectDiff.r, max(rejectDiff.g, rejectDiff.b)) > EDGE_REJECT_GATE / 255.0) weight = 0.0;
 #endif
-#if FUSED_EDGE_SELECTIVE && EDGE_PHASE_CHECK == 1
+#if (FUSED_EDGE_SELECTIVE && EDGE_PHASE_CHECK == 1) || (FUSED_PHASE_CHECK && !FUSED_EDGE_SELECTIVE)
     const float3 sameDiff = abs(FusedLinearToSRGB(spatial.rgb) - FusedLinearToSRGB(fusedPrevious2.Load(int3(int2(position.xy), 0)).rgb));
     const bool changed = any(sameDiff > EDGE_PHASE_TOLERANCE);
     spatial.a = changed ? 1.0 : 0.0;

@@ -269,6 +269,12 @@ SMAA::SMAA(ID3D11Device *device, SMAAShaderConstantsInterface * shaderConstantsI
         reuseDefines.push_back(defines.back());
         fusedVelocityReuseTechnique = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS", reuseDefines) : nullptr;
     }
+    {   // T2x-R Fast with the same-phase check on every pixel (experiment/aersp-ov-fr-comparison, edgeVariant 5 without edgeSelective)
+        std::vector<D3D_SHADER_MACRO> phaseDefines(defines.begin(), defines.end() - 1);
+        phaseDefines.push_back({ "FUSED_PHASE_CHECK", "1" });
+        phaseDefines.push_back(defines.back());
+        fusedPhaseTechnique = reprojection ? techniqueManagerInterface->CreateTechnique("FusedT2xReprojectionNeighborhoodPS", phaseDefines) : nullptr;
+    }
     static const char * const detailRange[] = { "9", "9", "9", "5", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0" };
     static const char * const phaseCheck[] = { "0", "0", "0", "0", "0", "1", "2", "2", "3", "4", "0", "0", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0" };
     static const char * const accumMode[] = { "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "1", "1", "2", "1", "1", "1", "1", "3", "1", "1", "1", "1", "0", "1", "1", "1", "1", "1", "1", "1", "1", "1" };
@@ -809,8 +815,11 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
     if( fused && !fused->edgeSelective )
     {
         assert( fused->edgeImpl == 0 || fused->edgeImpl == 7 );
+        assert( fused->previous2 == nullptr || fused->edgeImpl == 0 );
         if( fused->edgeImpl == 7 )
             fusedTechnique = fusedVelocityReuseTechnique;
+        else if( fused->previous2 != nullptr )
+            fusedTechnique = fusedPhaseTechnique;
     }
     if( fused && fused->edgeSelective )
     {
@@ -848,8 +857,8 @@ void SMAA::neighborhoodBlendingPass(ID3D11DeviceContext * context, ID3D11RenderT
         ID3D11ShaderResourceView *previousEdges = !fused->edgeSelective ? nullptr
             : flagFrame && fusedFlagValid ? (ID3D11ShaderResourceView*)*fusedFlagRT[1 - fusedFlagCurrent] : (ID3D11ShaderResourceView*)*previousRawEdgesRT;
         context->PSSetShaderResources( 10, 1, &previousEdges );
-        // Edge T2x-R with the same-phase check: the spatial frame t-2 (t12).
-        ID3D11ShaderResourceView *previous2 = fused->edgeSelective ? fused->previous2 : nullptr;
+        // Edge T2x-R and T2x-R Fast with the same-phase check: the spatial frame t-2 (t12).
+        ID3D11ShaderResourceView *previous2 = fused->previous2;
         context->PSSetShaderResources( 12, 1, &previous2 );
         // Variant 6 in a frame whose camera moved in t-2..t: this frame's depth (t13) and the reprojection constants (b1).
         const int technique = fused->edgeSelective ? FusedEdgeTechnique( *fused ) : 0;

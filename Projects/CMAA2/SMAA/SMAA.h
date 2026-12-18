@@ -402,6 +402,7 @@ class SMAA {
         SMAATechniqueInterface *        fusedEdgeImplTechniques[12][2] = {};        // Edge T2x-R [edgeImpl][variant 4 or 5], edgeImpl 1..11
         SMAATechniqueInterface *        fusedEdgeFlagFirstTechniques[12][2] = {};   // edgeImpl 9..11 without a flag from the previous frame (EDGE_PREVIOUS_FLAG 2)
         SMAATechniqueInterface *        fusedVelocityReuseTechnique = nullptr;      // T2x-R Fast with edgeImpl 7 (FUSED_VELOCITY_REUSE)
+        SMAATechniqueInterface *        fusedPhaseTechnique = nullptr;              // T2x-R Fast with the same-phase check when previous2 is set (FUSED_PHASE_CHECK)
         SMAATechniqueInterface *        selectedNeighborhoodStillTechniques[2]; // replaced still frames: [stillVariant - 1]
 
         SMAATechniqueInterface * msaaOrderRenderTechnique;

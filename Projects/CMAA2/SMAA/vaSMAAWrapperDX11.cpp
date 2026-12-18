@@ -455,7 +455,8 @@ bool vaSMAAWrapperDX11::UpdateResources( vaRenderDeviceContext & deviceContext, 
         if( m_temporalHistory[0] == nullptr || m_temporalHistory[1] == nullptr || (m_nativeReprojection && m_temporalVelocity == nullptr) )
             return false;
     }
-    if( m_fusedEdgeSelective && m_fusedEdgeVariant >= 5 && m_temporalHistoryPrevious2 == nullptr )
+    // T2x-R Fast takes the same-phase check with edge variant 5 (experiment/aersp-ov-fr-comparison).
+    if( (m_fusedEdgeSelective ? m_fusedEdgeVariant >= 5 : (m_fusedResolve && m_fusedEdgeVariant == 5)) && m_temporalHistoryPrevious2 == nullptr )
     {
         m_temporalHistoryPrevious2 = vaTexture::Create2D( inputColor->GetRenderDevice(), inputColor->GetResourceFormat(), inputColor->GetSizeX(), inputColor->GetSizeY(), 1, 1, 1,
             vaResourceBindSupportFlags::RenderTarget | vaResourceBindSupportFlags::ShaderResource, vaResourceAccessFlags::Default, inputColor->GetSRVFormat(), inputColor->GetRTVFormat(),
@@ -761,7 +762,7 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
         fused.edgeImpl = m_fusedEdgeImpl;
         // Same-phase check (edge variant 5): frames t, t-1 and t-2 with one camera and a spatial frame t-2 since the reset.
         // Variant 6 also checks the other frames with a spatial frame t-2 (reprojected, phaseMotion).
-        const bool phaseRing = m_fusedEdgeSelective && m_fusedEdgeVariant >= 5 && m_temporalHistoryPrevious2 != nullptr;
+        const bool phaseRing = (m_fusedEdgeSelective ? m_fusedEdgeVariant >= 5 : (m_fusedResolve && m_fusedEdgeVariant == 5)) && m_temporalHistoryPrevious2 != nullptr;
         if( phaseRing && m_phaseFrames >= 2 && (m_fusedSameCameraRun >= 2 || phaseMotion) )
             fused.previous2 = m_temporalHistoryPrevious2->SafeCast<vaTextureDX11*>( )->GetSRV( );
         if( phaseMotion )

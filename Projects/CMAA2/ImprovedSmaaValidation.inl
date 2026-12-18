@@ -146,7 +146,9 @@ public:
                      // ERDB has no same-phase check, ERSP-PH no object velocity, ERSP-OV-NP no previous-edge test (so no flag either);
                      // A-ERDB-OV checks that PH leaves ERDB-OV unchanged as it does ERSP-OV
                      {"A-ERDB-OV-PH",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,4,true,9},{"A-ERDB-OV",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,4,true},
-                     {"A-ERSP-PH",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,9},{"A-ERSP-OV-NP",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,4}};
+                     {"A-ERSP-PH",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,9},{"A-ERSP-OV-NP",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,4},
+                     // experiment/aersp-ov-fr-comparison: T2x-R Fast (no edge selection) with object velocity, and with the same-phase check too
+                     {"A-FR-OV",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3,false,0,true},{"A-FR-SP-OV",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3,false,5,true}};
             // vaCameraControllerFreeFlight at 1000 FPS (deltaTime 0.001): rotation speed 0.5, 0.005 rad per unit,
             // smoothing rate 200, yaw rounded to 5 decimals.
             const float perCount=0.5f*0.005f,share=vaMath::TimeIndependentLerpF(0.001f,200.0f);
@@ -246,7 +248,9 @@ public:
                      // ERDB has no same-phase check, ERSP-PH no object velocity, ERSP-OV-NP no previous-edge test (so no flag either);
                      // A-ERDB-OV checks that PH leaves ERDB-OV unchanged as it does ERSP-OV
                      {"A-ERDB-OV-PH",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,4,true,9},{"A-ERDB-OV",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,4,true},
-                     {"A-ERSP-PH",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,9},{"A-ERSP-OV-NP",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,4}};
+                     {"A-ERSP-PH",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,9},{"A-ERSP-OV-NP",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,4},
+                     // experiment/aersp-ov-fr-comparison: T2x-R Fast (no edge selection) with object velocity, and with the same-phase check too
+                     {"A-FR-OV",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3,false,0,true},{"A-FR-SP-OV",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3,false,5,true}};
     }
     void Tick(AutoBenchTool& tool,float) override {
         const double now=m_parent.GetApplication().GetTimeFromStart();
@@ -322,8 +326,8 @@ public:
         if(!m_showcase&&m_frame>=0&&c.aa!=CMAA2Sample::AAType::SuperSampleReference) {
             const bool same=SameCamera(m_frame);const int k=StillRun(m_frame)-1;const bool stage=improved&&same&&k>=1;
             ok=ok&&s->LastFrameVelocitySkipped()==(skips&&same)&&s->LastFrameCameraJittered()==(stage||(native&&!c.jitterOff))&&s->LastFrameStillVariant()==(stage?(k>=3?1:2):0);
-            // Edge T2x-R with the same-phase check: from the second frame in a row with the previous frame's camera.
-            ok=ok&&s->LastFramePhaseCheck()==(c.temporal==4&&c.edge>=5&&k>=1);
+            // Edge T2x-R (and T2x-R Fast with edge 5) with the same-phase check: from the second frame in a row with the previous frame's camera.
+            ok=ok&&s->LastFramePhaseCheck()==(((c.temporal==4&&c.edge>=5)||(c.temporal==3&&c.edge==5))&&k>=1);
             // Variant 6: the reprojected check in the other frames from frame 2 after the reset (frame t-2 exists).
             ok=ok&&s->LastFramePhaseMotionCheck()==(c.temporal==4&&(c.edge==6||c.edge==7||c.edge==9)&&k<1&&m_frame>=0&&(m_micro?m_frame:m_frame%240)>=2);
             // Object motion vectors: moving draws only in the -OV modes of the object scenes while the scooter moves
@@ -438,7 +442,9 @@ public:
                  {"O-ERSP-OV-PH-JO",AA::SMAA,4,false,5,true,9,true},{"A-ERSP-OV-PH-JO",AA::SMAA_Adaptive,4,false,5,true,9,true},
                  // experiment/aersp-ov-ph-ablation
                  {"A-ERDB-OV-PH",AA::SMAA_Adaptive,4,false,4,true,9},{"A-ERDB-OV",AA::SMAA_Adaptive,4,false,4,true},
-                 {"A-ERSP-PH",AA::SMAA_Adaptive,4,false,5,false,9},{"A-ERSP-OV-NP",AA::SMAA_Adaptive,4,false,5,true,4}};
+                 {"A-ERSP-PH",AA::SMAA_Adaptive,4,false,5,false,9},{"A-ERSP-OV-NP",AA::SMAA_Adaptive,4,false,5,true,4},
+                 // experiment/aersp-ov-fr-comparison
+                 {"A-FR-OV",AA::SMAA_Adaptive,3,false,0,true},{"A-FR-SP-OV",AA::SMAA_Adaptive,3,false,5,true}};
         // IMPROVED_SMAA_ONLY=<name,name,...>: only these modes (short trials; the report records the list).
         char only[512]={};
         char stages[8]={};m_stages=GetEnvironmentVariableA("IMPROVED_SMAA_STAGES",stages,sizeof(stages))>0&&stages[0]=='1';
@@ -502,7 +508,7 @@ public:
             const int ph=m_frame%240;const bool same=ph!=0&&!MovingPhase(ph);
             ok=ok&&s->LastFrameVelocitySkipped()==(skips&&same)&&(c.temporal==2||s->LastFrameCameraJittered()!=c.jitterOff);
             const bool sameBefore=ph>=2&&!MovingPhase(ph-1);
-            ok=ok&&s->LastFramePhaseCheck()==(c.temporal==4&&c.edge>=5&&same&&sameBefore);
+            ok=ok&&s->LastFramePhaseCheck()==(((c.temporal==4&&c.edge>=5)||(c.temporal==3&&c.edge==5))&&same&&sameBefore);
             ok=ok&&s->LastFramePhaseMotionCheck()==(c.temporal==4&&(c.edge==6||c.edge==7||c.edge==9)&&ph>=2&&!(same&&sameBefore));
             const int moving=s->LastFrameMovingObjects();
             if(!c.objVel||!m_objectCam)ok=ok&&moving==0;
