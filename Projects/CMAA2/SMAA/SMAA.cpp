@@ -386,7 +386,7 @@ void SMAA::go(ID3D11DeviceContext * context,
 
     assert(((mode == MODE_SMAA_1X  || mode == MODE_SMAA_T2X) &&  pass == 0) ||
            ((mode == MODE_SMAA_S2X || mode == MODE_SMAA_4X)  && (pass == 0  || pass == 1)));
-    assert(fused == nullptr || (selected == nullptr && mode == MODE_SMAA_T2X && fusedReprojectionNeighborhoodTechnique != nullptr));
+    assert(fused == nullptr || (selected == nullptr && (mode == MODE_SMAA_T2X || mode == MODE_SMAA_1X) && fusedReprojectionNeighborhoodTechnique != nullptr));   // 1X: jitter-off ablation
     const bool edgeSelective = fused != nullptr && fused->edgeSelective;
 
     // Save the state:

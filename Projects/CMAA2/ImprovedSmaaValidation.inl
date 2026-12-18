@@ -69,7 +69,8 @@ class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
     // noSkip: T2x-R Fast with the velocity pass on every frame (validation only).
     // edge: Edge T2x-R selection, 0 both sides of an edge, 1 3x3 neighbourhood, 2 both sides + jitter-consistent detail, 3 the same with a cross range, 4 with a difference band, 5 band + same-phase check, 6 the same check also with a moving camera, 7 variant 6 with the reverse test, 8 variant 5 with a two-sided history test in the other frames, 9 both tests of 7 and 8 (validation only).
     // objVel: object motion vectors over the camera velocity (SetObjectMotionVectors; the -OV modes, never called -R).
-    struct Mode {const char *name; CMAA2Sample::AAType aa; int preset; int temporal=-1; bool noSkip=false; int edge=0; bool objVel=false; int impl=0;};
+    // jitterOff: T2x-R and Edge T2x-R without the paired projection jitter and with SMAA 1X's subsample indices (SetTemporalPatternOff; the -JO modes).
+    struct Mode {const char *name; CMAA2Sample::AAType aa; int preset; int temporal=-1; bool noSkip=false; int edge=0; bool objVel=false; int impl=0; bool jitterOff=false;};
     std::vector<Mode> m_modes;
     bool m_showcase,m_minecraft,m_s2x,m_micro=false,m_started=false,m_done=false,m_failed=false,m_rendered=false;
     bool m_object=false,m_objectLogged=false;   // bistro-object: camera still for all frames, the scooter moves
@@ -92,7 +93,7 @@ class BenchItemImprovedSmaaValidation : public AutoBenchToolWorkItem {
         s->GetSettings().Preset=(vaSMAAWrapper::Preset)c.preset;
         s->GetSettings().TemporalEnabled=c.temporal>=0;
         if(c.temporal>=0)s->GetSettings().TemporalMethod=(vaSMAAWrapper::Temporal)c.temporal;
-        s->SetFusedStillSkipDisabled(c.noSkip);s->SetFusedEdgeVariant(c.edge);s->SetFusedEdgeImpl(c.impl);s->SetObjectMotionVectors(c.objVel);
+        s->SetFusedStillSkipDisabled(c.noSkip);s->SetFusedEdgeVariant(c.edge);s->SetFusedEdgeImpl(c.impl);s->SetObjectMotionVectors(c.objVel);s->SetTemporalPatternOff(c.jitterOff);
         m_parent.Settings().CurrentAAOption=c.aa;
         s->ResetTemporalHistory();m_frame=-60;m_rendered=false;
         m_lastProgress=m_parent.GetApplication().GetTimeFromStart();
@@ -136,7 +137,11 @@ public:
                      // with object motion vectors (experiment/edge-t2xr-object-velocity)
                      {"O-T2X-OV",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,1,false,0,true},{"A-T2X-OV",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,1,false,0,true},
                      {"O-ERSP-OV",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true},{"A-ERSP-OV",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true},
-                     {"O-ERSC-OV",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,9,true},{"A-ERSC-OV",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,9,true}};
+                     {"O-ERSC-OV",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,9,true},{"A-ERSC-OV",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,9,true},
+                     // PH and the jitter-off ablation (experiment/aersp-ov-ph, experiment/aersp-ov-ph-jitter-off)
+                     {"O-ERSP-OV-PH",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,9},{"A-ERSP-OV-PH",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,9},
+                     {"O-T2X-R-JO",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,1,false,0,false,0,true},{"A-T2X-R-JO",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,1,false,0,false,0,true},
+                     {"O-ERSP-OV-PH-JO",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,9,true},{"A-ERSP-OV-PH-JO",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,9,true}};
             // vaCameraControllerFreeFlight at 1000 FPS (deltaTime 0.001): rotation speed 0.5, 0.005 rad per unit,
             // smoothing rate 200, yaw rounded to 5 decimals.
             const float perCount=0.5f*0.005f,share=vaMath::TimeIndependentLerpF(0.001f,200.0f);
@@ -227,7 +232,11 @@ public:
                      {"O-ERSP-BW",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,8},{"O-ERSP-PH",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,9},
                      {"O-ERSP-VDPH",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,10},{"O-ERSP-ALL",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,11},
                      // experiment/aersp-ov-ph: ERSP-OV with the previous selection flag (PH, edgeImpl 9)
-                     {"O-ERSP-OV-PH",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,9},{"A-ERSP-OV-PH",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,9}};
+                     {"O-ERSP-OV-PH",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,9},{"A-ERSP-OV-PH",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,9},
+                     // experiment/aersp-ov-ph-jitter-off: T2x-R and ERSP-OV-PH without the paired projection jitter (SMAA 1X's subsample
+                     // indices); history, velocity, resolve and selection unchanged
+                     {"O-T2X-R-JO",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,1,false,0,false,0,true},{"A-T2X-R-JO",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,1,false,0,false,0,true},
+                     {"O-ERSP-OV-PH-JO",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,9,true},{"A-ERSP-OV-PH-JO",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,9,true}};
     }
     void Tick(AutoBenchTool& tool,float) override {
         const double now=m_parent.GetApplication().GetTimeFromStart();
@@ -296,13 +305,13 @@ public:
         bool ok=m_parent.Settings().CurrentAAOption==c.aa&&s->GetSettings().Preset==c.preset
             &&s->GetAdaptiveSearch()==adaptive&&s->GetTemporalActive()==(c.temporal>=0)&&((s->GetPresentedOutputOverride()!=nullptr)==improved);
         // T2x and T2x Reprojected jitter every frame, warm-up included.
-        if(native)ok=ok&&s->LastFrameCameraJittered()&&(skips||!s->LastFrameVelocitySkipped())&&s->LastFrameStillVariant()==0;
+        if(native)ok=ok&&s->LastFrameCameraJittered()!=c.jitterOff&&(skips||!s->LastFrameVelocitySkipped())&&s->LastFrameStillVariant()==0;
         // Still phase of the capture timeline: the camera equals the previous frame's in phases 1..60 and 181..239.
         // k counts those frames after the reset or the stop: the jitter starts at k = 1 (the second such frame), the
         // first two replaced frames test the depth (variant 2) and the later ones compare colours (variant 1).
         if(!m_showcase&&m_frame>=0&&c.aa!=CMAA2Sample::AAType::SuperSampleReference) {
             const bool same=SameCamera(m_frame);const int k=StillRun(m_frame)-1;const bool stage=improved&&same&&k>=1;
-            ok=ok&&s->LastFrameVelocitySkipped()==(skips&&same)&&s->LastFrameCameraJittered()==(stage||native)&&s->LastFrameStillVariant()==(stage?(k>=3?1:2):0);
+            ok=ok&&s->LastFrameVelocitySkipped()==(skips&&same)&&s->LastFrameCameraJittered()==(stage||(native&&!c.jitterOff))&&s->LastFrameStillVariant()==(stage?(k>=3?1:2):0);
             // Edge T2x-R with the same-phase check: from the second frame in a row with the previous frame's camera.
             ok=ok&&s->LastFramePhaseCheck()==(c.temporal==4&&c.edge>=5&&k>=1);
             // Variant 6: the reprojected check in the other frames from frame 2 after the reset (frame t-2 exists).
@@ -335,7 +344,7 @@ public:
 // frame ID 6 frames later (x: metrics). After a 30 s precondition each mode renders 300 warm-up frames and 240 (Smoke,
 // 1 run) or 4,800 (Benchmark, 6 runs, mode order reversed every other run) measured frames. No PNG; UI hidden.
 class BenchItemImprovedSmaaTiming : public AutoBenchToolWorkItem {
-    struct Mode {const char *name; CMAA2Sample::AAType aa; int temporal; bool noSkip=false; int edge=0; bool objVel=false; int impl=0;};
+    struct Mode {const char *name; CMAA2Sample::AAType aa; int temporal; bool noSkip=false; int edge=0; bool objVel=false; int impl=0; bool jitterOff=false;};
     std::vector<Mode> m_modes;
     bool m_minecraft,m_objectCam,m_started=false,m_done=false,m_failed=false,m_rendered=false;   // m_objectCam: bistro-object-cam (the scooter moves with the camera path)
     std::deque<std::pair<int64,int>> m_pending;   // measured frames not read yet: (frame ID, harness frame)
@@ -354,7 +363,7 @@ class BenchItemImprovedSmaaTiming : public AutoBenchToolWorkItem {
         s->GetSettings().Preset=vaSMAAWrapper::PRESET_ULTRA;
         s->GetSettings().TemporalEnabled=c.temporal>=0;
         if(c.temporal>=0)s->GetSettings().TemporalMethod=(vaSMAAWrapper::Temporal)c.temporal;
-        s->SetFusedStillSkipDisabled(c.noSkip);s->SetFusedEdgeVariant(c.edge);s->SetFusedEdgeImpl(c.impl);s->SetObjectMotionVectors(c.objVel);s->SetStageTimers(m_stages);
+        s->SetFusedStillSkipDisabled(c.noSkip);s->SetFusedEdgeVariant(c.edge);s->SetFusedEdgeImpl(c.impl);s->SetObjectMotionVectors(c.objVel);s->SetTemporalPatternOff(c.jitterOff);s->SetStageTimers(m_stages);
         m_parent.Settings().CurrentAAOption=c.aa;
         s->ResetTemporalHistory();m_frame=-300;m_samples.clear();m_pending.clear();m_rendered=false;
         m_lastProgress=m_parent.GetApplication().GetTimeFromStart();
@@ -413,7 +422,10 @@ public:
                  {"O-FR-VD",AA::SMAA,3,false,0,false,7},{"O-ERSP-VD",AA::SMAA,4,false,5,false,7},{"O-ERSP-BW",AA::SMAA,4,false,5,false,8},
                  {"O-ERSP-PH",AA::SMAA,4,false,5,false,9},{"O-ERSP-VDPH",AA::SMAA,4,false,5,false,10},{"O-ERSP-ALL",AA::SMAA,4,false,5,false,11},
                  // experiment/aersp-ov-ph
-                 {"O-ERSP-OV-PH",AA::SMAA,4,false,5,true,9},{"A-ERSP-OV-PH",AA::SMAA_Adaptive,4,false,5,true,9}};
+                 {"O-ERSP-OV-PH",AA::SMAA,4,false,5,true,9},{"A-ERSP-OV-PH",AA::SMAA_Adaptive,4,false,5,true,9},
+                 // experiment/aersp-ov-ph-jitter-off
+                 {"O-T2X-R-JO",AA::SMAA,1,false,0,false,0,true},{"A-T2X-R-JO",AA::SMAA_Adaptive,1,false,0,false,0,true},
+                 {"O-ERSP-OV-PH-JO",AA::SMAA,4,false,5,true,9,true},{"A-ERSP-OV-PH-JO",AA::SMAA_Adaptive,4,false,5,true,9,true}};
         // IMPROVED_SMAA_ONLY=<name,name,...>: only these modes (short trials; the report records the list).
         char only[512]={};
         char stages[8]={};m_stages=GetEnvironmentVariableA("IMPROVED_SMAA_STAGES",stages,sizeof(stages))>0&&stages[0]=='1';
@@ -475,7 +487,7 @@ public:
             &&s->GetTemporalActive()&&((s->GetPresentedOutputOverride()!=nullptr)==(c.temporal==2));
         if(m_frame>=0) {
             const int ph=m_frame%240;const bool same=ph!=0&&!MovingPhase(ph);
-            ok=ok&&s->LastFrameVelocitySkipped()==(skips&&same)&&(c.temporal==2||s->LastFrameCameraJittered());
+            ok=ok&&s->LastFrameVelocitySkipped()==(skips&&same)&&(c.temporal==2||s->LastFrameCameraJittered()!=c.jitterOff);
             const bool sameBefore=ph>=2&&!MovingPhase(ph-1);
             ok=ok&&s->LastFramePhaseCheck()==(c.temporal==4&&c.edge>=5&&same&&sameBefore);
             ok=ok&&s->LastFramePhaseMotionCheck()==(c.temporal==4&&(c.edge==6||c.edge==7||c.edge==9)&&ph>=2&&!(same&&sameBefore));

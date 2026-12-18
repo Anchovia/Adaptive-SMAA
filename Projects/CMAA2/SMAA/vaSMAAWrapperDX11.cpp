@@ -793,7 +793,7 @@ vaDrawResultFlags vaSMAAWrapperDX11::Draw( vaRenderDeviceContext & deviceContext
             m_accumPreviousSameRun = m_fusedSameCameraRun;
         }
         m_smaa->go( dx11Context, colorGammaSRV, m_viewColor0->SafeCast<vaTextureDX11*>( )->GetSRV( ), nullptr, velocitySRV,
-            currentHistory->SafeCast<vaTextureDX11*>( )->GetRTV( ), m_texDepthStencil->SafeCast<vaTextureDX11*>( )->GetDSV( ), inputMode, SMAA::MODE_SMAA_T2X, 0, nullptr,
+            currentHistory->SafeCast<vaTextureDX11*>( )->GetRTV( ), m_texDepthStencil->SafeCast<vaTextureDX11*>( )->GetDSV( ), inputMode, m_temporalPatternOff? SMAA::MODE_SMAA_1X : SMAA::MODE_SMAA_T2X, 0, nullptr,   // jitter-off ablation: SMAA 1X's subsample indices
             fusedFrame? &fused : nullptr );
         ID3D11ShaderResourceView * currentSRV = currentHistory->SafeCast<vaTextureDX11*>( )->GetSRV( );
         stage( "SMAAStageResolve" );   // entered every frame, so a fused frame has an (empty) result too

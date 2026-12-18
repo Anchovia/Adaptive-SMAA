@@ -93,6 +93,7 @@ namespace VertexAsylum
         int                         m_lastFrameMovingObjects        = 0;      // validation harness: moving rigid draws written to the velocity
         bool                        m_stageTimers                   = false;  // validation harness: profiler scopes per pass (SetStageTimers)
         int                         m_fusedEdgeImpl                 = 0;      // validation harness: SMAA::FusedResolveTargets::edgeImpl (SetFusedEdgeImpl)
+        bool                        m_temporalPatternOff            = false;  // validation harness: native temporal modes without the paired jitter (SetTemporalPatternOff)
 
         //bool                        m_debugShowEdges;
 
@@ -124,6 +125,9 @@ namespace VertexAsylum
         // 8 blending-weight selection, 9 previous flag, 10 = 7 + 9, 11 = 7 + 8 + 9). 0 by default;
         // Draw() fails with another variant.
         void                        SetFusedEdgeImpl( int impl )        { m_fusedEdgeImpl = impl; }
+        // Validation harness, jitter-off ablation: T2x, T2x-R, T2x-R Fast and Edge T2x-R draw the scene without the projection
+        // jitter and run SMAA 1X's blending weights (subsample indices 0). History, velocity, resolve and edge selection stay.
+        void                        SetTemporalPatternOff( bool off )   { if( m_temporalPatternOff != off ) { m_temporalPatternOff = off; ResetTemporalHistory( ); } }
         bool                        LastFrameCameraJittered( ) const    { return m_lastFrameCameraJittered; }
         // Adaptive SMAA (SMAA_ADAPTIVE_SEARCH): per-preset search tiers stored with the edges in an RGBA8 target.
         void                        SetAdaptiveSearch( bool enabled )   { m_adaptiveSearch = enabled; }
@@ -150,7 +154,7 @@ namespace VertexAsylum
         // flips Y. T2x and T2x-R jitter every frame, the selected route only its still frames.
         void                        SetFusedStillSkipDisabled( bool disabled )  { m_fusedStillSkipDisabled = disabled; }   // validation harness
         void                        SetFusedEdgeVariant( int variant )          { m_fusedEdgeVariant = variant; }           // validation harness
-        vaVector2                   GetTemporalJitterOffset( ) const    { return !(m_nativeT2x || (m_selectedTemporal && m_stillJitter)) ? vaVector2( 0.0f, 0.0f ) : (m_temporalFrameIndex == 0 ? vaVector2( 0.25f, 0.25f ) : vaVector2( -0.25f, -0.25f )); }
+        vaVector2                   GetTemporalJitterOffset( ) const    { return (!(m_nativeT2x || (m_selectedTemporal && m_stillJitter)) || (m_nativeT2x && m_temporalPatternOff)) ? vaVector2( 0.0f, 0.0f ) : (m_temporalFrameIndex == 0 ? vaVector2( 0.25f, 0.25f ) : vaVector2( -0.25f, -0.25f )); }
         // The depth test reads the previous frame's scene depth. Instead of copying it, Draw() keeps the depth buffer
         // it was given and asks the application to render the next frame into another one (true once per request).
         bool                        TakeStillDepthSwapRequest( )        { const bool request = m_stillDepthSwapRequest; m_stillDepthSwapRequest = false; return request; }
