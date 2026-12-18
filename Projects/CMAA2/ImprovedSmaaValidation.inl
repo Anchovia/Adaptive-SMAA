@@ -141,7 +141,12 @@ public:
                      // PH and the jitter-off ablation (experiment/aersp-ov-ph, experiment/aersp-ov-ph-jitter-off)
                      {"O-ERSP-OV-PH",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,9},{"A-ERSP-OV-PH",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,9},
                      {"O-T2X-R-JO",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,1,false,0,false,0,true},{"A-T2X-R-JO",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,1,false,0,false,0,true},
-                     {"O-ERSP-OV-PH-JO",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,9,true},{"A-ERSP-OV-PH-JO",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,9,true}};
+                     {"O-ERSP-OV-PH-JO",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,9,true},{"A-ERSP-OV-PH-JO",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,9,true},
+                     // experiment/aersp-ov-ph-ablation: A-ERSP-OV-PH without one part each; jitter is A-ERSP-OV-PH-JO and PH is A-ERSP-OV.
+                     // ERDB has no same-phase check, ERSP-PH no object velocity, ERSP-OV-NP no previous-edge test (so no flag either);
+                     // A-ERDB-OV checks that PH leaves ERDB-OV unchanged as it does ERSP-OV
+                     {"A-ERDB-OV-PH",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,4,true,9},{"A-ERDB-OV",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,4,true},
+                     {"A-ERSP-PH",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,9},{"A-ERSP-OV-NP",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,4}};
             // vaCameraControllerFreeFlight at 1000 FPS (deltaTime 0.001): rotation speed 0.5, 0.005 rad per unit,
             // smoothing rate 200, yaw rounded to 5 decimals.
             const float perCount=0.5f*0.005f,share=vaMath::TimeIndependentLerpF(0.001f,200.0f);
@@ -236,7 +241,12 @@ public:
                      // experiment/aersp-ov-ph-jitter-off: T2x-R and ERSP-OV-PH without the paired projection jitter (SMAA 1X's subsample
                      // indices); history, velocity, resolve and selection unchanged
                      {"O-T2X-R-JO",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,1,false,0,false,0,true},{"A-T2X-R-JO",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,1,false,0,false,0,true},
-                     {"O-ERSP-OV-PH-JO",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,9,true},{"A-ERSP-OV-PH-JO",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,9,true}};
+                     {"O-ERSP-OV-PH-JO",AA::SMAA,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,9,true},{"A-ERSP-OV-PH-JO",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,9,true},
+                     // experiment/aersp-ov-ph-ablation: A-ERSP-OV-PH without one part each; jitter is A-ERSP-OV-PH-JO and PH is A-ERSP-OV.
+                     // ERDB has no same-phase check, ERSP-PH no object velocity, ERSP-OV-NP no previous-edge test (so no flag either);
+                     // A-ERDB-OV checks that PH leaves ERDB-OV unchanged as it does ERSP-OV
+                     {"A-ERDB-OV-PH",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,4,true,9},{"A-ERDB-OV",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,4,true},
+                     {"A-ERSP-PH",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,9},{"A-ERSP-OV-NP",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,4}};
     }
     void Tick(AutoBenchTool& tool,float) override {
         const double now=m_parent.GetApplication().GetTimeFromStart();
@@ -425,7 +435,10 @@ public:
                  {"O-ERSP-OV-PH",AA::SMAA,4,false,5,true,9},{"A-ERSP-OV-PH",AA::SMAA_Adaptive,4,false,5,true,9},
                  // experiment/aersp-ov-ph-jitter-off
                  {"O-T2X-R-JO",AA::SMAA,1,false,0,false,0,true},{"A-T2X-R-JO",AA::SMAA_Adaptive,1,false,0,false,0,true},
-                 {"O-ERSP-OV-PH-JO",AA::SMAA,4,false,5,true,9,true},{"A-ERSP-OV-PH-JO",AA::SMAA_Adaptive,4,false,5,true,9,true}};
+                 {"O-ERSP-OV-PH-JO",AA::SMAA,4,false,5,true,9,true},{"A-ERSP-OV-PH-JO",AA::SMAA_Adaptive,4,false,5,true,9,true},
+                 // experiment/aersp-ov-ph-ablation
+                 {"A-ERDB-OV-PH",AA::SMAA_Adaptive,4,false,4,true,9},{"A-ERDB-OV",AA::SMAA_Adaptive,4,false,4,true},
+                 {"A-ERSP-PH",AA::SMAA_Adaptive,4,false,5,false,9},{"A-ERSP-OV-NP",AA::SMAA_Adaptive,4,false,5,true,4}};
         // IMPROVED_SMAA_ONLY=<name,name,...>: only these modes (short trials; the report records the list).
         char only[512]={};
         char stages[8]={};m_stages=GetEnvironmentVariableA("IMPROVED_SMAA_STAGES",stages,sizeof(stages))>0&&stages[0]=='1';
