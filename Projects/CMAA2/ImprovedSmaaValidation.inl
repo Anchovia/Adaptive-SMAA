@@ -148,7 +148,10 @@ public:
                      {"A-ERDB-OV-PH",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,4,true,9},{"A-ERDB-OV",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,4,true},
                      {"A-ERSP-PH",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,9},{"A-ERSP-OV-NP",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,4},
                      // experiment/aersp-ov-fr-comparison: T2x-R Fast (no edge selection) with object velocity, and with the same-phase check too
-                     {"A-FR-OV",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3,false,0,true},{"A-FR-SP-OV",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3,false,5,true}};
+                     {"A-FR-OV",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3,false,0,true},{"A-FR-SP-OV",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3,false,5,true},
+                     // experiment/afr-ov-ablation: A-FR-OV with the camera velocity pass on still frames too (no skip);
+                     // without object velocity it is A-FR, without the fused resolve (and so without the skip) A-T2X-OV
+                     {"A-FR-OV-NS",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3,true,0,true}};
             // vaCameraControllerFreeFlight at 1000 FPS (deltaTime 0.001): rotation speed 0.5, 0.005 rad per unit,
             // smoothing rate 200, yaw rounded to 5 decimals.
             const float perCount=0.5f*0.005f,share=vaMath::TimeIndependentLerpF(0.001f,200.0f);
@@ -250,7 +253,10 @@ public:
                      {"A-ERDB-OV-PH",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,4,true,9},{"A-ERDB-OV",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,4,true},
                      {"A-ERSP-PH",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,false,9},{"A-ERSP-OV-NP",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,4,false,5,true,4},
                      // experiment/aersp-ov-fr-comparison: T2x-R Fast (no edge selection) with object velocity, and with the same-phase check too
-                     {"A-FR-OV",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3,false,0,true},{"A-FR-SP-OV",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3,false,5,true}};
+                     {"A-FR-OV",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3,false,0,true},{"A-FR-SP-OV",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3,false,5,true},
+                     // experiment/afr-ov-ablation: A-FR-OV with the camera velocity pass on still frames too (no skip);
+                     // without object velocity it is A-FR, without the fused resolve (and so without the skip) A-T2X-OV
+                     {"A-FR-OV-NS",AA::SMAA_Adaptive,vaSMAAWrapper::PRESET_ULTRA,3,true,0,true}};
     }
     void Tick(AutoBenchTool& tool,float) override {
         const double now=m_parent.GetApplication().GetTimeFromStart();
@@ -444,7 +450,9 @@ public:
                  {"A-ERDB-OV-PH",AA::SMAA_Adaptive,4,false,4,true,9},{"A-ERDB-OV",AA::SMAA_Adaptive,4,false,4,true},
                  {"A-ERSP-PH",AA::SMAA_Adaptive,4,false,5,false,9},{"A-ERSP-OV-NP",AA::SMAA_Adaptive,4,false,5,true,4},
                  // experiment/aersp-ov-fr-comparison
-                 {"A-FR-OV",AA::SMAA_Adaptive,3,false,0,true},{"A-FR-SP-OV",AA::SMAA_Adaptive,3,false,5,true}};
+                 {"A-FR-OV",AA::SMAA_Adaptive,3,false,0,true},{"A-FR-SP-OV",AA::SMAA_Adaptive,3,false,5,true},
+                 // experiment/afr-ov-ablation
+                 {"A-FR-OV-NS",AA::SMAA_Adaptive,3,true,0,true}};
         // IMPROVED_SMAA_ONLY=<name,name,...>: only these modes (short trials; the report records the list).
         char only[512]={};
         char stages[8]={};m_stages=GetEnvironmentVariableA("IMPROVED_SMAA_STAGES",stages,sizeof(stages))>0&&stages[0]=='1';
